@@ -229,9 +229,12 @@ const detectBatchDuplicates = (candidateList = []) => {
 // ==========================================
 // DURABLE MULTI-INSTANCE IDEMPOTENCY SYSTEM
 // ==========================================
-// L1: Fast In-Memory Map (sub-millisecond local caching)
+// L1: Fast In-Memory Map (sub-millisecond local caching, scoped by userId when present)
 // L2: PostgreSQL SystemConfig Table (durable across restarts, multi-instance Dokku clusters, 24h TTL)
 const idempotencyStore = new Map();
+
+const getScopedIdempotencyKey = (key, userId = null) =>
+  `idemp:${userId ? `${userId}:` : ''}${key}`;
 
 const cleanupIdempotencyKeys = () => {
   const now = Date.now();
@@ -250,16 +253,16 @@ setInterval(cleanupIdempotencyKeys, 10 * 60 * 1000).unref();
 const getIdempotentResult = async (key, userId = null) => {
   if (!key) return null;
   const now = Date.now();
+  const configKey = getScopedIdempotencyKey(key, userId);
 
   // 1. Check L1 memory cache (fast path)
-  const entry = idempotencyStore.get(key);
+  const entry = idempotencyStore.get(configKey);
   if (entry && now - entry.timestamp <= 24 * 60 * 60 * 1000) {
     return entry.result;
   }
 
   // 2. Check L2 PostgreSQL durable store
   try {
-    const configKey = `idemp:${userId ? `${userId}:` : ''}${key}`;
     const record = await prisma.systemConfig.findUnique({
       where: { key: configKey },
     });
@@ -269,7 +272,7 @@ const getIdempotentResult = async (key, userId = null) => {
       if (val.expiresAt && now < val.expiresAt) {
         if (val.status === 'COMPLETED') {
           // Re-populate L1
-          idempotencyStore.set(key, { result: val.payload, timestamp: now });
+          idempotencyStore.set(configKey, { result: val.payload, timestamp: now });
           return val.payload;
         }
       }
@@ -289,19 +292,14 @@ const getIdempotentResult = async (key, userId = null) => {
  * Attempts to claim an idempotency key to prevent concurrent double-submissions.
  * Uses atomic PostgreSQL SystemConfig.create with primary key constraint,
  * backed by L1 memory cache.
- *
- * Returns:
- * - { acquired: true } if lock acquired.
- * - { acquired: false, inProgress: true } if another concurrent request is currently holding the lock.
- * - { acquired: false, completed: true, cachedResult } if request has already been completed.
  */
 const claimIdempotencyKey = async (key, userId = null, lockTtlMs = 60 * 1000) => {
   if (!key) return { acquired: true };
   const now = Date.now();
-  const configKey = `idemp:${userId ? `${userId}:` : ''}${key}`;
+  const configKey = getScopedIdempotencyKey(key, userId);
 
   // 1. Fast check L1 memory cache
-  const l1Entry = idempotencyStore.get(key);
+  const l1Entry = idempotencyStore.get(configKey);
   if (l1Entry && now - l1Entry.timestamp <= 24 * 60 * 60 * 1000) {
     return { acquired: false, completed: true, cachedResult: l1Entry.result };
   }
@@ -340,7 +338,7 @@ const claimIdempotencyKey = async (key, userId = null, lockTtlMs = 60 * 1000) =>
 
       if (val.expiresAt && now < val.expiresAt) {
         if (val.status === 'COMPLETED') {
-          idempotencyStore.set(key, { result: val.payload, timestamp: now });
+          idempotencyStore.set(configKey, { result: val.payload, timestamp: now });
           return { acquired: false, completed: true, cachedResult: val.payload };
         }
         if (val.status === 'IN_PROGRESS' && val.lockExpiresAt && now < val.lockExpiresAt) {
@@ -375,8 +373,8 @@ const claimIdempotencyKey = async (key, userId = null, lockTtlMs = 60 * 1000) =>
  */
 const releaseIdempotencyKey = async (key, userId = null) => {
   if (!key) return;
-  const configKey = `idemp:${userId ? `${userId}:` : ''}${key}`;
-  idempotencyStore.delete(key);
+  const configKey = getScopedIdempotencyKey(key, userId);
+  idempotencyStore.delete(configKey);
   try {
     await prisma.systemConfig.delete({ where: { key: configKey } }).catch(() => null);
   } catch (err) {}
@@ -388,13 +386,13 @@ const releaseIdempotencyKey = async (key, userId = null) => {
 const setIdempotentResult = async (key, result, userId = null, ttlMs = 24 * 60 * 60 * 1000) => {
   if (!key) return;
   const now = Date.now();
+  const configKey = getScopedIdempotencyKey(key, userId);
 
   // 1. Write L1 memory
-  idempotencyStore.set(key, { result, timestamp: now });
+  idempotencyStore.set(configKey, { result, timestamp: now });
 
   // 2. Write L2 PostgreSQL durable store
   try {
-    const configKey = `idemp:${userId ? `${userId}:` : ''}${key}`;
     await prisma.systemConfig.upsert({
       where: { key: configKey },
       create: {

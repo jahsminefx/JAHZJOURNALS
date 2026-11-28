@@ -47,17 +47,33 @@ const PLAN_RANK = {
 
 const VALID_PLANS = new Set(['FREE', 'STARTER', 'PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'MENTOR']);
 
+const isTrustedRedirectOrigin = (rawOrigin) => {
+  if (!rawOrigin || typeof rawOrigin !== 'string') return false;
+  try {
+    const { hostname } = new URL(rawOrigin);
+    return (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === 'jahzjournal.com' ||
+      hostname.endsWith('.jahzjournal.com') ||
+      hostname === '169.58.9.55'
+    );
+  } catch (_) {
+    return false;
+  }
+};
+
 const resolveClientUrl = (req) => {
   const configured = (process.env.CLIENT_URL || 'http://localhost:5173').split(',')[0].trim();
   const origin = req?.get?.('origin');
-  if (origin && (origin.includes('localhost') || origin.includes('127.0.0.1') || origin.includes('jahzjournal.com') || origin.includes('169.58.9.55'))) {
+  if (isTrustedRedirectOrigin(origin)) {
     return origin.replace(/\/$/, '');
   }
   const referer = req?.get?.('referer');
   if (referer) {
     try {
       const refOrigin = new URL(referer).origin;
-      if (refOrigin.includes('localhost') || refOrigin.includes('127.0.0.1') || refOrigin.includes('jahzjournal.com') || refOrigin.includes('169.58.9.55')) {
+      if (isTrustedRedirectOrigin(refOrigin)) {
         return refOrigin.replace(/\/$/, '');
       }
     } catch (_) {
@@ -90,11 +106,6 @@ const findUserForPaystackTransaction = async (txData, fallbackUserId = null) => 
     if (user) return user;
   }
 
-  if (fallbackUserId) {
-    const user = await prisma.user.findUnique({ where: { id: fallbackUserId } });
-    if (user) return user;
-  }
-
   if (txData?.reference) {
     const existingPayment = await prisma.payment.findUnique({
       where: { reference: txData.reference },
@@ -119,6 +130,11 @@ const findUserForPaystackTransaction = async (txData, fallbackUserId = null) => 
       const matched = gmailUsers.find((u) => normalizeGmailAddress(u.email) === normalizedTarget);
       if (matched) return matched;
     }
+  }
+
+  if (fallbackUserId && !customerEmail) {
+    const user = await prisma.user.findUnique({ where: { id: fallbackUserId } });
+    if (user) return user;
   }
 
   return null;
@@ -147,7 +163,6 @@ const inferPlanFromTransaction = (txData) => {
   if (currency === 'USD') {
     const amountUsd = amountMinor > 200 ? amountMinor / 100 : amountMinor;
     if (amountUsd >= 40) return 'MENTOR';
-    if (amountUsd >= 30) return 'ELITE';
     if (amountUsd >= 20) return 'PRO_SYNC';
     return 'STARTER';
   } else {
@@ -384,13 +399,13 @@ const syncPaystackTransactions = async (options = {}) => {
       const txStatus = String(tx.status || '').toLowerCase();
       if (txStatus === 'success') {
         const res = await fulfillPaystackTransaction(tx, {
-          fallbackUserId: options.userId || null,
+          fallbackUserId: null,
           isHistoricalSync: true,
         });
         if (res.fulfilled) syncedCount++;
       } else {
-        // Record abandoned / failed / pending attempts for full transparency
-        const user = await findUserForPaystackTransaction(tx, options.userId || null);
+        // Record abandoned / failed / pending attempts for full transparency (strictly email/metadata matched)
+        const user = await findUserForPaystackTransaction(tx, null);
         if (user) {
           const existing = await prisma.payment.findUnique({ where: { reference: tx.reference } });
           if (!existing) {
@@ -624,6 +639,10 @@ const verifySubscription = async (req, res) => {
         return res.status(404).json({ message: 'Payment verified, but matching user account was not found.' });
       }
 
+      if (req.user && result.user && result.user.id !== req.user.id && !['ADMIN', 'SUPER_ADMIN'].includes(req.user.role)) {
+        return res.status(403).json({ message: 'This payment reference belongs to another account.' });
+      }
+
       if (!result.wasAlreadySuccess && result.user) {
         sendSubscriptionConfirmationEmail(result.user, result.plan).catch((err) => {
           console.warn('Subscription confirmation email warning:', err?.message || err);
@@ -633,7 +652,7 @@ const verifySubscription = async (req, res) => {
       return res.json({
         success: true,
         plan: result.plan,
-        payment: result.payment,
+        ...(req.user && result.user?.id === req.user.id ? { payment: result.payment } : {}),
         message: `Payment verified successfully! Your account has been upgraded to ${result.plan}.`,
       });
     }

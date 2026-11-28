@@ -291,7 +291,7 @@ const contactService = {
       throw new Error('Contact thread not found');
     }
 
-    if (contact.userId && contact.userId !== userId) {
+    if (!contact.userId || contact.userId !== userId) {
       throw new Error('Unauthorized to reply to this thread');
     }
 

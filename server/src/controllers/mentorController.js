@@ -1055,6 +1055,14 @@ const verifyCohortEnrollment = async (req, res) => {
     const txData = data.data;
     const metadata = txData.metadata || {};
 
+    if (metadata.paymentType && metadata.paymentType !== 'COHORT_ENROLLMENT') {
+      return res.status(400).json({ message: 'Transaction is not a cohort enrollment payment.' });
+    }
+
+    if (metadata.studentId && metadata.studentId !== req.user.id) {
+      return res.status(403).json({ message: 'This payment reference belongs to another student.' });
+    }
+
     if (metadata.groupId && metadata.groupId !== groupId) {
       return res.status(400).json({ message: 'Transaction does not match this cohort.' });
     }
@@ -1067,6 +1075,22 @@ const verifyCohortEnrollment = async (req, res) => {
     if (!group) return res.status(404).json({ message: 'Cohort not found.' });
 
     const paidAmount = txData.amount / 100;
+    const requiredPrice = Number(group.price || 0);
+    if (requiredPrice > 0 && paidAmount < requiredPrice) {
+      return res.status(400).json({ message: 'Payment amount does not cover the cohort enrollment price.' });
+    }
+
+    const [existingPayment, existingMembershipRef] = await Promise.all([
+      prisma.payment.findUnique({ where: { reference } }),
+      prisma.mentorStudent.findFirst({ where: { paymentReference: reference } }),
+    ]);
+
+    if (existingPayment && existingPayment.userId !== req.user.id) {
+      return res.status(403).json({ message: 'This payment reference belongs to another user.' });
+    }
+    if (existingMembershipRef && (existingMembershipRef.studentId !== req.user.id || existingMembershipRef.mentorGroupId !== groupId)) {
+      return res.status(409).json({ message: 'This payment reference has already been redeemed for another enrollment.' });
+    }
     const feePercent = 1.5;
     const platformFeeAmount = paidAmount * (feePercent / 100);
     const mentorPayoutAmount = paidAmount - platformFeeAmount;
@@ -1605,6 +1629,9 @@ const getGroupAssignments = async (req, res) => {
       },
       include: {
         submissions: {
+          ...(isStudent && !isMentor && req.user.role !== 'ADMIN' && req.user.role !== 'SUPER_ADMIN'
+            ? { where: { studentId: req.user.id } }
+            : {}),
           include: {
             student: { select: { id: true, name: true, avatarUrl: true } }
           }
@@ -1844,9 +1871,10 @@ Provide a markdown letter with:
 const sendMentorSummary = async (req, res) => {
   try {
     const { studentId } = req.params;
-    const { title, summary, metricsSnapshot, groupId } = req.body;
+    const { title, summary, markdownLetter, metricsSnapshot, groupId } = req.body;
+    const resolvedSummary = summary || markdownLetter;
 
-    if (!summary || !summary.trim()) {
+    if (!resolvedSummary || !String(resolvedSummary).trim()) {
       return res.status(400).json({ message: 'Summary content is required.' });
     }
 
@@ -1865,7 +1893,7 @@ const sendMentorSummary = async (req, res) => {
         studentId,
         mentorGroupId: groupId || membership?.mentorGroupId || null,
         title: title?.trim() || 'Coaching Reflection & Performance Review',
-        summary: summary.trim(),
+        summary: String(resolvedSummary).trim(),
         metricsSnapshot: metricsSnapshot || null,
         isDelivered: true,
         deliveredAt: new Date()

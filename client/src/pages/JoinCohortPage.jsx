@@ -62,7 +62,7 @@ const JoinCohortPage = () => {
       };
       verifyPayment();
     }
-  }, [isPaymentVerify, paymentReference, groupId, token, navigate]);
+  }, [isPaymentVerify, paymentReference, groupId, inviteToken, navigate, user]);
 
   // 2. Fetch cohort or invitation info
   useEffect(() => {

@@ -106,7 +106,7 @@ router.get('/analytics/risk-reward', protect, requireProFeature('analytics'), ge
 router.get('/weekly-reviews', protect, getWeeklyReviews);
 router.post('/weekly-reviews/generate', protect, generateWeeklyReview);
 router.get('/weekly-reviews/:id', protect, getWeeklyReviewById);
-router.put('/weekly-reviews/:id', updateWeeklyReview);
+router.put('/weekly-reviews/:id', protect, updateWeeklyReview);
 
 router.post('/contact-messages', contactLimiter, optionalProtect, createContactMessage);
 router.get('/announcements', optionalProtect, require('../controllers/announcementController').getUserAnnouncements);

@@ -1,22 +1,24 @@
 const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
-const { 
+const {
   cleanupStalledAiRequests,
   cancelStalledAiRequests,
-  generateTradeInsight, 
-  generateWeeklyCoach, 
-  generateEdgeFinder, 
+  generateTradeInsight,
+  generateWeeklyCoach,
+  generateEdgeFinder,
   getAiRequestStatus,
-  generateTradingPlan, 
-  generateVisionInsight, 
-  getVisionInsight, 
-  getVisionInsightsByTrade, 
-  generateJournalDraft, 
+  generateTradingPlan,
+  generateVisionInsight,
+  getVisionInsight,
+  getVisionInsightsByTrade,
+  generateJournalDraft,
   getAiOverview,
-  getJournalDraft, 
-  getAiUsage, 
-  clearAiHistory 
+  getJournalDraft,
+  getAiUsage,
+  clearAiHistory,
+  generatePsychologyInsights,
+  getLatestPsychologyInsights
 } = require('../controllers/aiController');
 const { sendMessage } = require('../controllers/chatController');
 const { aiFeaturesLimiter } = require('../middleware/rateLimitMiddleware');
@@ -29,6 +31,8 @@ router.post('/trade-insight/:tradeId', protect, aiFeaturesLimiter, generateTrade
 router.post('/weekly-reviews/:reviewId/coach', protect, aiFeaturesLimiter, generateWeeklyCoach);
 router.post('/edge-finder', protect, aiFeaturesLimiter, generateEdgeFinder);
 router.post('/trading-plan', protect, aiFeaturesLimiter, generateTradingPlan);
+router.post('/psychology', protect, aiFeaturesLimiter, generatePsychologyInsights);
+router.get('/psychology/latest', protect, getLatestPsychologyInsights);
 router.post('/vision-analysis', protect, aiFeaturesLimiter, generateVisionInsight);
 router.get('/vision-analysis/:screenshotId', protect, getVisionInsight);
 router.get('/vision-insights/trade/:tradeId', protect, getVisionInsightsByTrade);

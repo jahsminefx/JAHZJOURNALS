@@ -38,6 +38,7 @@ const processVisionAnalysis = async ({ aiRequestId, screenshotId, userId }) => {
     }
 
     let base64ImageUrl;
+    const uploadsRoot = path.resolve(__dirname, '..', '..', '..', 'uploads');
     if (screenshot.imageUrl.includes('/uploads/')) {
       try {
         let pathname = screenshot.imageUrl;
@@ -47,7 +48,10 @@ const processVisionAnalysis = async ({ aiRequestId, screenshotId, userId }) => {
           pathname = screenshot.imageUrl;
         }
         const relativePath = pathname.replace(/^\/uploads\//, '').replace(/\//g, path.sep);
-        const absolutePath = path.resolve(__dirname, '..', '..', '..', 'uploads', relativePath);
+        const absolutePath = path.resolve(uploadsRoot, relativePath);
+        if (!absolutePath.startsWith(uploadsRoot + path.sep)) {
+          throw new Error('Unsafe upload path blocked.');
+        }
         const buffer = await fs.readFile(absolutePath);
         const ext = path.extname(absolutePath).replace('.', '').toLowerCase() || 'png';
         const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
@@ -60,9 +64,31 @@ const processVisionAnalysis = async ({ aiRequestId, screenshotId, userId }) => {
     if (!base64ImageUrl) {
       let fetchUrl = screenshot.imageUrl;
       if (fetchUrl.startsWith('/uploads/')) {
+        if (!/^\/uploads\/[a-zA-Z0-9._/-]+$/.test(fetchUrl) || fetchUrl.includes('..') || fetchUrl.includes('//')) {
+          throw new Error('Unsafe local image path rejected');
+        }
         fetchUrl = `http://localhost:${process.env.PORT || 5000}${fetchUrl}`;
-      } else if (fetchUrl.includes(':5173/uploads/')) {
-        fetchUrl = fetchUrl.replace(':5173', `:${process.env.PORT || 5000}`);
+      } else {
+        const parsedFetch = new URL(fetchUrl);
+        const allowedHosts = new Set([
+          'res.cloudinary.com',
+          'jahzjournal.com',
+          'www.jahzjournal.com',
+        ]);
+        for (const rawEnv of [process.env.CLIENT_URL, process.env.FRONTEND_URL]) {
+          for (const entry of String(rawEnv || '').split(',')) {
+            const trimmed = entry.trim();
+            if (!trimmed) continue;
+            try {
+              allowedHosts.add(new URL(trimmed).hostname);
+            } catch (_) {
+              // ignore invalid origin entry
+            }
+          }
+        }
+        if (parsedFetch.protocol !== 'https:' || !allowedHosts.has(parsedFetch.hostname)) {
+          throw new Error('Untrusted external image host blocked');
+        }
       }
       const response = await fetch(fetchUrl);
       if (!response.ok) throw new Error('Failed to fetch image stream: ' + response.statusText);

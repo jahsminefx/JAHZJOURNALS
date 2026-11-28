@@ -139,11 +139,64 @@ const AiResultModal = ({ request, onClose }) => {
                 </div>
               )}
 
-              {/* General Output / Text Breakdown */}
-              {typeof output === 'string' && (
+              {/* General / Cross-Feature Output Renderers */}
+              {(output.weeklySummary || output.executiveSummary || output.summary || output.observations || output.tiltVulnerability || output.coreRules || output.improvedSummary) && (
+                <div className="space-y-4">
+                  {(output.title || output.weeklySummary || output.executiveSummary || output.summary || output.improvedSummary) && (
+                    <div className="p-4 rounded-xl bg-surface-muted border border-border text-foreground text-sm leading-relaxed space-y-2">
+                      {output.title && <h4 className="font-bold text-base text-foreground">{output.title}</h4>}
+                      <p className="whitespace-pre-wrap">{output.weeklySummary || output.executiveSummary || output.summary || output.improvedSummary}</p>
+                    </div>
+                  )}
+                  {output.observations?.length > 0 && (
+                    <div>
+                      <h4 className="font-bold text-xs uppercase tracking-wider text-blue-500 mb-2">Chart Observations</h4>
+                      <ul className="list-disc list-inside space-y-1 text-muted">
+                        {output.observations.map((o, i) => <li key={i}>{o}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                  {output.coreRules?.length > 0 && (
+                    <div>
+                      <h4 className="font-bold text-xs uppercase tracking-wider text-amber-500 mb-2">Core Rules</h4>
+                      <ul className="list-disc list-inside space-y-1 text-muted">
+                        {output.coreRules.map((r, i) => <li key={i}>{r}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                  {output.tiltVulnerability && (
+                    <div className="p-4 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-xs space-y-1">
+                      <div className="font-bold text-foreground">Tilt Vulnerability: {output.tiltVulnerability} • Discipline: {output.disciplineScore}/100</div>
+                      <p className="text-muted">{output.tiltExplanation}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* General Output / Fallback Breakdown */}
+              {typeof output === 'string' ? (
                 <div className="p-4 rounded-xl bg-surface-muted border border-border text-foreground font-mono text-xs whitespace-pre-wrap leading-relaxed">
                   {output}
                 </div>
+              ) : (
+                !output.strengths &&
+                !output.weaknesses &&
+                !output.mistakes &&
+                !output.actionableAdvice &&
+                !output.recommendedAction &&
+                !output.candidateEdges?.length &&
+                !output.weeklySummary &&
+                !output.executiveSummary &&
+                !output.summary &&
+                !output.observations &&
+                !output.tiltVulnerability &&
+                !output.coreRules &&
+                !output.improvedSummary &&
+                Object.keys(output).length > 0 && (
+                  <pre className="p-4 rounded-xl bg-surface-muted border border-border text-foreground font-mono text-xs whitespace-pre-wrap overflow-x-auto leading-relaxed">
+                    {JSON.stringify(output, null, 2)}
+                  </pre>
+                )
               )}
             </div>
           )}

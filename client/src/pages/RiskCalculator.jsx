@@ -100,7 +100,7 @@ const RiskCalculator = () => {
       try {
         const [accRes, settingsRes, openTradesRes] = await Promise.all([
           api.get('/accounts').catch(() => ({ data: [] })),
-          api.get('/settings').catch(() => ({ data: null })),
+          api.get('/users/settings').catch(() => ({ data: null })),
           api.get('/trades?status=ACTIVE').catch(() => ({ data: { trades: [] } })),
         ]);
         

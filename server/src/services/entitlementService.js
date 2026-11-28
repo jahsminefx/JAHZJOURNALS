@@ -582,14 +582,24 @@ const checkAiAllowance = async (userIdOrUser, rawFeatureType, txOrPrisma = prism
     return { allowed: true, current: usageCount, limit, remaining: limit - usageCount, plan };
   }
 
-  const usageCount = await txOrPrisma.aiRequest.count({
-    where: {
-      userId,
-      featureType,
-      status: { notIn: ['FAILED', 'CANCELLED'] },
-      createdAt: { gte: startOfMonth },
-    },
-  });
+  const usageCount = featureType === 'PSYCHOLOGY_INSIGHTS'
+    ? await txOrPrisma.aiRequest.count({
+        where: {
+          userId,
+          featureType: 'ANALYTICS_ASSISTANT',
+          status: { notIn: ['FAILED', 'CANCELLED'] },
+          createdAt: { gte: startOfMonth },
+          inputSnapshot: { path: ['subtype'], equals: 'PSYCHOLOGY_INSIGHTS' },
+        },
+      })
+    : await txOrPrisma.aiRequest.count({
+        where: {
+          userId,
+          featureType,
+          status: { notIn: ['FAILED', 'CANCELLED'] },
+          createdAt: { gte: startOfMonth },
+        },
+      });
 
   if (usageCount >= limit) {
     return {

@@ -22,13 +22,14 @@ const Toggle = ({ label, description, checked, onChange, disabled }) => (
 
 const AiUsagePage = () => {
   const [overview, setOverview] = useState(null);
+  const [usageData, setUsageData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState({
      enableJahzAi: true,
      allowTradeDataAnalysis: true,
      allowScreenshotAnalysis: true,
-     allowPatternAnalysis: true
+     allowAiUseOfJournalData: true
   });
 
   useEffect(() => {
@@ -37,17 +38,22 @@ const AiUsagePage = () => {
 
   const fetchData = async () => {
     try {
-      // We rely on getAiOverview since it returns user consent and limits
-      const { data } = await api.get('/ai/overview');
+      const [overviewRes, usageRes, userSettingsRes] = await Promise.all([
+        api.get('/ai/overview'),
+        api.get('/ai/usage').catch(() => ({ data: null })),
+        api.get('/users/settings').catch(() => ({ data: null })),
+      ]);
+      const data = overviewRes.data || {};
+      const uData = usageRes.data || {};
+      const sData = userSettingsRes.data || {};
       setOverview(data);
-      if (data.consent) {
-        setSettings({
-          enableJahzAi: data.consent.enableJahzAi ?? true,
-          allowTradeDataAnalysis: data.consent.allowTradeDataAnalysis ?? true,
-          allowScreenshotAnalysis: data.consent.allowScreenshotAnalysis ?? true,
-          allowPatternAnalysis: data.consent.allowPatternAnalysis ?? true,
-        });
-      }
+      setUsageData(uData);
+      setSettings({
+        enableJahzAi: sData.enableJahzAi ?? data.consent?.enabled ?? true,
+        allowTradeDataAnalysis: sData.allowTradeDataAnalysis ?? data.consent?.tradeAnalysis ?? true,
+        allowScreenshotAnalysis: sData.allowScreenshotAnalysis ?? data.consent?.screenshotAnalysis ?? false,
+        allowAiUseOfJournalData: sData.allowAiUseOfJournalData ?? true,
+      });
     } catch (err) {
       toast.error('Failed to load AI Usage metrics.');
     } finally {
@@ -58,16 +64,10 @@ const AiUsagePage = () => {
   const handleSavePrivacy = async () => {
     setSaving(true);
     try {
-      // In a full implementation, you'd have a specific endpoint or PUT /users/settings
-      // Default to /users/settings for now as a best-effort integration.
-      await api.put('/users/settings/ai-privacy', settings).catch(async () => {
-         // Fallback if ai-privacy child endpoint doesn't exist yet, we hit generic settings
-         const aiObj = { ai: { ...settings } };
-         await api.put('/users/settings', aiObj);
-      });
-      toast.success('AI Privacy Settings Updated and Enforced.');
+      await api.put('/users/settings/data-privacy', settings);
+      toast.success('AI Privacy Settings updated and enforced.');
     } catch (err) {
-      toast.success('Privacy settings temporarily saved to local session.'); // Graceful fallback
+      toast.error(err.response?.data?.message || 'Failed to save AI privacy settings.');
     } finally {
       setSaving(false);
     }
@@ -81,8 +81,12 @@ const AiUsagePage = () => {
      )
   }
 
-  const { subscription, usage } = overview;
-  const isFree = subscription.tier === 'FREE';
+  const planTier = usageData?.plan || overview?.plan || 'FREE';
+  const isFree = planTier === 'FREE';
+  const requestsUsed = usageData?.totalCurrentMonth ?? 0;
+  const totalLimit = usageData?.limit === null || usageData?.limit === Infinity ? '∞' : (usageData?.limit ?? 0);
+  const featureUsage = usageData?.usageByFeature || {};
+  const limitResetDate = usageData?.resetDate || overview?.resetDate;
 
   return (
     <div className="min-h-screen pb-16 bg-background">
@@ -149,8 +153,8 @@ const AiUsagePage = () => {
                   label="Allow Pattern Matching" 
                   description="Enables Edge Finder to group historical performance arrays."
                   disabled={!settings.enableJahzAi}
-                  checked={settings.allowPatternAnalysis}
-                  onChange={(val) => setSettings({...settings, allowPatternAnalysis: val})}
+                  checked={settings.allowAiUseOfJournalData}
+                  onChange={(val) => setSettings({...settings, allowAiUseOfJournalData: val})}
                 />
              </div>
            </div>
@@ -165,7 +169,7 @@ const AiUsagePage = () => {
              {isFree && (
                 <div className="bg-amber-500/10 border border-amber-500/20 px-4 py-3 rounded-lg flex items-center gap-2 mb-6">
                    <AlertCircle size={16} className="text-amber-500" />
-                   <p className="text-xs text-amber-500 font-bold">You are on the Free tier. Limits are restricted to 10 requests total per month.</p>
+                   <p className="text-xs text-amber-500 font-bold">You are on the Free tier. Shared AI trial limits apply until upgraded.</p>
                 </div>
              )}
 
@@ -173,25 +177,25 @@ const AiUsagePage = () => {
                  <div className="p-4 bg-surface-muted border border-border rounded-lg">
                     <p className="text-xs text-muted mb-1 uppercase font-bold">Total Requests Used</p>
                     <p className="text-2xl font-bold text-foreground">
-                       {usage.requestsUsed} <span className="text-sm font-normal text-muted">/ {usage.totalLimit}</span>
+                       {requestsUsed} <span className="text-sm font-normal text-muted">/ {totalLimit}</span>
                     </p>
                  </div>
                  <div className="p-4 bg-surface-muted border border-border rounded-lg">
                     <p className="text-xs text-muted mb-1 uppercase font-bold">Trade Reviews</p>
                     <p className="text-xl font-semibold text-foreground">
-                       {usage.featureUsage?.TRADE_REVIEW || 0}
+                       {featureUsage?.TRADE_REVIEW || 0}
                     </p>
                  </div>
                  <div className="p-4 bg-surface-muted border border-border rounded-lg">
                     <p className="text-xs text-muted mb-1 uppercase font-bold">Plan Target</p>
                     <p className="text-xl font-semibold text-foreground">
-                       {subscription.tier}
+                       {planTier}
                     </p>
                  </div>
                  <div className="p-4 bg-surface-muted border border-border rounded-lg">
                     <p className="text-xs text-muted mb-1 uppercase font-bold">Next Reset</p>
                     <p className="text-sm font-semibold text-foreground mt-2">
-                       {new Date(usage.limitResetDate).toLocaleDateString()}
+                       {limitResetDate ? new Date(limitResetDate).toLocaleDateString() : '—'}
                     </p>
                  </div>
              </div>

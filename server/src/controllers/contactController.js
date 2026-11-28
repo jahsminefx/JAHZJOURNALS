@@ -120,8 +120,8 @@ const getUserSupportThreadById = async (req, res) => {
       return res.status(404).json({ message: 'Support thread not found' });
     }
 
-    // Verify ownership (unless user is admin)
-    if (thread.userId && thread.userId !== userId && !isAdmin) {
+    // Verify ownership (guest threads with userId === null are admin-only)
+    if (!isAdmin && (!thread.userId || thread.userId !== userId)) {
       return res.status(403).json({ message: 'Unauthorized to view this support thread' });
     }
 
@@ -132,6 +132,10 @@ const getUserSupportThreadById = async (req, res) => {
     } else {
       await contactService.markThreadAsRead(id, 'USER');
       thread.unreadForUser = 0;
+      delete thread.internalNotes;
+      if (thread.assignedTo) {
+        thread.assignedTo = { id: thread.assignedTo.id, name: thread.assignedTo.name, role: thread.assignedTo.role };
+      }
     }
 
     res.json(thread);

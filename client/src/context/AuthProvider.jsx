@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import api from '../utils/api';
+import { invalidateCache } from '../utils/apiCache';
 import AuthContext from './authContext';
 
 export const AuthProvider = ({ children }) => {
@@ -24,12 +25,14 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = async (credentials) => {
+    invalidateCache();
     const { data } = await api.post('/auth/login', credentials);
     setUser(data);
     return data;
   };
 
   const registerUser = async (payload) => {
+    invalidateCache();
     const { data } = await api.post('/auth/register', payload);
     setUser(data);
     return data;
@@ -39,6 +42,7 @@ export const AuthProvider = ({ children }) => {
     try {
       await api.post('/auth/logout');
     } finally {
+      invalidateCache();
       setUser(null);
     }
   };

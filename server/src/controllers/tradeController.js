@@ -550,7 +550,9 @@ const updateTrade = async (req, res) => {
 
     const isManualOverride = isManualResultOverride !== undefined
       ? Boolean(isManualResultOverride)
-      : (result !== undefined ? Boolean(result && ['WIN', 'LOSS', 'BREAKEVEN'].includes(result)) : trade.isManualResultOverride);
+      : (result !== undefined
+          ? Boolean(result && ['WIN', 'LOSS', 'BREAKEVEN'].includes(result))
+          : (profitLossAmount !== undefined ? false : trade.isManualResultOverride));
 
     const classification = classifyTrade({
       status: finalStatus,
@@ -763,6 +765,24 @@ const deleteTrade = async (req, res) => {
   }
 };
 
+const VALID_TRADE_SESSIONS = new Set(['ASIAN', 'LONDON', 'NEW_YORK', 'LONDON_NEW_YORK_OVERLAP', 'OTHER']);
+const VALID_TRADE_GRADES = new Set(['A_PLUS', 'A', 'B', 'C', 'D', 'MISTAKE']);
+const VALID_EMOTION_STAGES = new Set(['BEFORE_TRADE', 'DURING_TRADE', 'AFTER_TRADE']);
+const VALID_EMOTIONS = new Set([
+  'CALM', 'CONFIDENT', 'ANXIOUS', 'GREEDY', 'FEARFUL',
+  'ANGRY', 'FOMO', 'REVENGE_MINDSET', 'DISCIPLINED', 'REGRETFUL', 'FRUSTRATED',
+]);
+const VALID_VIOLATION_SEVERITIES = new Set(['MINOR', 'MODERATE', 'MAJOR']);
+
+const parseTriStateBoolean = (val) => {
+  if (val === undefined) return undefined;
+  if (val === null || val === '') return null;
+  if (typeof val === 'boolean') return val;
+  if (val === 'true') return true;
+  if (val === 'false') return false;
+  return Boolean(val);
+};
+
 const updateTradeReview = async (req, res) => {
   try {
     const trade = await prisma.trade.findFirst({
@@ -776,17 +796,109 @@ const updateTradeReview = async (req, res) => {
       return res.status(404).json({ message: 'Trade not found' });
     }
 
-    const { notesAfter, grade, followedPlan, isAPlusSetup, newsRelated } = req.body;
+    const {
+      session,
+      higherTimeframe,
+      entryTimeframe,
+      htfBias,
+      entryReason,
+      exitReason,
+      notesBefore,
+      notesAfter,
+      grade,
+      followedPlan,
+      isAPlusSetup,
+      newsRelated,
+      ruleViolations,
+      emotionLogs,
+    } = req.body;
 
-    const updated = await prisma.trade.update({
-      where: { id: req.params.id },
-      data: {
-        notesAfter: notesAfter !== undefined ? notesAfter : undefined,
-        grade: grade !== undefined ? grade : undefined,
-        followedPlan: followedPlan !== undefined ? Boolean(followedPlan) : undefined,
-        isAPlusSetup: isAPlusSetup !== undefined ? Boolean(isAPlusSetup) : undefined,
-        newsRelated: newsRelated !== undefined ? Boolean(newsRelated) : undefined,
+    if (session !== undefined && session !== null && session !== '' && !VALID_TRADE_SESSIONS.has(session)) {
+      return res.status(400).json({ message: 'Invalid trading session value.' });
+    }
+    if (grade !== undefined && grade !== null && grade !== '' && !VALID_TRADE_GRADES.has(grade)) {
+      return res.status(400).json({ message: 'Invalid trade grade value.' });
+    }
+
+    if (Array.isArray(ruleViolations) && ruleViolations.length > 0) {
+      const ruleIds = [...new Set(ruleViolations.map((v) => v?.tradeRuleId).filter(Boolean))];
+      if (ruleIds.length > 0) {
+        const ownedRules = await prisma.tradeRule.findMany({
+          where: { id: { in: ruleIds }, userId: req.user.id },
+          select: { id: true },
+        });
+        const ownedRuleSet = new Set(ownedRules.map((r) => r.id));
+        if (ruleIds.some((id) => !ownedRuleSet.has(id))) {
+          return res.status(403).json({ message: 'One or more rule IDs do not belong to your account.' });
+        }
       }
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.trade.update({
+        where: { id: req.params.id },
+        data: {
+          session: session !== undefined ? (session || null) : undefined,
+          higherTimeframe: higherTimeframe !== undefined ? (higherTimeframe || null) : undefined,
+          entryTimeframe: entryTimeframe !== undefined ? (entryTimeframe || null) : undefined,
+          htfBias: htfBias !== undefined ? (htfBias || null) : undefined,
+          entryReason: entryReason !== undefined ? (entryReason || null) : undefined,
+          exitReason: exitReason !== undefined ? (exitReason || null) : undefined,
+          notesBefore: notesBefore !== undefined ? (notesBefore || null) : undefined,
+          notesAfter: notesAfter !== undefined ? (notesAfter || null) : undefined,
+          grade: grade !== undefined ? (grade || null) : undefined,
+          followedPlan: parseTriStateBoolean(followedPlan),
+          isAPlusSetup: parseTriStateBoolean(isAPlusSetup),
+          newsRelated: parseTriStateBoolean(newsRelated),
+        },
+      });
+
+      if (Array.isArray(ruleViolations)) {
+        await tx.tradeRuleViolation.deleteMany({ where: { tradeId: req.params.id } });
+        const validViolations = ruleViolations.filter(
+          (v) => v && v.tradeRuleId && VALID_VIOLATION_SEVERITIES.has(String(v.severity || 'MINOR').toUpperCase())
+        );
+        if (validViolations.length > 0) {
+          await tx.tradeRuleViolation.createMany({
+            data: validViolations.map((v) => ({
+              tradeId: req.params.id,
+              tradeRuleId: v.tradeRuleId,
+              severity: String(v.severity || 'MINOR').toUpperCase(),
+              note: v.note ? String(v.note).slice(0, 1000) : null,
+            })),
+          });
+        }
+      }
+
+      if (Array.isArray(emotionLogs)) {
+        await tx.emotionLog.deleteMany({ where: { tradeId: req.params.id } });
+        const validLogs = emotionLogs.filter(
+          (e) =>
+            e &&
+            VALID_EMOTION_STAGES.has(String(e.stage || '').toUpperCase()) &&
+            VALID_EMOTIONS.has(String(e.emotion || '').toUpperCase())
+        );
+        if (validLogs.length > 0) {
+          await tx.emotionLog.createMany({
+            data: validLogs.map((e) => ({
+              tradeId: req.params.id,
+              stage: String(e.stage).toUpperCase(),
+              emotion: String(e.emotion).toUpperCase(),
+              intensity: Math.min(10, Math.max(1, Number.parseInt(e.intensity, 10) || 5)),
+              note: e.note ? String(e.note).slice(0, 1000) : null,
+            })),
+          });
+        }
+      }
+
+      return tx.trade.findUnique({
+        where: { id: req.params.id },
+        include: {
+          ruleViolations: { include: { tradeRule: true } },
+          emotionLogs: true,
+          screenshots: true,
+        },
+      });
     });
 
     res.json(updated);

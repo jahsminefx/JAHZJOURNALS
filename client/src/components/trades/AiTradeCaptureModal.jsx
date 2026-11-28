@@ -777,7 +777,7 @@ const AiTradeCaptureModal = ({
       })
     );
 
-    const idempotencyKey = `ai_capture_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+    const idempotencyKey = `ai_capture_${draftId}`;
 
     try {
       const payload = {
@@ -835,10 +835,10 @@ const AiTradeCaptureModal = ({
   // ----------------------------------------------------
   const handleSaveBatchCards = async (msgId) => {
     const msg = chatMessages.find((m) => m.id === msgId);
-    if (!msg || !msg.trades) return;
+    if (!msg || !msg.trades || msg.isBatchSaving) return;
 
     const unsavedTrades = msg.trades.filter(
-      (t) => !t.isSaved && t.trade?.pair && t.trade?.tradingAccountId && !t.isDuplicateInBatch
+      (t) => !t.isSaved && !t.isSaving && t.trade?.pair && t.trade?.tradingAccountId && !t.isDuplicateInBatch
     );
 
     if (unsavedTrades.length === 0) {
@@ -854,7 +854,12 @@ const AiTradeCaptureModal = ({
       }
     }
 
-    const idempotencyKey = `ai_batch_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+    setChatMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, isBatchSaving: true } : m))
+    );
+
+    const unsavedKeySuffix = unsavedTrades.map((t) => t.draftId).join('_');
+    const idempotencyKey = `ai_batch_${msgId}_${unsavedKeySuffix}`;
 
     try {
       const payload = {
@@ -874,9 +879,10 @@ const AiTradeCaptureModal = ({
         headers: { 'x-idempotency-key': idempotencyKey },
       });
 
-      toast.success(`Successfully saved ${data.savedCount} trade(s) to your journal!`);
-      setIsDirty(false);
-      if (onTradeSaved) onTradeSaved(data.savedTrades);
+      const failedIndices = new Set((data.failedTrades || []).map((f) => f.batchIndex));
+      toast.success(data.message || `Successfully saved ${data.savedCount} trade(s) to your journal!`);
+      if ((data.failedCount || 0) === 0) setIsDirty(false);
+      if (onTradeSaved && data.savedCount > 0) onTradeSaved(data.savedTrades);
 
       setChatMessages((prev) =>
         prev.map((m) => {
@@ -884,9 +890,10 @@ const AiTradeCaptureModal = ({
           let savedIdx = 0;
           return {
             ...m,
+            isBatchSaving: false,
             trades: m.trades.map((t) => {
-              const wasUnsaved = unsavedTrades.some((u) => u.draftId === t.draftId);
-              if (!wasUnsaved) return t;
+              const batchIndex = unsavedTrades.findIndex((u) => u.draftId === t.draftId);
+              if (batchIndex === -1 || failedIndices.has(batchIndex)) return t;
               const matchingSaved = data.savedTrades?.[savedIdx] || data.savedTrades?.[0];
               savedIdx += 1;
               return {
@@ -902,6 +909,9 @@ const AiTradeCaptureModal = ({
       console.error('Batch save error:', err);
       const msg = err.response?.data?.message || 'Failed to save batch trades.';
       toast.error(msg);
+      setChatMessages((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, isBatchSaving: false } : m))
+      );
     }
   };
 
@@ -1440,11 +1450,12 @@ const AiTradeCaptureModal = ({
                           </div>
                           <button
                             type="button"
+                            disabled={msg.isBatchSaving}
                             onClick={() => handleSaveBatchCards(msg.id)}
-                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition-colors flex items-center gap-1.5 shadow-xs"
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs transition-colors flex items-center gap-1.5 shadow-xs"
                           >
                             <Check size={13} />
-                            <span>Save All Valid Candidates</span>
+                            <span>{msg.isBatchSaving ? 'Saving...' : 'Save All Valid Candidates'}</span>
                           </button>
                         </div>
                       )}

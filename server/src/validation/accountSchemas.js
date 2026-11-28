@@ -54,8 +54,16 @@ const createRegularAccountSchema = z.object({
   isSharedWithMentor: booleanValue.optional(),
 });
 
+const optionalNullableString = z.preprocess(
+  (value) => (value === undefined ? undefined : (value === '' || value === null ? null : String(value).trim())),
+  z.string().nullable().optional()
+);
+
 const updateRegularAccountSchema = createRegularAccountSchema.partial().extend({
   name: optionalString,
+  brokerName: optionalNullableString,
+  notes: optionalNullableString,
+  platform: z.preprocess((value) => (value === undefined ? undefined : (value === '' || value === null ? null : value)), z.enum(platformOptions).nullable().optional()),
 });
 
 const propFirmPhaseSchema = z.object({

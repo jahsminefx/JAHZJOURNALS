@@ -59,10 +59,11 @@ const getAvailablePromotions = async (req, res) => {
     const userPlan = req.user.subscriptionPlan || 'FREE';
     const now = new Date();
 
-    // 1. Query active promotions within date bounds
+    // 1. Query public active promotions within date bounds (exclude invite-only codes)
     const activePromos = await prisma.promotion.findMany({
       where: {
         isActive: true,
+        requiresInvite: false,
         OR: [{ startsAt: null }, { startsAt: { lte: now } }],
         AND: [
           { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }
@@ -181,7 +182,7 @@ const getPromotionDetails = async (req, res) => {
       }
     });
 
-    if (!promotion) {
+    if (!promotion || (promotion.requiresInvite && promotion.slug !== id)) {
       return res.status(404).json({ message: 'Promotion not found.' });
     }
 
@@ -231,16 +232,20 @@ const getPromotionDetails = async (req, res) => {
 /**
  * Helper: Executes atomic promo redemption
  */
-async function executeRedemption(userId, promotionIdentifier, changedByEmail) {
+async function executeRedemption(userId, promotionIdentifier, changedByEmail, { viaCode = false } = {}) {
   return await prisma.$transaction(async (tx) => {
     const promotion = await tx.promotion.findFirst({
-      where: {
-        OR: [{ id: promotionIdentifier }, { slug: promotionIdentifier.toLowerCase().trim() }]
-      }
+      where: viaCode
+        ? { slug: promotionIdentifier.toLowerCase().trim() }
+        : { OR: [{ id: promotionIdentifier }, { slug: promotionIdentifier.toLowerCase().trim() }] }
     });
 
     if (!promotion) {
       throw new Error('PROMOTION_NOT_FOUND');
+    }
+
+    if (promotion.requiresInvite && !viaCode) {
+      throw new Error('PROMOTION_REQUIRES_INVITE');
     }
 
     if (!promotion.isActive) {
@@ -379,6 +384,7 @@ const redeemPromotionById = async (req, res) => {
         redirectUrl: `/pricing?promo=${req.params.id}`
       });
     }
+    if (error.message === 'PROMOTION_REQUIRES_INVITE') return res.status(403).json({ message: 'This promotion requires a valid invite code.' });
     if (error.message === 'PROMOTION_NOT_FOUND') return res.status(404).json({ message: 'Promotion not found.' });
     if (error.message === 'PROMOTION_INACTIVE') return res.status(400).json({ message: 'This promotion is currently inactive.' });
     if (error.message === 'PROMOTION_EXPIRED') return res.status(400).json({ message: 'This promotion has expired.' });
@@ -405,7 +411,7 @@ const redeemPromotionByCode = async (req, res) => {
     const cleanCode = code.toLowerCase().trim();
     const promotion = await prisma.promotion.findFirst({
       where: {
-        OR: [{ id: cleanCode }, { slug: cleanCode }],
+        slug: cleanCode,
       }
     });
 
@@ -444,7 +450,7 @@ const redeemPromotionByCode = async (req, res) => {
     }
 
     const userId = req.user.id;
-    const result = await executeRedemption(userId, code.trim(), req.user.email);
+    const result = await executeRedemption(userId, code.trim(), req.user.email, { viaCode: true });
 
     res.json({
       type: 'FULL_GRANT',

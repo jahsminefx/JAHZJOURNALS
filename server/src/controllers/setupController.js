@@ -77,14 +77,16 @@ const deleteSetup = async (req, res) => {
        return res.status(404).json({ message: 'Not found' });
     }
 
-    try {
-      await prisma.setup.delete({ where: { id: req.params.id } });
-    } catch(err) {
+    const linkedTrades = await prisma.trade.count({ where: { setupId: req.params.id } });
+    if (linkedTrades > 0) {
       await prisma.setup.update({
         where: { id: req.params.id },
-        data: { isArchived: true, isActive: false }
+        data: { isArchived: true, isActive: false },
       });
+      return res.json({ message: 'Setup archived to preserve historical trade analytics.', archived: true });
     }
+
+    await prisma.setup.delete({ where: { id: req.params.id } });
 
     res.json({ message: 'Setup removed' });
   } catch (error) {

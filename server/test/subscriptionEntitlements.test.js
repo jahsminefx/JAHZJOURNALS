@@ -202,8 +202,8 @@ test('hasFeatureAccess enforces feature gates correctly across tiers', () => {
   assert.strictEqual(hasFeatureAccess(starterUser, 'emotionTracking'), true);
   assert.strictEqual(hasFeatureAccess(proUser, 'emotionTracking'), true);
 
-  // Rule Violations: Free = false, Starter/Pro/Admin = true
-  assert.strictEqual(hasFeatureAccess(freeUser, 'ruleViolations'), false);
+  // Rule Violations: Free/Starter/Pro/Admin = true
+  assert.strictEqual(hasFeatureAccess(freeUser, 'ruleViolations'), true);
   assert.strictEqual(hasFeatureAccess(starterUser, 'ruleViolations'), true);
 
   // Prop Firm Cockpit: Free/Starter = false, Pro/Admin = true

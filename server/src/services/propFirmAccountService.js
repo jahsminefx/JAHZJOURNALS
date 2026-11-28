@@ -127,20 +127,26 @@ const mapPropFirmData = (payload, { forCreate = false } = {}) => ({
   maximumAllocation: payload.maximumAllocation ?? null,
 });
 
-const mapChallengeUpdateData = (payload) => ({
+const mapChallengeUpdateData = (payload, existing) => ({
   firmName: payload.firmName,
   customFirmName: payload.customFirmName || null,
   programmeName: payload.programmeName,
-  marketType: payload.marketType || 'FOREX_CFD',
+  marketType: payload.marketType || existing?.marketType || 'FOREX_CFD',
   evaluationType: payload.evaluationType,
-  accountStatus: payload.accountStatus || (fundedEvaluationTypes.has(payload.evaluationType) ? 'FUNDED' : 'ACTIVE'),
+  accountStatus: hasOwn(payload, 'accountStatus') && payload.accountStatus
+    ? payload.accountStatus
+    : (existing?.accountStatus || (fundedEvaluationTypes.has(payload.evaluationType) ? 'FUNDED' : 'ACTIVE')),
   platform: payload.platform || null,
   startDate: payload.startDate ?? null,
-  currentPhaseNumber: payload.phases?.length ? 1 : null,
-  dailyLossEnabled: true,
+  currentPhaseNumber: hasOwn(payload, 'currentPhaseNumber')
+    ? payload.currentPhaseNumber
+    : (existing?.currentPhaseNumber ?? (payload.phases?.length ? 1 : null)),
+  dailyLossEnabled: hasOwn(payload, 'dailyLossEnabled')
+    ? Boolean(payload.dailyLossEnabled)
+    : (existing?.dailyLossEnabled ?? true),
   dailyLossPercent: payload.dailyLossPercent ?? null,
   maximumLossPercent: payload.maximumLossPercent ?? null,
-  drawdownType: payload.drawdownType ?? 'STATIC',
+  drawdownType: payload.drawdownType ?? existing?.drawdownType ?? 'STATIC',
 });
 
 const mapAdvancedSettingsData = (payload) => ({
@@ -303,18 +309,29 @@ const updatePropFirmAccount = async (userId, tradingAccountId, payload) => prism
     await reconcileAccountBalance(tradingAccountId, tx, { force: true });
   }
 
+  const existingPhases = await tx.propFirmPhase.findMany({
+    where: { propFirmAccountId: existing.id },
+    orderBy: { phaseNumber: 'asc' },
+  });
+  const existingPhaseStatusByNumber = new Map(existingPhases.map((p) => [p.phaseNumber, p.status]));
+
   await tx.propFirmAccount.update({
     where: { id: existing.id },
-    data: mapChallengeUpdateData(payload),
+    data: mapChallengeUpdateData(payload, existing),
   });
 
   await tx.propFirmPhase.deleteMany({ where: { propFirmAccountId: existing.id } });
   if (payload.phases.length > 0) {
     await tx.propFirmPhase.createMany({
-      data: payload.phases.map((phase, index) => ({
-        propFirmAccountId: existing.id,
-        ...mapPhaseData(phase, index, payload.accountSize),
-      })),
+      data: payload.phases.map((phase, index) => {
+        const mapped = mapPhaseData(phase, index, payload.accountSize);
+        const preservedStatus = phase.status || existingPhaseStatusByNumber.get(mapped.phaseNumber);
+        return {
+          propFirmAccountId: existing.id,
+          ...mapped,
+          ...(preservedStatus ? { status: preservedStatus } : {}),
+        };
+      }),
     });
   }
 

@@ -68,6 +68,13 @@ async function subscribeUser(userId, subscriptionData, userAgent = '') {
         throw new Error('Missing encryption keys (p256dh or auth)');
     }
 
+    const existing = await prisma.pushSubscription.findUnique({ where: { endpoint } });
+    if (existing && existing.userId !== userId) {
+        const err = new Error('This device push endpoint is already bound to another account.');
+        err.statusCode = 403;
+        throw err;
+    }
+
     return await prisma.pushSubscription.upsert({
         where: { endpoint },
         update: {
@@ -87,14 +94,15 @@ async function subscribeUser(userId, subscriptionData, userAgent = '') {
     });
 }
 
-async function unsubscribeUser(endpoint) {
-    if (!endpoint) return;
+async function unsubscribeUser(endpoint, userId = null) {
+    if (!endpoint) return { count: 0 };
     try {
-        await prisma.pushSubscription.deleteMany({
-            where: { endpoint }
+        return await prisma.pushSubscription.deleteMany({
+            where: userId ? { endpoint, userId } : { endpoint }
         });
     } catch (e) {
         console.error('Error removing push subscription:', e);
+        return { count: 0 };
     }
 }
 

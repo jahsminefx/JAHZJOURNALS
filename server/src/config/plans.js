@@ -269,6 +269,7 @@ const getEffectivePlanKey = (user) => {
 
   // If user subscription is active, use user's subscriptionPlan
   if (user.subscriptionStatus === 'ACTIVE') {
+    if (user.subscriptionPlan === 'ELITE') return 'PRO_SYNC';
     return user.subscriptionPlan || 'FREE';
   }
 

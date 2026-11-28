@@ -53,7 +53,7 @@ describe('AI Trade Capture Controller Integration Suite', () => {
 
   it('1. Rejects trade creation if trading account does not belong to authenticated user', async () => {
     const fakeReq = {
-      user: { id: 'some-other-user-uuid' },
+      user: { id: 'some-other-user-uuid', role: 'TRADER', subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE' },
       headers: {},
       body: {
         trade: {

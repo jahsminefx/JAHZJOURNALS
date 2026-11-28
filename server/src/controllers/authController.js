@@ -224,18 +224,28 @@ const requestPasswordReset = async (req, res) => {
   }
 };
 
+const resetAttemptTracker = new Map();
+
 const resetPassword = async (req, res) => {
   try {
+    const rawEmail = String(req.body.email || '').trim().toLowerCase();
     const rawCode = String(req.body.code || req.body.token || req.body.otpCode || '').trim().replace(/\s+/g, '');
     const password = req.body.password || req.body.newPassword;
 
-    if (!rawCode || !password || password.length < 8) {
-      return res.status(400).json({ message: 'Please provide a valid 6-digit code and a password with at least 8 characters.' });
+    if (!rawEmail || !rawCode || !password || password.length < 8) {
+      return res.status(400).json({ message: 'Please provide your email, a valid 6-digit code, and a password with at least 8 characters.' });
+    }
+
+    const tracker = resetAttemptTracker.get(rawEmail);
+    const now = Date.now();
+    if (tracker && tracker.lockedUntil && now < tracker.lockedUntil) {
+      return res.status(429).json({ message: 'Too many invalid reset attempts. Please request a new reset code.' });
     }
 
     const passwordResetTokenHash = crypto.createHash('sha256').update(rawCode).digest('hex');
     const user = await prisma.user.findFirst({
       where: {
+        email: { equals: rawEmail, mode: 'insensitive' },
         passwordResetTokenHash,
         passwordResetUsedAt: null,
         passwordResetExpiresAt: { gt: new Date() },
@@ -243,8 +253,23 @@ const resetPassword = async (req, res) => {
     });
 
     if (!user || user.isDisabled) {
+      const nextCount = (tracker && now - tracker.windowStart < 15 * 60 * 1000 ? tracker.count : 0) + 1;
+      const nextState = {
+        count: nextCount,
+        windowStart: tracker && now - tracker.windowStart < 15 * 60 * 1000 ? tracker.windowStart : now,
+        lockedUntil: nextCount >= 5 ? now + 15 * 60 * 1000 : null,
+      };
+      resetAttemptTracker.set(rawEmail, nextState);
+      if (nextCount >= 5) {
+        await prisma.user.updateMany({
+          where: { email: { equals: rawEmail, mode: 'insensitive' } },
+          data: { passwordResetTokenHash: null, passwordResetExpiresAt: null },
+        }).catch(() => {});
+      }
       return res.status(400).json({ message: 'This reset code is invalid or has expired.' });
     }
+
+    resetAttemptTracker.delete(rawEmail);
 
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);

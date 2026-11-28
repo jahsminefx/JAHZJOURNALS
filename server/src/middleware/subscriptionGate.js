@@ -98,7 +98,7 @@ const requireProFeature = (featureName = 'feature', customMessage) => async (req
   try {
     const userPlanKey = getEffectivePlanKey(req.user);
 
-    const proEquivalentPlans = new Set(['PRO', 'PRO_SYNC', 'MENTOR']);
+    const proEquivalentPlans = new Set(['PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'MENTOR']);
     if (proEquivalentPlans.has(userPlanKey) || req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN') {
       return next();
     }

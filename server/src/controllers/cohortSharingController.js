@@ -319,10 +319,10 @@ const createTradeShare = async (req, res) => {
           data: {
             userId: req.user.id,
             name: 'Mentor Primary Account',
-            broker: 'Institutional Feed',
-            accountType: 'LIVE',
+            brokerName: 'Institutional Feed',
+            accountType: 'PERSONAL_LIVE',
             currency: 'USD',
-            initialBalance: 100000,
+            startingBalance: 100000,
             currentBalance: 100000,
           },
         });
@@ -591,10 +591,10 @@ const updateTradeShare = async (req, res) => {
             data: {
               userId: req.user.id,
               name: 'Mentor Primary Account',
-              broker: 'Institutional Feed',
-              accountType: 'LIVE',
+              brokerName: 'Institutional Feed',
+              accountType: 'PERSONAL_LIVE',
               currency: 'USD',
-              initialBalance: 100000,
+              startingBalance: 100000,
               currentBalance: 100000,
             },
           });
@@ -1369,9 +1369,10 @@ const logSharedTradeToStudentJournal = async (req, res) => {
 
     const snap = share.tradeSnapshot || {};
     const normalizedDir = String(snap.direction || 'BUY').toUpperCase().includes('SELL') ? 'SELL' : 'BUY';
-    const validSessions = ['ASIAN', 'LONDON', 'NEW_YORK', 'OVERLAP', 'OTHER'];
-    const normalizedSession = validSessions.includes(String(snap.session || '').toUpperCase())
-      ? String(snap.session).toUpperCase()
+    const validSessions = ['ASIAN', 'LONDON', 'NEW_YORK', 'LONDON_NEW_YORK_OVERLAP', 'OTHER'];
+    const rawSession = String(snap.session || '').toUpperCase() === 'OVERLAP' ? 'LONDON_NEW_YORK_OVERLAP' : String(snap.session || '').toUpperCase();
+    const normalizedSession = validSessions.includes(rawSession)
+      ? rawSession
       : 'LONDON';
 
     const newTrade = await prisma.trade.create({

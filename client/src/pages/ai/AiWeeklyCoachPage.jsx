@@ -13,7 +13,8 @@ const AiWeeklyCoachPage = () => {
   const fetchReviews = async () => {
     try {
       const { data } = await api.get('/weekly-reviews');
-      const sorted = (data || []).sort((a, b) => new Date(b.weekStartDate) - new Date(a.weekStartDate));
+      const rawList = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
+      const sorted = [...rawList].sort((a, b) => new Date(b.weekStartDate) - new Date(a.weekStartDate));
       setReviews(sorted);
 
       const summaries = {};

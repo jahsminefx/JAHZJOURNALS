@@ -90,17 +90,16 @@ const deleteStrategy = async (req, res) => {
     const existing = await prisma.strategy.findUnique({ where: { id: req.params.id }});
     if (!existing || existing.userId !== req.user.id) return res.status(404).json({ message: 'Not found' });
 
-    // Try hard delete, if constraints fail (e.g. trades exist without cascade), soft delete
-    try {
-      await prisma.strategy.delete({ where: { id: req.params.id } });
-    } catch(err) {
-      // Soft delete fallback since trades depend on it via setnull, but we want it archived instead to keep the history valid
+    const linkedTrades = await prisma.trade.count({ where: { strategyId: req.params.id } });
+    if (linkedTrades > 0) {
       await prisma.strategy.update({
         where: { id: req.params.id },
-        data: { isArchived: true, isActive: false }
+        data: { isArchived: true, isActive: false },
       });
+      return res.json({ message: 'Strategy archived to preserve historical trade analytics.', archived: true });
     }
 
+    await prisma.strategy.delete({ where: { id: req.params.id } });
     res.json({ message: 'Strategy removed' });
   } catch (error) {
     res.status(500).json({ message: 'Error deleting strategy', error: error.message });

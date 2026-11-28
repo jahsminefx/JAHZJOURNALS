@@ -41,7 +41,16 @@ const dashboardRefreshPaths = [
   '/emotions',
   '/rules',
   '/users/trading-goals',
+  '/users/settings',
+  '/daily-reviews',
   '/weekly-reviews',
+  '/strategies',
+  '/setups',
+  '/prop-firm-phases',
+  '/promotions',
+  '/calendar',
+  '/support',
+  '/ai/trade-capture',
   '/mentors',
 ];
 

@@ -805,7 +805,7 @@ const MentorDashboard = () => {
     setPublishingSummary(true);
     try {
       await api.post(`/mentors/students/${aiDraftModalStudent.id}/send-summary`, {
-        markdownLetter: aiDraftLetter,
+        summary: aiDraftLetter,
       });
       toast.success(`Executive review sent directly to ${aiDraftModalStudent.name}'s journal!`);
       setAiDraftModalStudent(null);

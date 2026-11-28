@@ -360,7 +360,7 @@ const exportPersonalData = async (req, res) => {
                 emotionLogs: true,
                 ruleViolations: true,
                 screenshots: true,
-                aiTradeReviews: true,
+                aiReviews: true,
               }
             }
           }
@@ -460,9 +460,11 @@ const changePassword = async (req, res) => {
 
     await prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
     });
 
+    const refreshedUser = await prisma.user.findUnique({ where: { id: user.id }, select: { tokenVersion: true } });
+    require('../utils/generateToken')(res, user.id, refreshedUser?.tokenVersion ?? 0);
     res.json({ message: 'Your password has been successfully updated.' });
   } catch (error) {
     console.error('Failed to change password:', error);

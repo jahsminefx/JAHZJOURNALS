@@ -6,6 +6,7 @@ const storage = multer.memoryStorage();
 const allowedMimeTypes = new Set([
   'text/csv',
   'text/plain',
+  'text/html',
   'text/x-csv',
   'application/csv',
   'application/x-csv',
@@ -14,7 +15,7 @@ const allowedMimeTypes = new Set([
   'application/octet-stream',
 ]);
 
-const allowedExtensions = new Set(['.csv', '.txt']);
+const allowedExtensions = new Set(['.csv', '.txt', '.html', '.htm']);
 const maxCsvSizeMb = Number.parseInt(process.env.MAX_CSV_UPLOAD_MB || '10', 10);
 
 const csvUpload = multer({

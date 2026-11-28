@@ -6,9 +6,9 @@ const getUserNotifications = async (req, res) => {
   try {
     const userId = req.user.id;
 
-    // Fetch user recipients with full notification details
+    // Fetch user recipients with full notification details (excluding dismissed)
     const recipients = await prisma.notificationRecipient.findMany({
-      where: { userId },
+      where: { userId, status: { not: 'DISMISSED' } },
       include: {
         notification: true,
       },
@@ -41,7 +41,7 @@ const getUserNotifications = async (req, res) => {
 
       // Refetch
       const updatedRecipients = await prisma.notificationRecipient.findMany({
-        where: { userId },
+        where: { userId, status: { not: 'DISMISSED' } },
         include: {
           notification: true,
         },
@@ -125,8 +125,9 @@ const deleteNotification = async (req, res) => {
       return res.status(404).json({ message: 'Notification not found' });
     }
 
-    await prisma.notificationRecipient.delete({
-      where: { id: recipient.id }
+    await prisma.notificationRecipient.update({
+      where: { id: recipient.id },
+      data: { status: 'DISMISSED', readAt: recipient.readAt || new Date() },
     });
 
     res.json({ message: 'Notification removed successfully' });

@@ -10,14 +10,56 @@ const TradingPlanBuilder = () => {
   const [plan, setPlan] = useState(null);
   const [savingRules, setSavingRules] = useState(false);
 
+  const pollPlanRequest = (requestId) => new Promise((resolve, reject) => {
+    let attempts = 0;
+    const interval = setInterval(async () => {
+      attempts += 1;
+      try {
+        const { data } = await api.get(`/ai/requests/${requestId}`);
+        if (data.status === 'COMPLETED') {
+          clearInterval(interval);
+          resolve(data.structuredOutput || {});
+        } else if (data.status === 'FAILED' || data.status === 'CANCELLED') {
+          clearInterval(interval);
+          reject(new Error(data.errorMessage || 'Trading plan generation failed.'));
+        } else if (attempts >= 30) {
+          clearInterval(interval);
+          reject(new Error('Trading plan generation timed out. Please try again.'));
+        }
+      } catch (err) {
+        clearInterval(interval);
+        reject(err);
+      }
+    }, 2000);
+  });
+
   const generatePlan = async () => {
     setLoading(true);
     try {
       const res = await api.post('/ai/trading-plan', formData);
-      setPlan(res.data);
+      if (res.data?.markdownPlan) {
+        setPlan(res.data);
+        setStep(3);
+        return;
+      }
+      const reqId = res.data?.requestId;
+      if (!reqId) throw new Error('Missing AI request ID.');
+      const out = await pollPlanRequest(reqId);
+      const formattedMarkdown = [
+        out.title ? `# ${out.title}` : '',
+        out.executiveSummary || '',
+        out.entryChecklist?.length ? `Entry Checklist:\n- ${out.entryChecklist.join('\n- ')}` : '',
+        out.exitStrategy ? `Exit Strategy:\n${out.exitStrategy}` : '',
+        out.psychologyPact ? `Psychology Pact:\n${out.psychologyPact}` : '',
+      ].filter(Boolean).join('\n\n');
+      const extractedRules = [
+        ...(Array.isArray(out.coreRules) ? out.coreRules : []),
+        ...(Array.isArray(out.riskManagementRules) ? out.riskManagementRules : []),
+      ];
+      setPlan({ markdownPlan: formattedMarkdown || JSON.stringify(out, null, 2), rules: extractedRules });
       setStep(3);
     } catch (e) {
-      toast.error('Failed to generate trading plan.');
+      toast.error(e.response?.data?.message || e.message || 'Failed to generate trading plan.');
     } finally {
       setLoading(false);
     }
@@ -26,10 +68,10 @@ const TradingPlanBuilder = () => {
   const saveRules = async () => {
     setSavingRules(true);
     try {
-      await api.post('/misc/rules/bulk', { rules: plan.rules });
+      await api.post('/rules/bulk', { rules: plan.rules });
       toast.success('Your golden rules have been imported into your checklist!');
     } catch (e) {
-      toast.error('Failed to import rules. They might already exist.');
+      toast.error(e.response?.data?.message || 'Failed to import rules. They might already exist.');
     } finally {
       setSavingRules(false);
     }

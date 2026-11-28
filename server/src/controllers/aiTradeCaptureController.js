@@ -387,7 +387,7 @@ const handleConfirmSave = async (req, res) => {
       : (req.user?.id ? await prisma.user.findUnique({ where: { id: req.user.id } }) : req.user);
     if (saveEffectiveUser && saveEffectiveUser.role) {
       const saveUserPlanKey = getEffectivePlanKey(saveEffectiveUser);
-      const saveProEquivalentPlans = new Set(['PRO', 'PRO_SYNC', 'MENTOR']);
+      const saveProEquivalentPlans = new Set(['PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'MENTOR']);
       const isSaveProOrMentor = saveProEquivalentPlans.has(saveUserPlanKey) || saveEffectiveUser.role === 'ADMIN' || saveEffectiveUser.role === 'SUPER_ADMIN';
       if (!isSaveProOrMentor) {
         if (idempotencyKey) await releaseIdempotencyKey(idempotencyKey, userId);
@@ -450,6 +450,59 @@ const handleConfirmSave = async (req, res) => {
 
         if (!account) {
           throw new Error(`Trading account '${item.tradingAccountId}' not found or unauthorized.`);
+        }
+
+        if (item.strategyId) {
+          const ownedStrategy = await prisma.strategy.findFirst({
+            where: { id: item.strategyId, userId },
+            select: { id: true },
+          });
+          if (!ownedStrategy) {
+            throw new Error('Selected strategy not found or unauthorized.');
+          }
+        }
+
+        if (item.setupId) {
+          const ownedSetup = await prisma.setup.findFirst({
+            where: { id: item.setupId, strategy: { userId } },
+            select: { id: true },
+          });
+          if (!ownedSetup) {
+            throw new Error('Selected setup not found or unauthorized.');
+          }
+        }
+
+        if (item.imageUrl) {
+          const rawUrl = String(item.imageUrl).trim();
+          const isSafeLocalUpload = /^\/uploads\/[a-zA-Z0-9._/-]+$/.test(rawUrl) && !rawUrl.includes('..') && !rawUrl.includes('//');
+          let isSafeRemoteImage = false;
+          if (!isSafeLocalUpload) {
+            try {
+              const parsed = new URL(rawUrl);
+              const allowedHosts = new Set([
+                'res.cloudinary.com',
+                'jahzjournal.com',
+                'www.jahzjournal.com',
+              ]);
+              for (const rawEnv of [process.env.CLIENT_URL, process.env.FRONTEND_URL]) {
+                for (const entry of String(rawEnv || '').split(',')) {
+                  const trimmed = entry.trim();
+                  if (!trimmed) continue;
+                  try {
+                    allowedHosts.add(new URL(trimmed).hostname);
+                  } catch (_) {
+                    // ignore invalid origin entry
+                  }
+                }
+              }
+              isSafeRemoteImage = parsed.protocol === 'https:' && allowedHosts.has(parsed.hostname);
+            } catch (_) {
+              isSafeRemoteImage = false;
+            }
+          }
+          if (!isSafeLocalUpload && !isSafeRemoteImage) {
+            throw new Error('Invalid screenshot image URL.');
+          }
         }
 
         if (!item.pair) {

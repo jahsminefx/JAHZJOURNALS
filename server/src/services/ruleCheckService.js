@@ -40,10 +40,10 @@ const evaluateTradeAgainstRules = async (userId, tradeData) => {
     }
   }
 
-  // 5. Account/Prop-firm blocks (Simulated check)
+  // 5. Account/Prop-firm blocks (Scoped strictly to requesting user)
   if (tradeData.tradingAccountId) {
-    const account = await prisma.tradingAccount.findUnique({
-      where: { id: tradeData.tradingAccountId },
+    const account = await prisma.tradingAccount.findFirst({
+      where: { id: tradeData.tradingAccountId, userId },
       include: { propFirmAccount: true, trades: { where: { result: 'LOSS', entryTime: { gt: new Date(new Date().setHours(0,0,0,0)) } } } }
     });
 

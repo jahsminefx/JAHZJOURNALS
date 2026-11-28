@@ -90,9 +90,19 @@ async function requestPayout(tradingAccountId, userId, payload) {
     ? Number(compliance.cashFlowSummary.availableProfitForPayout)
     : Math.max(0, currentBalance - startingBalance);
 
-  if (amountRequested > availableProfit) {
+  const pendingPayouts = await prisma.propFirmPayout.aggregate({
+    where: {
+      propFirmAccountId: propFirm.id,
+      status: { in: ['REQUESTED', 'UNDER_REVIEW', 'APPROVED'] },
+    },
+    _sum: { amountRequested: true },
+  });
+  const totalPendingRequested = Number(pendingPayouts?._sum?.amountRequested || 0);
+  const remainingAvailableProfit = Math.max(0, Number((availableProfit - totalPendingRequested).toFixed(2)));
+
+  if (amountRequested > remainingAvailableProfit) {
     throw new Error(
-      `Requested payout of $${amountRequested.toFixed(2)} exceeds available profit of $${availableProfit.toFixed(2)} above starting balance.`
+      `Requested payout of $${amountRequested.toFixed(2)} exceeds remaining available profit of $${remainingAvailableProfit.toFixed(2)} (after $${totalPendingRequested.toFixed(2)} in pending requests).`
     );
   }
 
@@ -220,7 +230,7 @@ async function updatePayout(payoutId, userId, payload) {
       } else if (
         existing.accountTransaction
         && !existing.accountTransaction.archivedAt
-        && (nextStatus === 'CANCELLED' || nextStatus === 'REJECTED')
+        && nextStatus !== 'PAID'
       ) {
         const now = new Date();
         const priorHistory = Array.isArray(existing.accountTransaction.editHistory)
@@ -231,7 +241,7 @@ async function updatePayout(payoutId, userId, payload) {
           data: {
             archivedAt: now,
             archivedByUserId: userId,
-            archiveReason: `Prop-firm payout marked ${nextStatus}`,
+            archiveReason: `Prop-firm payout changed to ${nextStatus}`,
             editHistory: [
               ...priorHistory,
               {

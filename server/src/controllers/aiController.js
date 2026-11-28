@@ -520,13 +520,19 @@ const generateJournalDraft = async (req, res) => {
     await cleanupStalledAiRequests(req.user.id, 60000);
 
     // Check consent limit
+    let verifiedTradeId = null;
+    if (tradeData?.id) {
+      const ownedTrade = await prisma.trade.findFirst({ where: { id: tradeData.id, tradingAccount: { userId: req.user.id } }, select: { id: true } });
+      if (!ownedTrade) return res.status(404).json({ message: 'Trade not found or unauthorized.' });
+      verifiedTradeId = ownedTrade.id;
+    }
     const limitCheck = await checkAiLimit(req.user.id, req.user, 'JOURNAL_ASSISTANT');
     if (!limitCheck.allowed) return res.status(403).json(limitCheck.payload);
 
     const aiRequest = await prisma.aiRequest.create({
       data: {
         userId: req.user.id,
-        tradeId: tradeData.id || null, // Optional if trade isn't created yet
+        tradeId: verifiedTradeId,
         featureType: 'JOURNAL_ASSISTANT',
         status: 'QUEUED',
         provider: 'Pending',
@@ -599,7 +605,7 @@ const getAiOverview = async (req, res) => {
     nextMonth.setMonth(nextMonth.getMonth() + 1);
 
     const rawRecentRequests = await prisma.aiRequest.findMany({
-      where: { userId: req.user.id },
+      where: { userId: req.user.id, promptVersion: { not: 'cleared' } },
       orderBy: { createdAt: 'desc' },
       take: 10
     });
@@ -645,9 +651,8 @@ const getAiUsage = async (req, res) => {
     startOfMonth.setDate(1);
     startOfMonth.setHours(0, 0, 0, 0);
 
-    const plan = req.user.subscriptionPlan || 'FREE';
-    // Free: 0, Starter: 5/mo, Pro: 50/mo, Mentor: Unlimited
-    const limit = plan === 'STARTER' ? 5 : plan === 'PRO' ? 50 : plan === 'FREE' ? 0 : Infinity;
+    const effectivePlan = getEffectivePlanKey(req.user);
+    const limit = effectivePlan === 'STARTER' ? 5 : effectivePlan === 'PRO' ? 50 : effectivePlan === 'FREE' ? 0 : Infinity;
 
     const group = await prisma.aiRequest.groupBy({
       by: ['featureType'],
@@ -667,7 +672,7 @@ const getAiUsage = async (req, res) => {
     }
     
     const rawRequests = await prisma.aiRequest.findMany({
-      where: { userId: req.user.id },
+      where: { userId: req.user.id, promptVersion: { not: 'cleared' } },
       orderBy: { createdAt: 'desc' },
       take: 100
     });
@@ -677,7 +682,7 @@ const getAiUsage = async (req, res) => {
     nextMonth.setMonth(nextMonth.getMonth() + 1);
 
     res.json({
-       plan,
+       plan: effectivePlan,
        limit,
        totalCurrentMonth,
        usageByFeature,
@@ -692,12 +697,73 @@ const getAiUsage = async (req, res) => {
 
 const clearAiHistory = async (req, res) => {
   try {
-     await prisma.aiRequest.deleteMany({
-       where: { userId: req.user.id }
+     await prisma.aiRequest.updateMany({
+       where: { userId: req.user.id, status: { notIn: ['QUEUED', 'PROCESSING'] } },
+       data: { promptVersion: 'cleared' }
      });
-     res.json({ message: 'All AI request history has been erased.' });
+     res.json({ message: 'AI history list has been cleared from view.' });
   } catch (error) {
-     res.status(500).json({ message: 'Failed to erase AI history.' });
+     res.status(500).json({ message: 'Failed to clear AI history.' });
+  }
+};
+
+const generatePsychologyInsights = async (req, res) => {
+  try {
+    await cleanupStalledAiRequests(req.user.id, 60000);
+
+    const limitCheck = await checkAiLimit(req.user.id, req.user, 'PSYCHOLOGY_INSIGHTS');
+    if (!limitCheck.allowed) {
+      return res.status(403).json(limitCheck.payload);
+    }
+
+    const aiRequest = await prisma.aiRequest.create({
+      data: {
+        userId: req.user.id,
+        featureType: 'ANALYTICS_ASSISTANT',
+        status: 'QUEUED',
+        provider: 'Pending',
+        model: 'Pending',
+        promptVersion: '1.0',
+        inputSnapshot: { subtype: 'PSYCHOLOGY_INSIGHTS' },
+      },
+    });
+
+    await enqueueAiJob('processPsychologyInsights', {
+      aiRequestId: aiRequest.id,
+      userId: req.user.id,
+    });
+
+    return res.json({
+      success: true,
+      requestId: aiRequest.id,
+      status: 'PROCESSING',
+    });
+  } catch (error) {
+    console.error('Psychology Insights Error:', error);
+    return res.status(500).json({ message: 'Error queueing psychology insights.' });
+  }
+};
+
+const getLatestPsychologyInsights = async (req, res) => {
+  try {
+    const latest = await prisma.aiRequest.findFirst({
+      where: {
+        userId: req.user.id,
+        featureType: 'ANALYTICS_ASSISTANT',
+        status: 'COMPLETED',
+        promptVersion: { not: 'cleared' },
+        inputSnapshot: { path: ['subtype'], equals: 'PSYCHOLOGY_INSIGHTS' },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return res.json({
+      success: true,
+      request: latest || null,
+    });
+  } catch (error) {
+    console.error('Latest Psychology Insights Error:', error);
+    return res.status(500).json({ message: 'Error retrieving psychology insights.' });
   }
 };
 
@@ -717,5 +783,7 @@ module.exports = {
   getJournalDraft,
   getAiUsage,
   clearAiHistory,
+  generatePsychologyInsights,
+  getLatestPsychologyInsights,
   checkAiLimit
 };

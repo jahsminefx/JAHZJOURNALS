@@ -1,6 +1,19 @@
 const { PrismaClient } = require('@prisma/client');
+const crypto = require('crypto');
 const prisma = new PrismaClient();
 const { checkAiAllowance } = require('../services/entitlementService');
+
+const generateSupportTicketNumber = async () => {
+  const ticketCount = await prisma.supportTicket.count();
+  const base = `TK-${1000 + ticketCount}`;
+  const existing = await prisma.supportTicket.findUnique({
+    where: { ticketNumber: base },
+    select: { id: true },
+  });
+  if (!existing) return base;
+  const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `TK-${1000 + ticketCount}-${Date.now().toString(36).slice(-4).toUpperCase()}${suffix}`;
+};
 
 const emotionStages = ['BEFORE_TRADE', 'DURING_TRADE', 'AFTER_TRADE'];
 const emotions = [
@@ -507,12 +520,38 @@ const createUserFeedback = async (req, res) => {
      if (!subject || !description) return res.status(400).json({ message: 'Subject and detailed descriptions are legally required for tracking.' });
 
      if (type === 'BUG') {
-         await prisma.bugReport.create({ data: { reporterId: req.user.id, title: subject, description, severity: 'MEDIUM', status: 'NEW' } });
+         await prisma.bugReport.create({
+           data: {
+             reporter: { connect: { id: req.user.id } },
+             relatedModule: String(subject).trim().slice(0, 120),
+             severity: 'MEDIUM',
+             status: 'NEW',
+           },
+         });
+         const ticketNumber = await generateSupportTicketNumber();
+         await prisma.supportTicket.create({
+           data: {
+             userId: req.user.id,
+             subject: `[BUG] ${String(subject).trim()}`,
+             description,
+             ticketNumber,
+             status: 'OPEN',
+             priority: 'HIGH',
+           },
+         });
      } else if (type === 'FEATURE') {
-         await prisma.featureRequest.create({ data: { userId: req.user.id, title: subject, description, status: 'UNDER_REVIEW', votes: 1 } });
+         await prisma.featureRequest.create({
+           data: {
+             userId: req.user.id,
+             category: 'GENERAL',
+             description: `${String(subject).trim()}\n\n${String(description).trim()}`,
+             status: 'UNDER_REVIEW',
+             votes: 1,
+           },
+         });
      } else {
-         const ticketCount = await prisma.supportTicket.count();
-         await prisma.supportTicket.create({ data: { userId: req.user.id, subject, description, ticketNumber: `TK-${1000 + ticketCount}`, status: 'OPEN', priority: 'MEDIUM' } });
+         const ticketNumber = await generateSupportTicketNumber();
+         await prisma.supportTicket.create({ data: { userId: req.user.id, subject, description, ticketNumber, status: 'OPEN', priority: 'MEDIUM' } });
      }
 
      res.status(201).json({ message: 'Your transmission has successfully reached our Customer Success matrix natively. Thank you for making JAHZJOURNALS strictly better.' });

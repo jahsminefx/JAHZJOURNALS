@@ -52,7 +52,7 @@ exports.subscribe = async (req, res) => {
         res.status(201).json({ message: 'Push notification subscription active.', subscription: record });
     } catch (err) {
         console.error('Push subscribe error:', err);
-        res.status(500).json({ error: 'Server Error', message: err.message });
+        res.status(err.statusCode || 500).json({ error: err.statusCode === 403 ? 'Forbidden' : 'Server Error', message: err.message });
     }
 };
 
@@ -63,7 +63,10 @@ exports.unsubscribe = async (req, res) => {
             return res.status(400).json({ error: 'Bad Request', message: 'Endpoint is required.' });
         }
 
-        await pushNotificationService.unsubscribeUser(endpoint);
+        const result = await pushNotificationService.unsubscribeUser(endpoint, req.user.id);
+        if (result?.count === 0) {
+            return res.status(404).json({ error: 'Not Found', message: 'Push subscription not found for your account.' });
+        }
         res.json({ message: 'Push subscription removed successfully.' });
     } catch (err) {
         res.status(500).json({ error: 'Server Error', message: err.message });
@@ -81,17 +84,24 @@ exports.sendTest = async (req, res) => {
             timestamp: new Date().toISOString()
         });
 
-        // Also record in-app notification so it appears inside the app
+        // Record in-app notification + recipient row using valid schema models
         try {
-            await prisma.notification.create({
+            const notif = await prisma.notification.create({
                 data: {
-                    userId,
                     type: 'SYSTEM_ALERT',
                     category: 'SYSTEM',
                     title: '🎉 Desktop & Mobile Push Active!',
                     message: 'Your device is successfully linked to receive instant push alerts.',
                     actionUrl: '/settings',
-                    isGlobal: false
+                    isGlobal: false,
+                    targetUsers: [userId],
+                }
+            });
+            await prisma.notificationRecipient.create({
+                data: {
+                    notificationId: notif.id,
+                    userId,
+                    status: 'UNREAD',
                 }
             });
         } catch (dbErr) {
