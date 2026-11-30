@@ -303,7 +303,8 @@ export const generateWeeklyPdfReport = async ({ user, weeklyData, aiCoaching, cu
     const pageWidth = doc.internal.pageSize.getWidth();
     const pageHeight = doc.internal.pageSize.getHeight();
 
-    const weeklyCurrency = weeklyData?.account?.currency || currency || 'USD';
+    const weeklyAccount = weeklyData?.tradingAccount || weeklyData?.account;
+    const weeklyCurrency = weeklyAccount?.currency || currency || 'USD';
 
     drawPdfHeader(doc, 'WEEKLY TRADING PERFORMANCE REVIEW', `Trader: ${user?.name || 'Trader'}`, 1, 1);
     drawPdfFooter(doc);
@@ -325,7 +326,7 @@ export const generateWeeklyPdfReport = async ({ user, weeklyData, aiCoaching, cu
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
-    doc.text(`Date Executed: ${new Date(weeklyData?.createdAt || Date.now()).toLocaleDateString()}  |  Account: ${weeklyData?.account?.name || 'All Accounts'} (${weeklyCurrency})`, 18, y + 14);
+    doc.text(`Date Executed: ${new Date(weeklyData?.createdAt || Date.now()).toLocaleDateString()}  |  Account: ${weeklyAccount?.name || 'All Accounts'} (${weeklyCurrency})`, 18, y + 14);
 
     y += 26;
 

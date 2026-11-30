@@ -12,6 +12,8 @@ const {
 } = require('../services/tradeClassificationService');
 const { reconcileAccountBalance } = require('../services/accountBalanceService');
 
+const activeImportLocks = new Set();
+
 const parseTradeCsv = (buffer) => {
   return new Promise((resolve, reject) => {
     const results = [];
@@ -377,6 +379,7 @@ const parseMtHtml = (htmlContent, accountId, userThresholdAmount = null) => {
 };
 
 const importTrades = async (req, res) => {
+  let importLockKey = null;
   try {
     const { accountId } = req.body;
     if (!accountId) {
@@ -391,6 +394,15 @@ const importTrades = async (req, res) => {
     if (!account) {
       return res.status(404).json({ message: 'Target trading account not found' });
     }
+
+    const candidateLockKey = `${req.user.id}:${account.id}`;
+    if (activeImportLocks.has(candidateLockKey)) {
+      return res.status(409).json({
+        message: 'A trade import for this account is already in progress. Please wait for it to finish.',
+      });
+    }
+    activeImportLocks.add(candidateLockKey);
+    importLockKey = candidateLockKey;
 
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ message: 'No file uploaded or file is empty.' });
@@ -462,6 +474,8 @@ const importTrades = async (req, res) => {
             pnlDelta: (t.profitLossAmount || 0) - (match.profitLossAmount || 0),
           });
         }
+      } else if (findMatchingTrade(t, newTrades)) {
+        skippedCount++;
       } else {
         newTrades.push(t);
       }
@@ -517,6 +531,10 @@ const importTrades = async (req, res) => {
   } catch (error) {
     console.error('Error during trade import:', error);
     res.status(500).json({ message: 'An error occurred during trade import.' });
+  } finally {
+    if (importLockKey) {
+      activeImportLocks.delete(importLockKey);
+    }
   }
 };
 

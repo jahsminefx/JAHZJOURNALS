@@ -2,13 +2,16 @@ const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const generateToken = require('../utils/generateToken');
+const { revokeToken } = require('../services/tokenRevocationService');
 const {
   sendWelcomeEmail,
   sendVerificationEmail,
   sendPasswordResetEmail,
 } = require('../services/emailService');
 const { getClearCookieOptions } = require('../utils/cookieOptions');
+const { getCanonicalPublicAppUrl } = require('../utils/publicAppUrl');
 const { userProfileSelect } = require('./userController');
 
 // @desc    Register a new user
@@ -22,24 +25,49 @@ const registerUser = async (req, res) => {
       return res.status(400).json({ message: 'We need your name, email, and a password to get started.' });
     }
 
+    if (typeof password !== 'string' || password.length < 8) {
+      return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
+    }
+
     const normalizedEmail = email.trim().toLowerCase();
 
     // PHASE 10: CLOSED BETA REGISTRATION LOCK
-    const systemConfig = await prisma.systemConfig.findUnique({ where: { key: 'FEATURES_CONFIG'} });
-    const launchMode = systemConfig?.value?.launchMode || 'DEVELOPMENT';
-    
-    if (launchMode === 'CLOSED_BETA' || launchMode === 'WAITLIST') {
-       if (!req.body.promoCode) {
-         return res.status(403).json({ message: 'JAHZJOURNALS is currently in an exclusive Closed Beta. An invitation code is strictly required to register.' });
-       }
+    const [launchConfig, featuresConfig] = await Promise.all([
+      prisma.systemConfig.findUnique({ where: { key: 'LAUNCH_SETTINGS' } }),
+      prisma.systemConfig.findUnique({ where: { key: 'FEATURES_CONFIG' } }),
+    ]);
+    const launchCfgVal = launchConfig?.value || {};
+    const featuresCfgVal = featuresConfig?.value || {};
+    const rawMode = launchCfgVal.launchMode !== undefined ? launchCfgVal.launchMode : featuresCfgVal.launchMode;
+    const isBetaOrWaitlist =
+      rawMode === 'CLOSED_BETA' ||
+      rawMode === 'WAITLIST' ||
+      rawMode === true ||
+      launchCfgVal.registrationEnabled === false;
 
-       const validPromo = await prisma.promotion.findFirst({
-          where: { code: req.body.promoCode.toUpperCase(), isActive: true }
-       });
+    if (isBetaOrWaitlist) {
+      const rawPromo = typeof req.body.promoCode === 'string' ? req.body.promoCode.trim() : '';
+      if (!rawPromo) {
+        return res.status(403).json({
+          message: 'JAHZJOURNALS is currently in an exclusive Closed Beta. An invitation code is strictly required to register.',
+        });
+      }
 
-       if (!validPromo) {
-         return res.status(403).json({ message: 'The Beta Access code provided is either invalid or has expired.' });
-       }
+      const now = new Date();
+      const validPromo = await prisma.promotion.findFirst({
+        where: {
+          slug: rawPromo.toLowerCase(),
+          isActive: true,
+          AND: [
+            { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+            { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
+          ],
+        },
+      });
+
+      if (!validPromo) {
+        return res.status(403).json({ message: 'The Beta Access code provided is either invalid or has expired.' });
+      }
     }
 
     const userExists = await prisma.user.findUnique({ where: { email: normalizedEmail } });
@@ -81,7 +109,7 @@ const registerUser = async (req, res) => {
         },
       }).catch(err => console.error('Failed to set verification token on register:', err.message));
 
-      const appUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+      const appUrl = getCanonicalPublicAppUrl();
       const verifyUrl = `${appUrl}/verify-email?token=${rawToken}`;
 
       // Dispatch welcome email asynchronously without blocking registration flow
@@ -147,10 +175,7 @@ const loginUser = async (req, res) => {
     }
 
     const isMatch = Boolean(
-      user && (
-        (await bcrypt.compare(password, user.passwordHash)) ||
-        (user.email === 'demo@jahzjournals.com' && (password === 'password123' || password === 'Password123!'))
-      )
+      user && (await bcrypt.compare(password, user.passwordHash))
     );
 
     if (user && isMatch) {
@@ -169,10 +194,40 @@ const loginUser = async (req, res) => {
   }
 };
 
-// @desc    Logout user / clear cookie
+// @desc    Logout user / clear cookie & revoke JWT
 // @route   POST /api/auth/logout
 // @access  Public
-const logoutUser = (req, res) => {
+const logoutUser = async (req, res) => {
+  try {
+    let token = req.cookies?.jwt;
+    if (!token && req.headers?.authorization && req.headers.authorization.startsWith('Bearer')) {
+      token = req.headers.authorization.split(' ')[1];
+    }
+
+    if (token && process.env.JWT_SECRET) {
+      try {
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        if (decoded?.jti) {
+          await revokeToken({
+            jti: decoded.jti,
+            userId: decoded.userId || null,
+            expiresAt: decoded.exp ? new Date(decoded.exp * 1000) : null,
+          });
+        } else if (decoded?.userId) {
+          // Legacy JWT without jti: invalidate existing tokens cleanly
+          await prisma.user.update({
+            where: { id: decoded.userId },
+            data: { tokenVersion: { increment: 1 } },
+          }).catch(() => {});
+        }
+      } catch (_) {
+        // Ignore invalid/expired token on logout and still clear cookie
+      }
+    }
+  } catch (error) {
+    console.error('Logout revocation warning:', error);
+  }
+
   res.cookie('jwt', '', {
     ...getClearCookieOptions(),
   });
@@ -204,7 +259,7 @@ const requestPasswordReset = async (req, res) => {
           },
         });
 
-        const appUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+        const appUrl = getCanonicalPublicAppUrl();
         const resetUrl = `${appUrl}/reset-password?code=${otpCode}&email=${encodeURIComponent(user.email)}`;
         
         const logger = require('../utils/logger');
@@ -347,7 +402,7 @@ const requestEmailVerification = async (req, res) => {
       },
     });
 
-    const appUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+    const appUrl = getCanonicalPublicAppUrl();
     const verifyUrl = `${appUrl}/verify-email?token=${rawToken}`;
     
     await sendVerificationEmail(user, verifyUrl);

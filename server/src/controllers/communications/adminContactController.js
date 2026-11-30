@@ -1,6 +1,7 @@
 const contactService = require('../../services/communications/contactService');
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
+const { logAudit } = require('../../services/auditService');
 
 exports.getContactMessages = async (req, res) => {
   try {
@@ -47,6 +48,15 @@ exports.replyToMessage = async (req, res) => {
       Boolean(isInternal)
     );
 
+    await logAudit({
+      adminId,
+      action: isInternal ? 'CREATE_SUPPORT_INTERNAL_NOTE' : 'REPLY_CONTACT_THREAD',
+      resource: 'ContactMessage',
+      resourceId: id,
+      newValue: JSON.stringify({ isInternal: Boolean(isInternal) }),
+      ipAddress: req.ip,
+    });
+
     res.json({ message: isInternal ? 'Internal note added' : 'Reply sent successfully', data: result });
   } catch (error) {
     console.error('Error sending reply:', error);
@@ -62,6 +72,14 @@ exports.updateMessageStatus = async (req, res) => {
     if (!status) return res.status(400).json({ error: 'Status is required' });
 
     const updated = await contactService.updateStatus(id, status);
+    await logAudit({
+      adminId: req.user.id,
+      action: 'UPDATE_CONTACT_STATUS',
+      resource: 'ContactMessage',
+      resourceId: id,
+      newValue: String(status),
+      ipAddress: req.ip,
+    });
     res.json({ message: 'Status updated successfully', data: updated });
   } catch (error) {
     console.error('Error updating status:', error);
@@ -77,6 +95,14 @@ exports.updateMessagePriority = async (req, res) => {
     if (!priority) return res.status(400).json({ error: 'Priority is required' });
 
     const updated = await contactService.updatePriority(id, priority);
+    await logAudit({
+      adminId: req.user.id,
+      action: 'UPDATE_CONTACT_PRIORITY',
+      resource: 'ContactMessage',
+      resourceId: id,
+      newValue: String(priority),
+      ipAddress: req.ip,
+    });
     res.json({ message: 'Priority updated successfully', data: updated });
   } catch (error) {
     console.error('Error updating priority:', error);
@@ -92,6 +118,14 @@ exports.updateMessageCategory = async (req, res) => {
     if (!category) return res.status(400).json({ error: 'Category is required' });
 
     const updated = await contactService.updateCategory(id, category);
+    await logAudit({
+      adminId: req.user.id,
+      action: 'UPDATE_CONTACT_CATEGORY',
+      resource: 'ContactMessage',
+      resourceId: id,
+      newValue: String(category),
+      ipAddress: req.ip,
+    });
     res.json({ message: 'Category updated successfully', data: updated });
   } catch (error) {
     console.error('Error updating category:', error);
@@ -105,6 +139,14 @@ exports.assignMessage = async (req, res) => {
     const { adminId } = req.body;
 
     const assigned = await contactService.assignStaff(id, adminId);
+    await logAudit({
+      adminId: req.user.id,
+      action: 'ASSIGN_CONTACT_MESSAGE',
+      resource: 'ContactMessage',
+      resourceId: id,
+      newValue: JSON.stringify({ assignedToId: adminId || null }),
+      ipAddress: req.ip,
+    });
     res.json({ message: 'Staff assigned successfully', data: assigned });
   } catch (error) {
     console.error('Error assigning staff:', error);
@@ -116,6 +158,13 @@ exports.bulkAction = async (req, res) => {
   try {
     const { messageIds, action, payload } = req.body;
     await contactService.bulkAction(messageIds, action, payload);
+    await logAudit({
+      adminId: req.user.id,
+      action: 'BULK_CONTACT_ACTION',
+      resource: 'ContactMessage',
+      newValue: JSON.stringify({ action, count: Array.isArray(messageIds) ? messageIds.length : 0 }),
+      ipAddress: req.ip,
+    });
     res.json({ message: 'Bulk action performed successfully' });
   } catch (error) {
     console.error('Bulk processing error:', error);
@@ -177,6 +226,15 @@ exports.convertToTicket = async (req, res) => {
       [],
       false
     );
+
+    await logAudit({
+      adminId,
+      action: 'CONVERT_CONTACT_TO_TICKET',
+      resource: 'SupportTicket',
+      resourceId: ticket.id,
+      newValue: JSON.stringify({ contactMessageId: id, ticketNumber }),
+      ipAddress: req.ip,
+    });
 
     res.status(201).json({
       success: true,

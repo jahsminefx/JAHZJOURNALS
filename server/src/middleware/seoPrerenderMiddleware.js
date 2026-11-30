@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { PrismaClient } = require('@prisma/client');
+const { sanitizeEditorialHtml, escapeJsonLd } = require('../utils/htmlSanitizer');
 
 let prisma = null;
 function getPrismaClient() {
@@ -401,7 +402,7 @@ async function buildSeoHtml(indexHtmlTemplate, reqPath) {
       pageTitle = `${post.title} | JAHZJOURNALS`;
       pageDescription = post.summary || post.excerpt || pageDescription;
       ogType = 'article';
-      const articleBody = String(post.content || '').replace(/className=/g, 'class=');
+      const articleBody = sanitizeEditorialHtml(String(post.content || '').replace(/className=/g, 'class='));
       const relatedLinks = posts
         .filter((p) => p.slug !== post.slug)
         .slice(0, 5)
@@ -500,7 +501,7 @@ async function buildSeoHtml(indexHtmlTemplate, reqPath) {
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${escapeHtml(pageTitle)}" />
     <meta name="twitter:description" content="${escapeHtml(pageDescription)}" />
-    <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
+    <script type="application/ld+json">${escapeJsonLd(jsonLd)}</script>
   `;
 
   let html = indexHtmlTemplate

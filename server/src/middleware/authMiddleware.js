@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const { PrismaClient } = require('@prisma/client');
+const { isTokenRevoked } = require('../services/tokenRevocationService');
 const prisma = new PrismaClient();
 
 const getJwtSecret = () => {
@@ -23,6 +24,16 @@ const protect = async (req, res, next) => {
   if (token) {
     try {
       const decoded = jwt.verify(token, getJwtSecret());
+
+      if (decoded.jti && (await isTokenRevoked(decoded.jti))) {
+        return res.status(401).json({ message: 'Your session has been logged out. Please sign in again.' });
+      }
+
+      req.authToken = {
+        jti: decoded.jti || null,
+        exp: decoded.exp || null,
+      };
+
       req.user = await prisma.user.findUnique({
         where: { id: decoded.userId },
         select: {
@@ -37,6 +48,9 @@ const protect = async (req, res, next) => {
           tokenVersion: true,
           hasUsedMentorTrial: true,
           mentorTrialExpiresAt: true,
+          mentorTier: true,
+          mentorMaxStudents: true,
+          mentorMaxCohorts: true,
         }
       });
 
@@ -48,6 +62,7 @@ const protect = async (req, res, next) => {
       if (decoded.isImpersonating) {
          req.user.isImpersonating = true;
          req.user.impersonatorId = decoded.impersonatorId;
+         req.user.impersonatorTokenVersion = decoded.impersonatorTokenVersion;
       }
 
       const tokenVersion = decoded.tokenVersion !== undefined ? decoded.tokenVersion : 0;
@@ -79,18 +94,27 @@ const optionalProtect = async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, getJwtSecret());
+    if (decoded.jti && (await isTokenRevoked(decoded.jti))) {
+      req.user = null;
+      next();
+      return;
+    }
     req.user = await prisma.user.findFirst({
       where: { id: decoded.userId, isDisabled: false },
       select: {
         id: true,
         name: true,
         email: true,
+        timezone: true,
         role: true,
         subscriptionPlan: true,
         subscriptionStatus: true,
         tokenVersion: true,
         hasUsedMentorTrial: true,
         mentorTrialExpiresAt: true,
+        mentorTier: true,
+        mentorMaxStudents: true,
+        mentorMaxCohorts: true,
       },
     });
 

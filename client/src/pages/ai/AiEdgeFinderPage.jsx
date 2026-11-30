@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Target, BarChart2, Loader2, Sparkles, AlertCircle, CheckCircle2 } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
@@ -7,28 +7,72 @@ const AiEdgeFinderPage = () => {
   const [loading, setLoading] = useState(false);
   const [edgeData, setEdgeData] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
+  const pollIntervalRef = useRef(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const loadLatestEdge = async () => {
+      try {
+        const { data } = await api.get('/ai/usage');
+        if (!mountedRef.current) return;
+        const latest = (data?.requests || []).find(
+          (r) => r.featureType === 'EDGE_FINDER' && r.status === 'COMPLETED' && r.structuredOutput
+        );
+        if (latest?.structuredOutput) {
+          setEdgeData(latest.structuredOutput);
+        }
+      } catch {
+        // Ignore hydration errors on initial load
+      }
+    };
+    loadLatestEdge();
+
+    return () => {
+      mountedRef.current = false;
+      if (pollIntervalRef.current) {
+        clearInterval(pollIntervalRef.current);
+        pollIntervalRef.current = null;
+      }
+    };
+  }, []);
 
   const pollRequestStatus = async (requestId) => {
     let attempts = 0;
     const maxAttempts = 30; // 60 seconds max
     
     return new Promise((resolve, reject) => {
-      const interval = setInterval(async () => {
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      pollIntervalRef.current = setInterval(async () => {
+        if (!mountedRef.current) {
+          clearInterval(pollIntervalRef.current);
+          pollIntervalRef.current = null;
+          return;
+        }
         attempts++;
         try {
           const { data } = await api.get(`/ai/requests/${requestId}`);
+          if (!mountedRef.current) {
+            clearInterval(pollIntervalRef.current);
+            pollIntervalRef.current = null;
+            return;
+          }
           if (data.status === 'COMPLETED') {
-            clearInterval(interval);
+            clearInterval(pollIntervalRef.current);
+            pollIntervalRef.current = null;
             resolve(data.structuredOutput);
-          } else if (data.status === 'FAILED') {
-            clearInterval(interval);
+          } else if (data.status === 'FAILED' || data.status === 'CANCELLED') {
+            clearInterval(pollIntervalRef.current);
+            pollIntervalRef.current = null;
             reject(new Error(data.errorMessage || 'Edge Finder generation failed.'));
           } else if (attempts >= maxAttempts) {
-            clearInterval(interval);
+            clearInterval(pollIntervalRef.current);
+            pollIntervalRef.current = null;
             reject(new Error('Edge Finder generation timed out. Please try again.'));
           }
         } catch (err) {
-          clearInterval(interval);
+          clearInterval(pollIntervalRef.current);
+          pollIntervalRef.current = null;
           reject(err);
         }
       }, 2000);
@@ -50,14 +94,16 @@ const AiEdgeFinderPage = () => {
         finalResult = data;
       }
 
+      if (!mountedRef.current) return;
       setEdgeData(finalResult);
       toast.success('Candidate Edges generated successfully!');
     } catch (error) {
+      if (!mountedRef.current) return;
       const msg = error.response?.data?.message || error.message || 'Failed to generate edge finder insights.';
       setErrorMsg(msg);
       toast.error(msg);
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   };
 

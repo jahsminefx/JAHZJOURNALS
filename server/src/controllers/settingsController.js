@@ -1,5 +1,29 @@
 const { PrismaClient } = require('@prisma/client');
+const { z } = require('zod');
 const prisma = new PrismaClient();
+
+const brokerProfileInstrumentOverrideSchema = z.object({
+  contractSize: z.coerce.number().positive().optional(),
+  tickSize: z.coerce.number().positive().optional(),
+  tickValue: z.coerce.number().positive().optional(),
+  lotStep: z.coerce.number().positive().optional(),
+  minLot: z.coerce.number().positive().optional(),
+  maxLot: z.coerce.number().positive().optional(),
+}).strict();
+
+const brokerProfileSchema = z.object({
+  id: z.string().trim().min(1).max(100),
+  name: z.string().trim().min(1).max(100),
+  accountCurrency: z.string().trim().min(3).max(10).optional().default('USD'),
+  commissionPerLot: z.coerce.number().min(0).max(10000).optional().default(0),
+  commissionType: z.enum(['ROUND_TRIP', 'PER_SIDE']).optional().default('ROUND_TRIP'),
+  defaultSpreadPips: z.coerce.number().min(0).max(10000).optional().default(0),
+  defaultSlippagePips: z.coerce.number().min(0).max(10000).optional().default(0),
+  instrumentOverrides: z.record(z.string().max(30), brokerProfileInstrumentOverrideSchema).optional().default({}),
+  updatedAt: z.string().max(64).optional(),
+}).strict();
+
+const brokerProfilesSchema = z.array(brokerProfileSchema).max(30);
 
 const getSettings = async (req, res) => {
   try {
@@ -35,6 +59,14 @@ const updateSettingsSection = async (req, res, sectionFields) => {
     for (const field of sectionFields) {
       if (req.body[field] !== undefined) {
         let val = req.body[field];
+        if (field === 'brokerProfiles') {
+          const parsedProfiles = brokerProfilesSchema.safeParse(val);
+          if (!parsedProfiles.success) {
+            return res.status(400).json({ message: 'Invalid broker profiles configuration.' });
+          }
+          dataToUpdate.brokerProfiles = parsedProfiles.data;
+          continue;
+        }
         if (val === '') {
           val = null;
         } else if (floatFields.includes(field)) {
@@ -84,6 +116,7 @@ const updateTradingPreferences = (req, res) => updateSettingsSection(req, res, [
   'maxTradesPerDay',
   'maxLossesPerDay',
   'dailyLossLimit',
+  'brokerProfiles',
 ]);
 
 const updateRiskSettings = (req, res) => updateSettingsSection(req, res, [
@@ -94,6 +127,7 @@ const updateRiskSettings = (req, res) => updateSettingsSection(req, res, [
   'stopAfterLosses',
   'warnRiskAboveLimit',
   'warnRiskRewardBelowMinimum',
+  'brokerProfiles',
 ]);
 
 const updateJournalPreferences = (req, res) => updateSettingsSection(req, res, [

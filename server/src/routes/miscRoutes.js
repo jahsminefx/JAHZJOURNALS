@@ -133,8 +133,6 @@ router.post('/blog/feedback', blogFeedbackLimiter, submitBlogFeedback);
 // Phase 10: Pre-Beta Hardening Native Feedback Hooks
 router.post('/feedback', protect, createUserFeedback);
 
-router.get('/admin/dashboard', protect, (req, res) => res.json({ status: 'admin panel' }));
-router.get('/mentor/dashboard', protect, (req, res) => res.json({ status: 'mentor panel' }));
 router.get('/reports', protect, requireProFeature('pdf_reports'), (req, res) => res.json([]));
 
 

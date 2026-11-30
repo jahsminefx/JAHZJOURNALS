@@ -522,13 +522,18 @@ const checkAiAllowance = async (userIdOrUser, rawFeatureType, txOrPrisma = prism
     };
   }
 
+  // ADMIN / SUPER_ADMIN always bypass AI usage caps
+  if (user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') {
+    return { allowed: true, current: 0, limit: Infinity, plan };
+  }
+
   // STARTER, PRO, MENTOR, ADMIN
   const planLimits = AI_FEATURE_LIMITS[plan] || {};
   let limit = planLimits[featureType];
 
   // Mentors: Mega Academy coaches receive unlimited AI trade captures; Private Cohort & Growth get 300/mo
   if (plan === 'MENTOR' && featureType === 'AI_TRADE_CAPTURE') {
-    const isMega = user?.mentorTier === 'MEGA';
+    const isMega = user?.mentorTier === 'MEGA' || user?.mentorTier === 'MEGA_PRO_SYNC';
     limit = isMega ? Infinity : (planLimits[featureType] || 300);
   }
 
@@ -582,8 +587,30 @@ const checkAiAllowance = async (userIdOrUser, rawFeatureType, txOrPrisma = prism
     return { allowed: true, current: usageCount, limit, remaining: limit - usageCount, plan };
   }
 
-  const usageCount = featureType === 'PSYCHOLOGY_INSIGHTS'
-    ? await txOrPrisma.aiRequest.count({
+  let usageCount = 0;
+  if (featureType === 'PSYCHOLOGY_INSIGHTS') {
+    usageCount = await txOrPrisma.aiRequest.count({
+      where: {
+        userId,
+        status: { notIn: ['FAILED', 'CANCELLED'] },
+        createdAt: { gte: startOfMonth },
+        OR: [
+          { featureType: 'PSYCHOLOGY_INSIGHTS' },
+          { featureType: 'ANALYTICS_ASSISTANT', inputSnapshot: { path: ['subtype'], equals: 'PSYCHOLOGY_INSIGHTS' } },
+        ],
+      },
+    });
+  } else if (featureType === 'ANALYTICS_ASSISTANT') {
+    const [totalAnalytics, legacyPsychCount] = await Promise.all([
+      txOrPrisma.aiRequest.count({
+        where: {
+          userId,
+          featureType: 'ANALYTICS_ASSISTANT',
+          status: { notIn: ['FAILED', 'CANCELLED'] },
+          createdAt: { gte: startOfMonth },
+        },
+      }),
+      txOrPrisma.aiRequest.count({
         where: {
           userId,
           featureType: 'ANALYTICS_ASSISTANT',
@@ -591,15 +618,19 @@ const checkAiAllowance = async (userIdOrUser, rawFeatureType, txOrPrisma = prism
           createdAt: { gte: startOfMonth },
           inputSnapshot: { path: ['subtype'], equals: 'PSYCHOLOGY_INSIGHTS' },
         },
-      })
-    : await txOrPrisma.aiRequest.count({
-        where: {
-          userId,
-          featureType,
-          status: { notIn: ['FAILED', 'CANCELLED'] },
-          createdAt: { gte: startOfMonth },
-        },
-      });
+      }),
+    ]);
+    usageCount = Math.max(0, totalAnalytics - legacyPsychCount);
+  } else {
+    usageCount = await txOrPrisma.aiRequest.count({
+      where: {
+        userId,
+        featureType,
+        status: { notIn: ['FAILED', 'CANCELLED'] },
+        createdAt: { gte: startOfMonth },
+      },
+    });
+  }
 
   if (usageCount >= limit) {
     return {

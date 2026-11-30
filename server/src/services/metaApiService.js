@@ -3,7 +3,6 @@ const https = require('https');
 
 const httpsAgent = new https.Agent({
   keepAlive: true,
-  rejectUnauthorized: false,
 });
 
 const PROVISIONING_API_HOST = 'https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai';

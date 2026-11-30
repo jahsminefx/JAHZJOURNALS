@@ -45,10 +45,20 @@ const paymentVerificationLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Strict Limiter for Promotion Redemptions (prevents promo code brute-force enumeration)
+const promoRedeemLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: process.env.NODE_ENV !== 'production' ? 500 : 15,
+  message: { message: 'Too many promo code redemption attempts. Please try again after 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 module.exports = {
   globalApiLimiter,
   authLimiter,
   passwordResetLimiter,
   aiFeaturesLimiter,
   paymentVerificationLimiter,
+  promoRedeemLimiter,
 };

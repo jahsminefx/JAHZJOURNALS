@@ -229,7 +229,7 @@ test('Personal Economic News Alerts V1.1 Suite', async (t) => {
     assert.equal(formatLeadTimeString(15), '15 minutes');
     assert.equal(formatLeadTimeString(30), '30 minutes');
     assert.equal(formatLeadTimeString(60), '1 hour(s)');
-    assert.equal(formatLeadTimeString(1440), '1 hour(s)');
+    assert.equal(formatLeadTimeString(1440), '24 hours');
 
     const date = new Date('2026-11-05T14:30:00.000Z');
     const nyTime = formatReleaseTime(date, 'America/New_York');

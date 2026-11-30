@@ -1053,7 +1053,7 @@ test('JAHZJOURNALS Complete Reliability & Data-Persistence Audit (Local PostgreS
         .send({ markdownLetter: 'Great execution this week!' });
       assert.equal(summaryCompat.status, 201);
 
-      // D23: Invite-only promotion excluded from /available & blocked from direct /:id/redeem, while redeem-code works
+      // D23 [HARDENED Batch 2]: Invite-only promotion excluded from /available & blocked from direct /:id/redeem AND redeem-code (403)
       const secretSlug = `vip-secret-${suffix}`;
       const invitePromo = await prisma.promotion.create({
         data: {
@@ -1085,7 +1085,7 @@ test('JAHZJOURNALS Complete Reliability & Data-Persistence Audit (Local PostgreS
         .post('/api/promotions/redeem-code')
         .set('Authorization', `Bearer ${tokenFree}`)
         .send({ code: secretSlug });
-      assert.equal(codeRedeem.status, 200);
+      assert.equal(codeRedeem.status, 403);
 
       // D24: POST /api/feedback type=BUG and type=FEATURE persist 201 cleanly
       const bugFb = await request(app)

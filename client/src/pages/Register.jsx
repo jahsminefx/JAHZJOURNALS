@@ -11,8 +11,8 @@ import AuthLayout from '../components/AuthLayout';
 const registerSchema = z.object({
   name: z.string().min(2, { message: 'Your name needs at least 2 characters' }),
   email: z.string().email({ message: 'Please enter a valid email address' }),
-  password: z.string().min(6, { message: 'Your password needs at least 6 characters' }),
-  confirmPassword: z.string().min(6, { message: 'Please confirm your password' }),
+  password: z.string().min(8, { message: 'Your password needs at least 8 characters' }),
+  confirmPassword: z.string().min(8, { message: 'Please confirm your password' }),
 }).refine((data) => data.password === data.confirmPassword, {
   message: 'Those passwords don\'t quite match — try again',
   path: ['confirmPassword'],
@@ -102,11 +102,14 @@ const Register = () => {
   const planParam = searchParams.get('plan')?.toLowerCase();
   const rawRedirect = searchParams.get('redirect') || '';
   const safeRedirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '';
+  const [promoCode, setPromoCode] = useState(() => (promoParam ? promoParam.trim() : ''));
 
   React.useEffect(() => {
     if (user) {
       if (safeRedirect) {
         navigate(safeRedirect, { replace: true });
+      } else if (user.role === 'SUPPORT') {
+        navigate('/admin/customer-success', { replace: true });
       } else if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') {
         navigate('/admin', { replace: true });
       } else {
@@ -122,17 +125,19 @@ const Register = () => {
   const onSubmit = async (data) => {
     setIsLoading(true);
     try {
+      const effectivePromo = promoCode.trim();
       const payload = {
         name: data.name,
         email: data.email,
         password: data.password,
+        ...(effectivePromo ? { promoCode: effectivePromo } : {}),
       };
       await registerUser(payload);
       toast.success('Your sanctuary is ready. Let\'s begin.');
       if (safeRedirect) {
         navigate(safeRedirect, { replace: true });
-      } else if (promoParam) {
-        navigate(`/pricing?promo=${encodeURIComponent(promoParam)}`, { replace: true });
+      } else if (effectivePromo) {
+        navigate(`/pricing?promo=${encodeURIComponent(effectivePromo)}`, { replace: true });
       } else if (planParam === 'starter' || planParam === 'pro') {
         navigate(`/pricing?plan=${encodeURIComponent(planParam)}`, { replace: true });
       } else {
@@ -218,7 +223,7 @@ const Register = () => {
               <input
                 id="password"
                 type={showPassword ? 'text' : 'password'}
-                placeholder="At least 6 chars"
+                placeholder="At least 8 chars"
                 {...register('password')}
                 className="w-full rounded-xl border border-border bg-surface px-4 py-3 pr-10 text-sm text-foreground placeholder:text-muted outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
               />
@@ -255,6 +260,18 @@ const Register = () => {
             </div>
             {errors.confirmPassword && <p className="mt-1.5 text-xs font-semibold text-rose-500">{errors.confirmPassword.message}</p>}
           </div>
+        </div>
+
+        <div>
+          <label htmlFor="promoCode" className="block text-xs font-bold text-foreground mb-1.5">Invite / Promo Code (Optional)</label>
+          <input
+            id="promoCode"
+            type="text"
+            value={promoCode}
+            onChange={(e) => setPromoCode(e.target.value)}
+            placeholder="Enter invite or promo code if you have one"
+            className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm text-foreground placeholder:text-muted outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+          />
         </div>
 
         <button

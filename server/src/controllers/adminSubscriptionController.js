@@ -2,6 +2,28 @@ const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 const { logAudit } = require('../services/auditService');
 const { syncPaystackTransactions, getPaystackSecret } = require('./subscriptionController');
+const {
+  STAFF_ROLES,
+  canonicalizeSubscriptionPlan,
+  extractMentorTierFromPlan,
+} = require('../utils/planNormalization');
+
+const VALID_SUBSCRIPTION_STATUSES = new Set(['ACTIVE', 'INACTIVE', 'EXPIRED', 'CANCELLED']);
+
+const resolveMentorTierLimits = (rawTier) => {
+  if (!rawTier) return null;
+  const upper = String(rawTier).trim().toUpperCase();
+  if (upper === 'MEGA_PRO_SYNC') {
+    return { mentorTier: 'MEGA_PRO_SYNC', mentorMaxStudents: 1000, mentorMaxCohorts: 999 };
+  }
+  if (upper === 'MEGA' || upper === 'MEGA_ACADEMY') {
+    return { mentorTier: 'MEGA', mentorMaxStudents: 1000, mentorMaxCohorts: 999 };
+  }
+  if (upper === 'GROWTH' || upper === 'GROWTH_COMMUNITY') {
+    return { mentorTier: 'GROWTH', mentorMaxStudents: 200, mentorMaxCohorts: 5 };
+  }
+  return { mentorTier: 'PRIVATE_COHORT', mentorMaxStudents: 80, mentorMaxCohorts: 2 };
+};
 
 const getSubscriptions = async (req, res) => {
   try {
@@ -9,29 +31,36 @@ const getSubscriptions = async (req, res) => {
     const skip = (page - 1) * limit;
 
     const where = {};
+    const andConditions = [];
     if (plan) {
       if (plan === 'MENTOR_PRIVATE_COHORT') {
         where.plan = 'MENTOR';
-        where.user = { ...(where.user || {}), OR: [{ mentorTier: 'PRIVATE_COHORT' }, { mentorTier: null }] };
+        andConditions.push({ user: { OR: [{ mentorTier: 'PRIVATE_COHORT' }, { mentorTier: null }] } });
       } else if (plan === 'MENTOR_GROWTH') {
         where.plan = 'MENTOR';
-        where.user = { ...(where.user || {}), mentorTier: { in: ['GROWTH', 'GROWTH_COMMUNITY'] } };
+        andConditions.push({ user: { mentorTier: { in: ['GROWTH', 'GROWTH_COMMUNITY'] } } });
       } else if (plan === 'MENTOR_MEGA') {
         where.plan = 'MENTOR';
-        where.user = { ...(where.user || {}), mentorTier: { in: ['MEGA', 'MEGA_ACADEMY'] } };
+        andConditions.push({ user: { mentorTier: { in: ['MEGA', 'MEGA_ACADEMY', 'MEGA_PRO_SYNC'] } } });
       } else {
-        where.plan = plan;
+        const canonicalFilterPlan = canonicalizeSubscriptionPlan(plan);
+        if (canonicalFilterPlan) where.plan = canonicalFilterPlan;
       }
     }
     if (status) where.status = status;
     if (source) where.source = source;
     if (search) {
-      where.user = {
-        OR: [
-          { name: { contains: search, mode: 'insensitive' } },
-          { email: { contains: search, mode: 'insensitive' } }
-        ]
-      };
+      andConditions.push({
+        user: {
+          OR: [
+            { name: { contains: search, mode: 'insensitive' } },
+            { email: { contains: search, mode: 'insensitive' } }
+          ]
+        }
+      });
+    }
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     const [subscriptions, total] = await Promise.all([
@@ -169,81 +198,110 @@ const getSubscriptionDetails = async (req, res) => {
 const updateSubscription = async (req, res) => {
   try {
     const { id } = req.params;
-    const { plan, status, source, expiresAt, autoRenew, paymentReference, promotionId, reason } = req.body;
+    const { plan, status, source, expiresAt, autoRenew, paymentReference, promotionId, reason, mentorTier } = req.body;
 
-    const currentSub = await prisma.subscription.findUnique({ where: { id } });
+    const currentSub = await prisma.subscription.findUnique({
+      where: { id },
+      include: {
+        user: {
+          select: { id: true, role: true, email: true, subscriptionPlan: true, subscriptionStatus: true }
+        }
+      }
+    });
     if (!currentSub) return res.status(404).json({ message: 'Subscription not found' });
+
+    if (STAFF_ROLES.has(currentSub.user?.role) && req.user.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ message: 'Only Super Admins can modify privileged staff subscriptions.' });
+    }
+
+    let newPlan = currentSub.plan;
+    let inferredTier = null;
+    if (plan !== undefined && plan !== null) {
+      const canonical = canonicalizeSubscriptionPlan(plan);
+      if (!canonical) {
+        return res.status(400).json({ message: 'Invalid subscription plan specified.' });
+      }
+      newPlan = canonical;
+      inferredTier = extractMentorTierFromPlan(plan);
+    }
+
+    let newStatus = currentSub.status;
+    if (status !== undefined && status !== null) {
+      const mappedStatus = String(status).trim().toUpperCase() === 'SUSPENDED'
+        ? 'INACTIVE'
+        : String(status).trim().toUpperCase();
+      if (!VALID_SUBSCRIPTION_STATUSES.has(mappedStatus)) {
+        return res.status(400).json({ message: 'Invalid subscription status specified.' });
+      }
+      newStatus = mappedStatus;
+    }
 
     const VALID_REASONS = ['PROMOTION_EXPIRED', 'ADMIN_GRANTED', 'PAYMENT_COMPLETED', 'PAYMENT_FAILED', 'PROMOTION_REDEEMED', 'REFERRAL_REWARD', 'INITIAL_SIGNUP'];
     const isEnumReason = reason && VALID_REASONS.includes(reason);
     const historyReason = isEnumReason ? reason : 'ADMIN_GRANTED';
     const historyNotes = typeof reason === 'string' && reason.trim() ? reason.trim() : null;
 
-    const newPlan = plan || currentSub.plan;
-    const newStatus = status || currentSub.status;
-    const newSource = source || (currentSub.source === 'PROMOTION' && plan && plan !== currentSub.plan ? 'ADMIN' : currentSub.source);
+    const newSource = source || (currentSub.source === 'PROMOTION' && newPlan !== currentSub.plan ? 'ADMIN' : currentSub.source);
     const newPromotionId = promotionId !== undefined ? promotionId : (newSource !== 'PROMOTION' ? null : currentSub.promotionId);
     const resolvedExpiresAt = expiresAt !== undefined ? (expiresAt ? new Date(expiresAt) : null) : currentSub.expiresAt;
 
-    // Enforce history creation
-    await prisma.subscriptionHistory.create({
-      data: {
-        userId: currentSub.userId,
-        previousPlan: currentSub.plan,
-        newPlan,
-        source: newSource,
-        reason: historyReason,
-        notes: historyNotes,
-        promotionId: newPromotionId,
-        paymentReference: paymentReference || currentSub.paymentReference,
-        changedBy: req.user.email
-      }
-    });
+    const tierLimits = (newPlan === 'MENTOR' || mentorTier || inferredTier)
+      ? resolveMentorTierLimits(mentorTier || inferredTier || 'PRIVATE_COHORT')
+      : null;
 
-    const updatedSub = await prisma.subscription.update({
-      where: { id },
-      data: {
-        plan: newPlan,
-        status: newStatus,
-        source: newSource,
-        expiresAt: resolvedExpiresAt,
-        ...(autoRenew !== undefined && { autoRenew }),
-        ...(paymentReference !== undefined && { paymentReference }),
-        promotionId: newPromotionId
-      }
-    });
-
-    // Keep user table subscription state in sync
-    const { mentorTier } = req.body;
+    const shouldRevokeSessions = newStatus === 'CANCELLED' || newStatus === 'EXPIRED' || newStatus === 'INACTIVE';
     const userDataToUpdate = {
       subscriptionPlan: newPlan,
-      subscriptionStatus: newStatus === 'SUSPENDED' ? 'INACTIVE' : newStatus
+      subscriptionStatus: newStatus,
+      ...(tierLimits || {}),
+      ...(shouldRevokeSessions ? { tokenVersion: { increment: 1 } } : {}),
     };
 
-    if (newPlan === 'MENTOR' || mentorTier) {
-      const resolvedTier = mentorTier === 'MEGA' || mentorTier === 'MEGA_ACADEMY' ? 'MEGA'
-        : mentorTier === 'GROWTH' || mentorTier === 'GROWTH_COMMUNITY' ? 'GROWTH'
-        : 'PRIVATE_COHORT';
-      
-      userDataToUpdate.mentorTier = resolvedTier;
-      userDataToUpdate.mentorMaxStudents = resolvedTier === 'MEGA' ? 1000 : resolvedTier === 'GROWTH' ? 200 : 80;
-      userDataToUpdate.mentorMaxCohorts = resolvedTier === 'MEGA' ? 999 : resolvedTier === 'GROWTH' ? 5 : 2;
-    }
+    const { updatedSub, updatedUser } = await prisma.$transaction(async (tx) => {
+      await tx.subscriptionHistory.create({
+        data: {
+          userId: currentSub.userId,
+          previousPlan: currentSub.plan,
+          newPlan,
+          source: newSource,
+          reason: historyReason,
+          notes: historyNotes,
+          promotionId: newPromotionId,
+          paymentReference: paymentReference || currentSub.paymentReference,
+          changedBy: req.user.email
+        }
+      });
 
-    const updatedUser = await prisma.user.update({
-      where: { id: currentSub.userId },
-      data: userDataToUpdate,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        subscriptionPlan: true,
-        subscriptionStatus: true,
-        mentorTier: true,
-        mentorMaxStudents: true,
-        mentorMaxCohorts: true
-      }
+      const nextSub = await tx.subscription.update({
+        where: { id },
+        data: {
+          plan: newPlan,
+          status: newStatus,
+          source: newSource,
+          expiresAt: resolvedExpiresAt,
+          ...(autoRenew !== undefined && { autoRenew: Boolean(autoRenew) }),
+          ...(paymentReference !== undefined && { paymentReference }),
+          promotionId: newPromotionId
+        }
+      });
+
+      const nextUser = await tx.user.update({
+        where: { id: currentSub.userId },
+        data: userDataToUpdate,
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          subscriptionPlan: true,
+          subscriptionStatus: true,
+          mentorTier: true,
+          mentorMaxStudents: true,
+          mentorMaxCohorts: true
+        }
+      });
+
+      return { updatedSub: nextSub, updatedUser: nextUser };
     });
 
     // Write to generic Audit log as well
@@ -267,11 +325,18 @@ const updateSubscription = async (req, res) => {
 const updateUserSubscriptionDirect = async (req, res) => {
   try {
     const { id } = req.params; // userId
-    const { plan, status = 'ACTIVE', reason = 'ADMIN_GRANTED', notes } = req.body;
+    const { plan, status = 'ACTIVE', notes, mentorTier } = req.body;
 
-    const VALID_PLANS = ['FREE', 'STARTER', 'PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'MENTOR'];
-    if (!plan || !VALID_PLANS.includes(plan)) {
+    const canonicalPlan = canonicalizeSubscriptionPlan(plan);
+    if (!canonicalPlan) {
       return res.status(400).json({ message: 'Invalid subscription plan specified.' });
+    }
+
+    const mappedStatus = String(status || 'ACTIVE').trim().toUpperCase() === 'SUSPENDED'
+      ? 'INACTIVE'
+      : String(status || 'ACTIVE').trim().toUpperCase();
+    if (!VALID_SUBSCRIPTION_STATUSES.has(mappedStatus)) {
+      return res.status(400).json({ message: 'Invalid subscription status specified.' });
     }
 
     const user = await prisma.user.findUnique({
@@ -287,78 +352,80 @@ const updateUserSubscriptionDirect = async (req, res) => {
       return res.status(404).json({ message: 'User not found.' });
     }
 
+    if (STAFF_ROLES.has(user.role) && req.user.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ message: 'Only Super Admins can modify privileged staff subscriptions.' });
+    }
+
     const previousPlan = user.subscriptionPlan;
     const activeSub = user.subscriptions.find(s => s.status === 'ACTIVE') || user.subscriptions[0];
+    const inferredTier = extractMentorTierFromPlan(plan);
+    const tierLimits = (canonicalPlan === 'MENTOR' || mentorTier || inferredTier)
+      ? resolveMentorTierLimits(mentorTier || inferredTier || 'PRIVATE_COHORT')
+      : null;
 
-    let subscription;
-    if (activeSub) {
-      subscription = await prisma.subscription.update({
-        where: { id: activeSub.id },
-        data: {
-          plan,
-          status,
-          source: 'ADMIN',
-          promotionId: null,
-          expiresAt: null
-        }
-      });
-    } else {
-      subscription = await prisma.subscription.create({
-        data: {
-          userId: user.id,
-          plan,
-          status,
-          source: 'ADMIN',
-          expiresAt: null
-        }
-      });
-    }
+    const shouldPreserveStaffRole = STAFF_ROLES.has(user.role);
+    const shouldRevokeSessions = mappedStatus === 'CANCELLED' || mappedStatus === 'EXPIRED' || mappedStatus === 'INACTIVE';
 
-    const { mentorTier } = req.body;
     const userDataToUpdate = {
-      subscriptionPlan: plan,
-      subscriptionStatus: status === 'SUSPENDED' ? 'INACTIVE' : status
+      subscriptionPlan: canonicalPlan,
+      subscriptionStatus: mappedStatus,
+      ...(tierLimits || {}),
+      ...(!shouldPreserveStaffRole && (canonicalPlan === 'MENTOR' || mentorTier) ? { role: 'MENTOR' } : {}),
+      ...(canonicalPlan === 'MENTOR' ? { mentorTrialExpiresAt: null } : {}),
+      ...(shouldRevokeSessions ? { tokenVersion: { increment: 1 } } : {}),
     };
 
-    if (plan === 'MENTOR' || mentorTier) {
-      const resolvedTier = mentorTier === 'MEGA' || mentorTier === 'MEGA_ACADEMY' ? 'MEGA'
-        : mentorTier === 'GROWTH' || mentorTier === 'GROWTH_COMMUNITY' ? 'GROWTH'
-        : 'PRIVATE_COHORT';
-      
-      userDataToUpdate.mentorTier = resolvedTier;
-      userDataToUpdate.mentorMaxStudents = resolvedTier === 'MEGA' ? 1000 : resolvedTier === 'GROWTH' ? 200 : 80;
-      userDataToUpdate.mentorMaxCohorts = resolvedTier === 'MEGA' ? 999 : resolvedTier === 'GROWTH' ? 5 : 2;
-      if (user.role !== 'SUPER_ADMIN' && user.role !== 'ADMIN') {
-        userDataToUpdate.role = 'MENTOR';
-      }
-    }
+    const { subscription, updatedUser } = await prisma.$transaction(async (tx) => {
+      const nextSub = activeSub
+        ? await tx.subscription.update({
+            where: { id: activeSub.id },
+            data: {
+              plan: canonicalPlan,
+              status: mappedStatus,
+              source: 'ADMIN',
+              promotionId: null,
+              expiresAt: null
+            }
+          })
+        : await tx.subscription.create({
+            data: {
+              userId: user.id,
+              plan: canonicalPlan,
+              status: mappedStatus,
+              source: 'ADMIN',
+              expiresAt: null
+            }
+          });
 
-    const updatedUser = await prisma.user.update({
-      where: { id },
-      data: userDataToUpdate,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        subscriptionPlan: true,
-        subscriptionStatus: true,
-        mentorTier: true,
-        mentorMaxStudents: true,
-        mentorMaxCohorts: true
-      }
-    });
+      const nextUser = await tx.user.update({
+        where: { id },
+        data: userDataToUpdate,
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          subscriptionPlan: true,
+          subscriptionStatus: true,
+          mentorTier: true,
+          mentorMaxStudents: true,
+          mentorMaxCohorts: true
+        }
+      });
 
-    await prisma.subscriptionHistory.create({
-      data: {
-        userId: id,
-        previousPlan,
-        newPlan: plan,
-        source: 'ADMIN',
-        reason: 'ADMIN_GRANTED',
-        notes: notes || `Direct admin update from ${previousPlan} to ${plan}`,
-        changedBy: req.user.email
-      }
+      await tx.subscriptionHistory.create({
+        data: {
+          userId: id,
+          previousPlan,
+          newPlan: canonicalPlan,
+          source: 'ADMIN',
+          reason: 'ADMIN_GRANTED',
+          notes: notes || `Direct admin update from ${previousPlan} to ${canonicalPlan}`,
+          changedBy: req.user.email
+        }
+      });
+
+      return { subscription: nextSub, updatedUser: nextUser };
     });
 
     await logAudit({
@@ -367,12 +434,12 @@ const updateUserSubscriptionDirect = async (req, res) => {
       resource: 'User',
       resourceId: id,
       oldValue: previousPlan,
-      newValue: plan,
+      newValue: canonicalPlan,
       ipAddress: req.ip
     });
 
     res.json({
-      message: `User subscription successfully updated to ${plan}.`,
+      message: `User subscription successfully updated to ${canonicalPlan}.`,
       user: updatedUser,
       subscription
     });
@@ -468,6 +535,13 @@ const getAdminPayments = async (req, res) => {
 const syncAdminPaystack = async (req, res) => {
   try {
     const syncInfo = await syncPaystackTransactions();
+    await logAudit({
+      adminId: req.user.id,
+      action: 'SYNC_ADMIN_PAYSTACK',
+      resource: 'Subscription',
+      newValue: JSON.stringify({ synced: syncInfo.synced || 0, mode: syncInfo.mode }),
+      ipAddress: req.ip,
+    });
     res.json({
       message: `Synchronized ${syncInfo.synced || 0} transaction(s) from Paystack (${syncInfo.mode} mode).`,
       ...syncInfo,

@@ -114,10 +114,11 @@ const updateGroup = async (req, res) => {
       maxDailyTrades, allowedPairs, requireStopLoss
     } = req.body;
 
-    const group = await prisma.mentorGroup.findFirst({
-      where: { id: groupId, mentorId: req.user.id }
-    });
-    if (!group && req.user.role !== 'SUPER_ADMIN') {
+    const groupWhere = req.user.role === 'SUPER_ADMIN'
+      ? { id: groupId }
+      : { id: groupId, mentorId: req.user.id };
+    const group = await prisma.mentorGroup.findFirst({ where: groupWhere });
+    if (!group) {
       return res.status(404).json({ message: 'Cohort not found or unauthorized.' });
     }
 
@@ -191,6 +192,7 @@ const getMyGroups = async (req, res) => {
                   }
                 },
                 tradingAccounts: {
+                  where: { isSharedWithMentor: true },
                   select: {
                     id: true,
                     name: true,
@@ -220,24 +222,41 @@ const getMyGroups = async (req, res) => {
       orderBy: { createdAt: 'desc' }
     });
 
+    const sanitizedGroups = groups.map((g) => ({
+      ...g,
+      students: (g.students || []).map((enrollment) => {
+        const shareTrades = enrollment.student?.userSettings?.shareTradesWithMentor !== false;
+        if (!shareTrades && enrollment.student) {
+          return {
+            ...enrollment,
+            student: {
+              ...enrollment.student,
+              tradingAccounts: [],
+            },
+          };
+        }
+        return enrollment;
+      }),
+    }));
+
     const mentorTier = req.user.mentorTier || 'PRIVATE_COHORT';
     const tierConfig = getMentorTierConfig(mentorTier);
     const maxStudents = req.user.mentorMaxStudents || tierConfig.maxStudents;
     const maxCohorts = req.user.mentorMaxCohorts || tierConfig.maxCohorts;
 
-    const totalActiveStudents = groups.reduce((acc, g) => acc + (g.students?.filter(s => s.status === 'ACTIVE').length || 0), 0);
+    const totalActiveStudents = sanitizedGroups.reduce((acc, g) => acc + (g.students?.filter(s => s.status === 'ACTIVE').length || 0), 0);
 
     res.json({
-      groups,
+      groups: sanitizedGroups,
       tier: {
         key: mentorTier,
         name: tierConfig.name,
         maxStudents,
         maxCohorts,
-        currentCohorts: groups.length,
+        currentCohorts: sanitizedGroups.length,
         totalActiveStudents,
         isAtStudentCapacity: totalActiveStudents >= maxStudents,
-        isAtCohortCapacity: groups.length >= maxCohorts,
+        isAtCohortCapacity: sanitizedGroups.length >= maxCohorts,
       }
     });
   } catch (error) {
@@ -249,10 +268,11 @@ const getMyGroups = async (req, res) => {
 const deleteGroup = async (req, res) => {
   try {
     const { groupId } = req.params;
-    const group = await prisma.mentorGroup.findFirst({
-      where: { id: groupId, mentorId: req.user.id }
-    });
-    if (!group && req.user.role !== 'SUPER_ADMIN') {
+    const groupWhere = req.user.role === 'SUPER_ADMIN'
+      ? { id: groupId }
+      : { id: groupId, mentorId: req.user.id };
+    const group = await prisma.mentorGroup.findFirst({ where: groupWhere });
+    if (!group) {
       return res.status(404).json({ message: 'Cohort not found or unauthorized.' });
     }
     await prisma.mentorGroup.delete({ where: { id: groupId } });
@@ -266,10 +286,11 @@ const deleteGroup = async (req, res) => {
 const removeStudent = async (req, res) => {
   try {
     const { groupId, studentId } = req.params;
-    const group = await prisma.mentorGroup.findFirst({
-      where: { id: groupId, mentorId: req.user.id }
-    });
-    if (!group && req.user.role !== 'SUPER_ADMIN') {
+    const groupWhere = req.user.role === 'SUPER_ADMIN'
+      ? { id: groupId }
+      : { id: groupId, mentorId: req.user.id };
+    const group = await prisma.mentorGroup.findFirst({ where: groupWhere });
+    if (!group) {
       return res.status(404).json({ message: 'Cohort not found or unauthorized.' });
     }
 
@@ -442,10 +463,10 @@ const inviteStudent = async (req, res) => {
     const cleanEmail = email.trim().toLowerCase();
 
     const group = await prisma.mentorGroup.findFirst({
-      where: { id: groupId, mentorId: req.user.id },
+      where: req.user.role === 'SUPER_ADMIN' ? { id: groupId } : { id: groupId, mentorId: req.user.id },
       include: { mentor: { select: { id: true, name: true, mentorTier: true, mentorMaxStudents: true } } }
     });
-    if (!group && req.user.role !== 'SUPER_ADMIN') {
+    if (!group) {
       return res.status(404).json({ message: 'Cohort not found or unauthorized.' });
     }
 
@@ -573,10 +594,11 @@ const inviteStudent = async (req, res) => {
 const getGroupInvitations = async (req, res) => {
   try {
     const { groupId } = req.params;
-    const group = await prisma.mentorGroup.findFirst({
-      where: { id: groupId, mentorId: req.user.id }
-    });
-    if (!group && req.user.role !== 'SUPER_ADMIN') {
+    const groupWhere = req.user.role === 'SUPER_ADMIN'
+      ? { id: groupId }
+      : { id: groupId, mentorId: req.user.id };
+    const group = await prisma.mentorGroup.findFirst({ where: groupWhere });
+    if (!group) {
       return res.status(404).json({ message: 'Cohort not found or unauthorized.' });
     }
 
@@ -716,6 +738,14 @@ const acceptInvitation = async (req, res) => {
 
     if (invitation.status !== 'PENDING' || new Date(invitation.expiresAt) < new Date()) {
       return res.status(400).json({ message: 'This invitation has expired or has already been used.' });
+    }
+
+    if (
+      !invitation.email ||
+      !req.user?.email ||
+      invitation.email.trim().toLowerCase() !== req.user.email.trim().toLowerCase()
+    ) {
+      return res.status(403).json({ message: 'This invitation was issued to a different email address.' });
     }
 
     const group = invitation.mentorGroup;
@@ -1055,15 +1085,15 @@ const verifyCohortEnrollment = async (req, res) => {
     const txData = data.data;
     const metadata = txData.metadata || {};
 
-    if (metadata.paymentType && metadata.paymentType !== 'COHORT_ENROLLMENT') {
+    if (metadata.paymentType !== 'COHORT_ENROLLMENT') {
       return res.status(400).json({ message: 'Transaction is not a cohort enrollment payment.' });
     }
 
-    if (metadata.studentId && metadata.studentId !== req.user.id) {
+    if (!metadata.studentId || metadata.studentId !== req.user.id) {
       return res.status(403).json({ message: 'This payment reference belongs to another student.' });
     }
 
-    if (metadata.groupId && metadata.groupId !== groupId) {
+    if (!metadata.groupId || metadata.groupId !== groupId) {
       return res.status(400).json({ message: 'Transaction does not match this cohort.' });
     }
 
@@ -1075,18 +1105,40 @@ const verifyCohortEnrollment = async (req, res) => {
     if (!group) return res.status(404).json({ message: 'Cohort not found.' });
 
     const paidAmount = txData.amount / 100;
-    const requiredPrice = Number(group.price || 0);
+    const paidCurrency = (txData.currency || 'NGN').toUpperCase();
+    const groupCurrency = (group.currency || 'NGN').toUpperCase();
+    let requiredPrice = Number(group.price || 0);
+
+    if (requiredPrice > 0 && groupCurrency !== paidCurrency) {
+      if (groupCurrency === 'USD' && paidCurrency === 'NGN') {
+        const usdToNgnRate = Number(process.env.PAYSTACK_USD_NGN_RATE) || 1600;
+        requiredPrice = Math.round(requiredPrice * usdToNgnRate);
+      } else {
+        const currencyService = require('../services/fx/currencyService');
+        const fx = await currencyService.getExchangeRateDetails(groupCurrency, paidCurrency);
+        if (!fx?.rate) {
+          return res.status(400).json({ message: 'Unable to verify cohort payment currency conversion.' });
+        }
+        requiredPrice = Math.round(requiredPrice * fx.rate * 0.98);
+      }
+    }
+
     if (requiredPrice > 0 && paidAmount < requiredPrice) {
       return res.status(400).json({ message: 'Payment amount does not cover the cohort enrollment price.' });
     }
 
-    const [existingPayment, existingMembershipRef] = await Promise.all([
+    const [existingPayment, existingMembershipRef, existingSubscriptionRef, existingHistoryRef] = await Promise.all([
       prisma.payment.findUnique({ where: { reference } }),
       prisma.mentorStudent.findFirst({ where: { paymentReference: reference } }),
+      prisma.subscription.findFirst({ where: { paymentReference: reference }, select: { id: true } }),
+      prisma.subscriptionHistory.findFirst({ where: { paymentReference: reference }, select: { id: true } }),
     ]);
 
     if (existingPayment && existingPayment.userId !== req.user.id) {
       return res.status(403).json({ message: 'This payment reference belongs to another user.' });
+    }
+    if (existingSubscriptionRef || existingHistoryRef) {
+      return res.status(409).json({ message: 'This payment reference has already been used for a subscription.' });
     }
     if (existingMembershipRef && (existingMembershipRef.studentId !== req.user.id || existingMembershipRef.mentorGroupId !== groupId)) {
       return res.status(409).json({ message: 'This payment reference has already been redeemed for another enrollment.' });
@@ -1560,11 +1612,11 @@ const createAssignment = async (req, res) => {
     }
 
     const group = await prisma.mentorGroup.findFirst({
-      where: { id: groupId, mentorId: req.user.id },
+      where: req.user.role === 'SUPER_ADMIN' ? { id: groupId } : { id: groupId, mentorId: req.user.id },
       include: { students: { where: { status: 'ACTIVE' }, select: { studentId: true } } }
     });
 
-    if (!group && req.user.role !== 'SUPER_ADMIN') {
+    if (!group) {
       return res.status(404).json({ message: 'Cohort not found or unauthorized.' });
     }
 
@@ -1796,8 +1848,20 @@ const draftMentorSummary = async (req, res) => {
       return res.status(403).json({ message: 'Not authorized to mentor this student.' });
     }
 
-    if (membership && membership.student.userSettings?.shareTradesWithMentor === false && req.user.role !== 'ADMIN') {
+    if (membership && membership.student.userSettings?.shareTradesWithMentor === false && !['ADMIN', 'SUPER_ADMIN'].includes(req.user.role)) {
       return res.status(403).json({ message: 'Student has disabled trade sharing.' });
+    }
+
+    let studentName = membership?.student?.name;
+    if (!studentName) {
+      const targetStudent = await prisma.user.findUnique({
+        where: { id: studentId },
+        select: { id: true, name: true },
+      });
+      if (!targetStudent) {
+        return res.status(404).json({ message: 'Student not found.' });
+      }
+      studentName = targetStudent.name;
     }
 
     const recentTrades = await prisma.trade.findMany({
@@ -1835,7 +1899,7 @@ const draftMentorSummary = async (req, res) => {
     const systemPrompt = `You are an elite trading psychologist and professional mentor assistant.
 Draft an authoritative, constructive monthly coaching reflection letter evaluating the student's execution, discipline, and rule adherence.`;
 
-    const userPrompt = `Student: ${membership.student.name}
+    const userPrompt = `Student: ${studentName}
 Recent Trades Evaluated: ${recentTrades.length} trades (${wins} wins, ${losses} losses, ${breakeven} breakeven).
 Total Strategy Rule Violations: ${violations}.
 Net Realized PnL: $${metricsSnapshot.totalPnl}.
@@ -1966,7 +2030,7 @@ const getCohortAnalytics = async (req, res) => {
     const { groupId } = req.params;
 
     const group = await prisma.mentorGroup.findFirst({
-      where: { id: groupId, mentorId: req.user.id },
+      where: req.user.role === 'SUPER_ADMIN' ? { id: groupId } : { id: groupId, mentorId: req.user.id },
       include: {
         students: {
           where: { status: 'ACTIVE' },
@@ -1992,7 +2056,7 @@ const getCohortAnalytics = async (req, res) => {
       }
     });
 
-    if (!group && req.user.role !== 'SUPER_ADMIN') {
+    if (!group) {
       return res.status(404).json({ message: 'Cohort not found or unauthorized.' });
     }
 

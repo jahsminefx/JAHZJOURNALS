@@ -9,8 +9,10 @@ const InfrastructureHub = () => {
     const [logs, setLogs] = useState([]);
     const [isPolling, setIsPolling] = useState(true);
     const [lastPing, setLastPing] = useState(null);
+    const [loadError, setLoadError] = useState(null);
 
     const fetchTelemetry = async (silent = false) => {
+        if (!silent) setLoadError(null);
         try {
             const [metRes, logRes] = await Promise.all([
                 api.get('/admin/infrastructure/metrics'),
@@ -19,8 +21,13 @@ const InfrastructureHub = () => {
             setMetrics(metRes.data);
             setLogs(Array.isArray(logRes.data?.logs) ? logRes.data.logs : []);
             setLastPing(new Date());
+            setLoadError(null);
         } catch (e) {
-            if (!silent) toast.error('Failed to fetch server metrics.');
+            const msg = e.response?.data?.message || 'Failed to fetch server metrics.';
+            if (!silent) {
+                toast.error(msg);
+                setLoadError(msg);
+            }
             setIsPolling(false);
         }
     };
@@ -44,6 +51,20 @@ const InfrastructureHub = () => {
         }
         return () => clearInterval(interval);
     }, [isPolling]);
+
+    if (loadError && !metrics) return (
+       <div className="flex flex-col items-center justify-center py-24 space-y-4">
+           <XCircle className="text-red-500" size={40} />
+           <p className="text-sm font-bold text-red-500">{loadError}</p>
+           <button
+               type="button"
+               onClick={() => { setIsPolling(true); fetchTelemetry(false); }}
+               className="px-4 py-2 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs hover:bg-emerald-400 transition"
+           >
+               Retry
+           </button>
+       </div>
+    );
 
     if (!metrics) return (
        <div className="flex flex-col items-center justify-center py-32 space-y-4">

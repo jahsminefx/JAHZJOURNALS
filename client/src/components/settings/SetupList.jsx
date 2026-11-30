@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { Plus, Trash2, Pencil, Save, X, ArrowUp, ArrowDown, CheckSquare, Sparkles } from 'lucide-react';
 import api from '../../utils/api';
@@ -143,13 +143,20 @@ const SetupList = ({ strategyId, initialSetups, onSetupsChanged }) => {
   const [setups, setSetups] = useState(initialSetups || []);
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [saving, setSaving] = useState(false);
   
   const [formData, setFormData] = useState({ name: '', description: '', preferredSession: '' });
 
+  useEffect(() => {
+    setSetups(initialSetups || []);
+  }, [initialSetups]);
+
   const handleSaveSetup = async (e, setupIdToEdit) => {
     e.preventDefault();
+    if (saving) return;
     if (!formData.name.trim()) return toast.error('Setup name is required.');
     
+    setSaving(true);
     try {
       if (setupIdToEdit) {
         await api.put(`/setups/${setupIdToEdit}`, formData);
@@ -164,6 +171,8 @@ const SetupList = ({ strategyId, initialSetups, onSetupsChanged }) => {
       if (onSetupsChanged) onSetupsChanged();
     } catch (err) {
       toast.error('Error saving setup.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -254,9 +263,10 @@ const SetupList = ({ strategyId, initialSetups, onSetupsChanged }) => {
           <div className="flex items-center gap-2.5">
             <button 
               type="submit" 
-              className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
+              disabled={saving}
+              className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition disabled:opacity-70"
             >
-              {editingId ? 'Update Setup' : 'Save Setup'}
+              {saving ? 'Saving...' : (editingId ? 'Update Setup' : 'Save Setup')}
             </button>
             <button 
               type="button" 

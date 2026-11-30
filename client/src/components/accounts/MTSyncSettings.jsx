@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { Cpu, Copy, RefreshCw, Trash2, Download, HelpCircle, Eye, EyeOff, CheckCircle2, AlertCircle, Cloud, Sparkles, ShieldCheck, Zap, Clock } from 'lucide-react';
 import api from '../../utils/api';
@@ -15,8 +15,16 @@ const MTSyncSettings = ({ account, onAccountUpdated }) => {
   const [isCloudModalOpen, setIsCloudModalOpen] = useState(false);
   const [isDisconnectingCloud, setIsDisconnectingCloud] = useState(false);
   const [isSyncingNow, setIsSyncingNow] = useState(false);
+  const [generatedToken, setGeneratedToken] = useState(null);
+
+  useEffect(() => {
+    setGeneratedToken(null);
+  }, [account?.id]);
 
   if (!account) return null;
+
+  const displayToken = generatedToken || account.syncToken || null;
+  const hasStoredToken = Boolean(displayToken || account.hasSyncToken);
 
   const isCloudConnected = Boolean(
     (account.cloudSyncEnabled && account.cloudSyncStatus !== 'DISCONNECTED' && account.cloudSyncStatus !== 'ERROR' && account.cloudSyncStatus !== 'FAILED') ||
@@ -67,6 +75,10 @@ const MTSyncSettings = ({ account, onAccountUpdated }) => {
     setIsGenerating(true);
     try {
       const response = await api.post(`/accounts/${account.id}/sync-token`);
+      if (response.data?.syncToken) {
+        setGeneratedToken(response.data.syncToken);
+        setShowToken(true);
+      }
       toast.success(response.data.message || 'MetaTrader sync token generated successfully.');
       if (onAccountUpdated) onAccountUpdated();
     } catch (error) {
@@ -90,6 +102,7 @@ const MTSyncSettings = ({ account, onAccountUpdated }) => {
     setIsRevoking(true);
     try {
       const response = await api.delete(`/accounts/${account.id}/sync-token`);
+      setGeneratedToken(null);
       toast.success(response.data.message || 'MetaTrader sync token revoked.');
       if (onAccountUpdated) onAccountUpdated();
     } catch (error) {
@@ -263,14 +276,19 @@ const MTSyncSettings = ({ account, onAccountUpdated }) => {
             Secret Account Sync Token
           </label>
           
-          {account.syncToken ? (
+          {displayToken ? (
             <div className="space-y-3">
+              {generatedToken && (
+                <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-1.5">
+                  Copy this token now — for security, it will not be displayed again after you leave this page.
+                </p>
+              )}
               <div className="flex items-center gap-2">
                 <div className="relative flex-1">
                   <input
                     type={showToken ? 'text' : 'password'}
                     readOnly
-                    value={account.syncToken}
+                    value={displayToken}
                     className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-xs text-foreground font-mono pr-10 focus:outline-none"
                   />
                   <button
@@ -285,7 +303,7 @@ const MTSyncSettings = ({ account, onAccountUpdated }) => {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => copyToClipboard(account.syncToken)}
+                  onClick={() => copyToClipboard(displayToken)}
                   className="shrink-0"
                 >
                   <Copy size={16} className="mr-1.5" />
@@ -324,6 +342,42 @@ const MTSyncSettings = ({ account, onAccountUpdated }) => {
                     Revoke
                   </Button>
                 </div>
+              </div>
+            </div>
+          ) : hasStoredToken ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-emerald-500/30 bg-surface p-4">
+              <div>
+                <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <ShieldCheck size={14} className="text-emerald-500" />
+                  Active EA Sync Token configured (hidden for security)
+                </p>
+                <p className="text-[11px] text-muted mt-0.5">
+                  {account.lastSyncedAt
+                    ? `Last EA sync: ${new Date(account.lastSyncedAt).toLocaleString()}. Regenerate if you need to reveal a fresh token.`
+                    : 'Token is active and stored securely. Regenerate if you need to reveal a fresh token.'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleGenerateToken}
+                  disabled={isGenerating}
+                  className="text-xs"
+                >
+                  <RefreshCw size={14} className={`mr-1.5 ${isGenerating ? 'animate-spin' : ''}`} />
+                  {isGenerating ? 'Regenerating...' : 'Regenerate'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleRevokeToken}
+                  disabled={isRevoking}
+                  className="text-xs border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                >
+                  <Trash2 size={14} className="mr-1.5" />
+                  Revoke
+                </Button>
               </div>
             </div>
           ) : (
@@ -386,7 +440,7 @@ const MTSyncSettings = ({ account, onAccountUpdated }) => {
       <MTSyncGuideModal
         isOpen={isGuideOpen}
         onClose={() => setIsGuideOpen(false)}
-        syncToken={account.syncToken}
+        syncToken={displayToken}
       />
     </div>
   );

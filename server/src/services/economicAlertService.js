@@ -247,7 +247,8 @@ function formatReleaseTime(date, timezone) {
  * Formats lead time in a human-friendly string
  */
 function formatLeadTimeString(leadMinutes) {
-  if (leadMinutes >= 1440) return `${Math.round(leadMinutes / 1440)} hour(s)`;
+  if (leadMinutes === 1440) return '24 hours';
+  if (leadMinutes > 1440) return `${Math.round(leadMinutes / 1440)} day(s)`;
   if (leadMinutes >= 60) return `${Math.round(leadMinutes / 60)} hour(s)`;
   return `${leadMinutes} minutes`;
 }

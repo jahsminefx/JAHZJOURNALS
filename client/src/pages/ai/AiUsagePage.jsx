@@ -86,7 +86,18 @@ const AiUsagePage = () => {
   const requestsUsed = usageData?.totalCurrentMonth ?? 0;
   const totalLimit = usageData?.limit === null || usageData?.limit === Infinity ? '∞' : (usageData?.limit ?? 0);
   const featureUsage = usageData?.usageByFeature || {};
+  const featureLimits = usageData?.featureLimits || {};
   const limitResetDate = usageData?.resetDate || overview?.resetDate;
+  const formatLimit = (val) => (val === null || val === Infinity ? '∞' : (val ?? 0));
+  const trackedFeatures = [
+    { key: 'TRADE_REVIEW', label: 'Trade Reviews' },
+    { key: 'WEEKLY_COACH', label: 'Weekly Coach' },
+    { key: 'EDGE_FINDER', label: 'Edge Finder' },
+    { key: 'PSYCHOLOGY_INSIGHTS', label: 'Psychology Insights' },
+    { key: 'TRADING_PLAN', label: 'Trading Plan' },
+    { key: 'SCREENSHOT_REVIEW', label: 'Screenshot AI' },
+    { key: 'ANALYTICS_ASSISTANT', label: 'Ask JAHZ' },
+  ];
 
   return (
     <div className="min-h-screen pb-16 bg-background">
@@ -198,6 +209,24 @@ const AiUsagePage = () => {
                        {limitResetDate ? new Date(limitResetDate).toLocaleDateString() : '—'}
                     </p>
                  </div>
+             </div>
+
+             <div className="mt-6 pt-6 border-t border-border">
+                <p className="text-xs text-muted mb-3 uppercase font-bold">Monthly Feature Quotas</p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                   {trackedFeatures.map((feat) => {
+                      const used = featureUsage?.[feat.key] || 0;
+                      const maxLimit = formatLimit(featureLimits?.[feat.key]);
+                      return (
+                         <div key={feat.key} className="p-3 bg-surface-muted/70 border border-border rounded-lg">
+                            <p className="text-[11px] text-muted font-semibold truncate">{feat.label}</p>
+                            <p className="text-base font-bold text-foreground mt-1">
+                               {used} <span className="text-xs font-normal text-muted">/ {maxLimit}</span>
+                            </p>
+                         </div>
+                      );
+                   })}
+                </div>
              </div>
            </div>
 

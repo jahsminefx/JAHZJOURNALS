@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { dialog } from '../../components/common/dialog';
@@ -44,11 +44,18 @@ function slugify(text) {
 const BlogEditorPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const isEditing = Boolean(id);
 
   const [loading, setLoading] = useState(isEditing);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState('editor'); // 'editor', 'source', 'preview'
+  const [activeTab, setActiveTab] = useState(searchParams.get('preview') === 'true' ? 'preview' : 'editor'); // 'editor', 'source', 'preview'
+
+  useEffect(() => {
+    if (searchParams.get('preview') === 'true') {
+      setActiveTab('preview');
+    }
+  }, [searchParams]);
 
   // Article Form State
   const [title, setTitle] = useState('');
@@ -126,14 +133,14 @@ const BlogEditorPage = () => {
     fetchArticle();
   }, [id, navigate]);
 
-  // Sync content into visual editor on switch
+  // Sync content into visual editor on initial load, article change, and tab switch
   useEffect(() => {
-    if (activeTab === 'editor' && visualEditorRef.current) {
+    if (!loading && activeTab === 'editor' && visualEditorRef.current) {
       if (visualEditorRef.current.innerHTML !== content) {
         visualEditorRef.current.innerHTML = content;
       }
     }
-  }, [activeTab]);
+  }, [activeTab, loading, id]);
 
   // Derived real-time TOC
   const liveTableOfContents = useMemo(() => {
@@ -329,12 +336,17 @@ const BlogEditorPage = () => {
 
   // Save / Publish
   const handleSave = async (targetStatus) => {
+    const effectiveContent =
+      activeTab === 'editor' && visualEditorRef.current
+        ? visualEditorRef.current.innerHTML
+        : content;
+
     if (!title.trim()) {
       toast.error('Article title is required.');
       return;
     }
 
-    if (!content.trim()) {
+    if (!effectiveContent.trim()) {
       toast.error('Article content cannot be empty.');
       return;
     }
@@ -357,7 +369,7 @@ const BlogEditorPage = () => {
     const payload = {
       title: title.trim(),
       slug: finalSlug,
-      content,
+      content: effectiveContent,
       excerpt: excerpt.trim() || undefined,
       summary: summary.trim() || undefined,
       category: finalCategory,

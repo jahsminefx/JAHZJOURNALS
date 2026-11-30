@@ -81,7 +81,7 @@ const getMySupportThread = async (req, res) => {
       thread.unreadForUser = 0;
     }
 
-    res.json(thread);
+    res.json(contactService.sanitizeCustomerContactMessage(thread));
   } catch (error) {
     console.error('Error fetching/creating user support thread:', error);
     res.status(500).json({ message: 'Failed to access support conversation' });
@@ -101,7 +101,7 @@ const getUserSupportThreads = async (req, res) => {
     }
 
     const threads = await contactService.getUserMessages(userId);
-    res.json(threads);
+    res.json((threads || []).map((item) => contactService.sanitizeCustomerContactMessage(item)));
   } catch (error) {
     console.error('Error fetching user support threads:', error);
     res.status(500).json({ message: 'Failed to fetch support threads' });
@@ -129,16 +129,12 @@ const getUserSupportThreadById = async (req, res) => {
     if (isAdmin) {
       await contactService.markThreadAsRead(id, 'ADMIN');
       thread.unreadForAdmin = 0;
-    } else {
-      await contactService.markThreadAsRead(id, 'USER');
-      thread.unreadForUser = 0;
-      delete thread.internalNotes;
-      if (thread.assignedTo) {
-        thread.assignedTo = { id: thread.assignedTo.id, name: thread.assignedTo.name, role: thread.assignedTo.role };
-      }
+      return res.json(thread);
     }
 
-    res.json(thread);
+    await contactService.markThreadAsRead(id, 'USER');
+    thread.unreadForUser = 0;
+    return res.json(contactService.sanitizeCustomerContactMessage(thread));
   } catch (error) {
     console.error('Error fetching support thread details:', error);
     res.status(500).json({ message: 'Failed to fetch support thread details' });
@@ -167,7 +163,7 @@ const postUserReply = async (req, res) => {
     res.json({ success: true, message: 'Reply sent', data: result?.data || result });
   } catch (error) {
     console.error('Error posting support reply:', error);
-    res.status(500).json({ message: error.message || 'Failed to post reply' });
+    res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Failed to post reply' });
   }
 };
 
@@ -198,7 +194,7 @@ const postSupportMessage = async (req, res) => {
     res.json({ success: true, message: 'Message delivered', data: result?.data || result, threadId: targetThreadId });
   } catch (error) {
     console.error('Error delivering support message:', error);
-    res.status(500).json({ message: error.message || 'Failed to deliver message' });
+    res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Failed to deliver message' });
   }
 };
 

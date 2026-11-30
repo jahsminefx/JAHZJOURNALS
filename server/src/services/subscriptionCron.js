@@ -6,8 +6,11 @@ const { sendSubscriptionExpiryEmail } = require('./emailService');
 /**
  * Sweeps and force-downgrades users whose promotional subscriptions or promotions have expired.
  * Can be called programmatically on startup, via cron, or via Super Admin API action.
+ * @param {Object} [options]
+ * @param {string[]|null} [options.userIds] - Optional userId allowlist (used by isolated tests)
  */
-const sweepAndDowngradeExpiredPromotions = async () => {
+const sweepAndDowngradeExpiredPromotions = async (options = {}) => {
+  const userIds = Array.isArray(options?.userIds) && options.userIds.length > 0 ? options.userIds : null;
   const now = new Date();
   console.log(`[SUBSCRIPTION-SWEEPER] Starting expired promotion & subscription check at ${now.toISOString()}...`);
 
@@ -17,12 +20,15 @@ const sweepAndDowngradeExpiredPromotions = async () => {
   const summaryDetails = [];
 
   try {
-    // 1. Find all ACTIVE subscriptions with source 'PROMOTION'
+    const STAFF_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'SUPPORT', 'MODERATOR']);
+
+    // 1. Find all ACTIVE subscriptions with source 'PROMOTION' or 'PAYMENT'
     // that have expired either by explicit expiresAt OR because the linked promotion has ended/deactivated
     const candidateSubs = await prisma.subscription.findMany({
       where: {
         status: 'ACTIVE',
-        source: 'PROMOTION'
+        source: { in: ['PROMOTION', 'PAYMENT'] },
+        ...(userIds ? { userId: { in: userIds } } : {})
       },
       include: {
         user: true,
@@ -33,11 +39,11 @@ const sweepAndDowngradeExpiredPromotions = async () => {
     for (const sub of candidateSubs) {
       let isExpired = false;
 
-      // 12-Hour Grace Period for Mentor Free Trials
+      // 12-Hour Grace Period for Mentor Free Trials only
       const isMentorTrial = sub.plan === 'MENTOR' && sub.source === 'PROMOTION';
       const GRACE_PERIOD_MS = isMentorTrial ? (12 * 60 * 60 * 1000) : 0;
 
-      // Check explicit expiresAt (with 12-hour grace buffer for trials)
+      // Check explicit expiresAt (with 12-hour grace buffer for mentor trials)
       if (sub.expiresAt) {
         const cutoffTime = new Date(new Date(sub.expiresAt).getTime() + GRACE_PERIOD_MS);
         if (now > cutoffTime) {
@@ -45,11 +51,11 @@ const sweepAndDowngradeExpiredPromotions = async () => {
         }
       }
       // Check linked promotion endsAt
-      else if (sub.promotion && sub.promotion.endsAt && new Date(sub.promotion.endsAt) <= now) {
+      else if (sub.source === 'PROMOTION' && sub.promotion && sub.promotion.endsAt && new Date(sub.promotion.endsAt) <= now) {
         isExpired = true;
       }
       // Check linked promotion active status
-      else if (sub.promotion && sub.promotion.isActive === false) {
+      else if (sub.source === 'PROMOTION' && sub.promotion && sub.promotion.isActive === false) {
         isExpired = true;
       }
 
@@ -69,36 +75,37 @@ const sweepAndDowngradeExpiredPromotions = async () => {
         });
 
         await prisma.$transaction(async (tx) => {
-          // Mark this promotional subscription as EXPIRED
+          // Mark this subscription as EXPIRED
           await tx.subscription.update({
             where: { id: sub.id },
             data: { status: 'EXPIRED' }
           });
 
-          // If user does not have an active non-promotional subscription, downgrade them to FREE
+          // If user does not have another active non-expired subscription, downgrade them to FREE
           if (!activeNonPromotionalSub) {
             await tx.subscriptionHistory.create({
               data: {
                 userId: sub.userId,
                 previousPlan: sub.plan,
                 newPlan: 'FREE',
-                source: 'PROMOTION',
+                source: sub.source,
                 reason: 'PROMOTION_EXPIRED',
+                notes: sub.source === 'PAYMENT' ? 'Billing cycle expired without renewal' : null,
                 promotionId: sub.promotionId,
                 changedBy: 'SYSTEM'
               }
             });
 
-            const isMentorUser = sub.plan === 'MENTOR' || sub.user?.role === 'MENTOR';
-            const revertRole = (sub.user?.role === 'SUPER_ADMIN' || sub.user?.role === 'ADMIN')
-              ? sub.user.role
-              : (isMentorUser ? 'TRADER' : sub.user?.role || 'TRADER');
+            const existingRole = sub.user?.role || 'TRADER';
+            const revertRole = STAFF_ROLES.has(existingRole)
+              ? existingRole
+              : (existingRole === 'MENTOR' ? 'TRADER' : existingRole);
 
             await tx.user.update({
               where: { id: sub.userId },
               data: {
                 subscriptionPlan: 'FREE',
-                subscriptionStatus: 'ACTIVE',
+                subscriptionStatus: 'EXPIRED',
                 role: revertRole,
               }
             });
@@ -119,7 +126,7 @@ const sweepAndDowngradeExpiredPromotions = async () => {
               userId: sub.userId,
               userEmail: sub.user?.email,
               previousPlan: sub.plan,
-              promotionName: sub.promotion?.name || 'Promotional Upgrade'
+              promotionName: sub.promotion?.name || (sub.source === 'PAYMENT' ? 'Paid Subscription' : 'Promotional Upgrade')
             });
           }
         });
@@ -135,11 +142,13 @@ const sweepAndDowngradeExpiredPromotions = async () => {
       }
     }
 
-    // 2. Also check for upgraded users (PRO/STARTER/MENTOR) ensuring valid active subscription records exist
+    // 2. Normalize orphaned active plan states safely (never convert cancelled/expired users into permanent ADMIN grants)
     const upgradedUsers = await prisma.user.findMany({
       where: {
-        subscriptionPlan: { in: ['STARTER', 'PRO', 'MENTOR'] },
-        role: { notIn: ['SUPER_ADMIN', 'ADMIN'] } // Keep admins untouched
+        subscriptionStatus: 'ACTIVE',
+        subscriptionPlan: { in: ['STARTER', 'PRO', 'SYNC_PLUS', 'PRO_SYNC', 'ELITE', 'MENTOR'] },
+        role: { notIn: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT', 'MODERATOR'] },
+        ...(userIds ? { id: { in: userIds } } : {})
       },
       include: {
         subscriptions: {
@@ -167,8 +176,23 @@ const sweepAndDowngradeExpiredPromotions = async () => {
       });
 
       if (!hasValidActiveSub) {
-        if (u.subscriptions.length === 0) {
-          // Provision default admin subscription rather than wiping their configured plan
+        const priorInactiveSub = await prisma.subscription.findFirst({
+          where: { userId: u.id, status: { in: ['CANCELLED', 'EXPIRED'] } },
+          select: { id: true }
+        });
+
+        // Never resurrect cancelled/expired users via permanent ADMIN backfill; normalize to FREE/EXPIRED
+        if (priorInactiveSub) {
+          await prisma.user.update({
+            where: { id: u.id },
+            data: {
+              subscriptionPlan: 'FREE',
+              subscriptionStatus: 'EXPIRED',
+              role: u.role === 'MENTOR' ? 'TRADER' : u.role,
+            }
+          });
+          downgradedUsersCount++;
+        } else if (u.subscriptions.length === 0) {
           await prisma.subscription.create({
             data: {
               userId: u.id,

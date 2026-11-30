@@ -30,67 +30,77 @@ const processVisionAnalysis = async ({ aiRequestId, screenshotId, userId }) => {
     });
 
     const screenshot = await prisma.tradeScreenshot.findUnique({
-      where: { id: screenshotId }
+      where: { id: screenshotId },
+      include: {
+        trade: {
+          include: {
+            tradingAccount: {
+              select: { userId: true }
+            }
+          }
+        }
+      }
     });
 
-    if (!screenshot || !screenshot.imageUrl) {
-      throw new Error('Screenshot not found or has no valid image URL');
+    if (!screenshot || !screenshot.imageUrl || screenshot.trade?.tradingAccount?.userId !== userId) {
+      throw new Error('Screenshot not found or unauthorized');
     }
 
     let base64ImageUrl;
     const uploadsRoot = path.resolve(__dirname, '..', '..', '..', 'uploads');
-    if (screenshot.imageUrl.includes('/uploads/')) {
-      try {
-        let pathname = screenshot.imageUrl;
-        try {
-          pathname = new URL(screenshot.imageUrl).pathname;
-        } catch (_) {
-          pathname = screenshot.imageUrl;
-        }
-        const relativePath = pathname.replace(/^\/uploads\//, '').replace(/\//g, path.sep);
-        const absolutePath = path.resolve(uploadsRoot, relativePath);
-        if (!absolutePath.startsWith(uploadsRoot + path.sep)) {
-          throw new Error('Unsafe upload path blocked.');
-        }
-        const buffer = await fs.readFile(absolutePath);
-        const ext = path.extname(absolutePath).replace('.', '').toLowerCase() || 'png';
-        const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
-        base64ImageUrl = `data:${mime};base64,${buffer.toString('base64')}`;
-      } catch (fileErr) {
-        console.warn('[Vision Analysis] Disk read failed, falling back to HTTP fetch:', fileErr.message);
-      }
+    const safeOwnerSegment = String(userId || 'unknown').replace(/[^a-z0-9_-]/gi, '_');
+    const ownerScreenshotsRoot = path.resolve(uploadsRoot, 'screenshots', safeOwnerSegment);
+    let parsedPathname = screenshot.imageUrl;
+    try {
+      parsedPathname = new URL(screenshot.imageUrl).pathname;
+    } catch (_) {
+      parsedPathname = screenshot.imageUrl;
     }
 
-    if (!base64ImageUrl) {
-      let fetchUrl = screenshot.imageUrl;
-      if (fetchUrl.startsWith('/uploads/')) {
-        if (!/^\/uploads\/[a-zA-Z0-9._/-]+$/.test(fetchUrl) || fetchUrl.includes('..') || fetchUrl.includes('//')) {
-          throw new Error('Unsafe local image path rejected');
-        }
-        fetchUrl = `http://localhost:${process.env.PORT || 5000}${fetchUrl}`;
-      } else {
-        const parsedFetch = new URL(fetchUrl);
-        const allowedHosts = new Set([
-          'res.cloudinary.com',
-          'jahzjournal.com',
-          'www.jahzjournal.com',
-        ]);
-        for (const rawEnv of [process.env.CLIENT_URL, process.env.FRONTEND_URL]) {
-          for (const entry of String(rawEnv || '').split(',')) {
-            const trimmed = entry.trim();
-            if (!trimmed) continue;
-            try {
-              allowedHosts.add(new URL(trimmed).hostname);
-            } catch (_) {
-              // ignore invalid origin entry
-            }
+    if (parsedPathname.startsWith('/uploads/')) {
+      const expectedPrefix = `/uploads/screenshots/${safeOwnerSegment}/`;
+      if (
+        !parsedPathname.startsWith(expectedPrefix) ||
+        !/^\/uploads\/screenshots\/[a-zA-Z0-9._/-]+$/.test(parsedPathname) ||
+        parsedPathname.includes('..') ||
+        parsedPathname.includes('//')
+      ) {
+        throw new Error('Unauthorized local upload path blocked.');
+      }
+
+      const relativePath = parsedPathname.replace(/^\/uploads\//, '').replace(/\//g, path.sep);
+      const absolutePath = path.resolve(uploadsRoot, relativePath);
+      if (!absolutePath.startsWith(ownerScreenshotsRoot + path.sep)) {
+        throw new Error('Unsafe upload path blocked.');
+      }
+
+      const buffer = await fs.readFile(absolutePath);
+      const ext = path.extname(absolutePath).replace('.', '').toLowerCase() || 'png';
+      const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+      base64ImageUrl = `data:${mime};base64,${buffer.toString('base64')}`;
+    } else {
+      const parsedFetch = new URL(screenshot.imageUrl);
+      const allowedHosts = new Set([
+        'res.cloudinary.com',
+        'jahzjournal.com',
+        'www.jahzjournal.com',
+      ]);
+      for (const rawEnv of [process.env.CLIENT_URL, process.env.FRONTEND_URL]) {
+        for (const entry of String(rawEnv || '').split(',')) {
+          const trimmed = entry.trim();
+          if (!trimmed) continue;
+          try {
+            allowedHosts.add(new URL(trimmed).hostname);
+          } catch (_) {
+            // ignore invalid origin entry
           }
         }
-        if (parsedFetch.protocol !== 'https:' || !allowedHosts.has(parsedFetch.hostname)) {
-          throw new Error('Untrusted external image host blocked');
-        }
       }
-      const response = await fetch(fetchUrl);
+      if (parsedFetch.protocol !== 'https:' || !allowedHosts.has(parsedFetch.hostname)) {
+        throw new Error('Untrusted external image host blocked');
+      }
+
+      const response = await fetch(screenshot.imageUrl);
       if (!response.ok) throw new Error('Failed to fetch image stream: ' + response.statusText);
       const arrayBuffer = await response.arrayBuffer();
       const base64Data = Buffer.from(arrayBuffer).toString('base64');

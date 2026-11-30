@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
@@ -12,43 +12,86 @@ const PlatformSettingsHub = () => {
     const [configs, setConfigs] = useState(null);
     const [history, setHistory] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(null);
+    const [sessionTimeoutDraft, setSessionTimeoutDraft] = useState('24h');
+    const [savingTimeout, setSavingTimeout] = useState(false);
 
     const activeTab = tab || 'overview';
 
-    useEffect(() => {
-        const fetchTree = async () => {
-             if (!configs) setLoading(true);
-             try {
-                const [cfg, hist] = await Promise.all([
-                    api.get('/admin/platform/config'),
-                    api.get('/admin/platform/config/history')
-                ]);
-                setConfigs(cfg.data);
-                setHistory(hist.data || []);
-             } catch (e) {
-                toast.error('Failed to load platform settings.');
-             } finally {
-                setLoading(false);
-             }
-        };
-        fetchTree();
+    const fetchTree = useCallback(async () => {
+        setLoading(true);
+        setLoadError(null);
+        try {
+            const [cfg, hist] = await Promise.all([
+                api.get('/admin/platform/config'),
+                api.get('/admin/platform/config/history')
+            ]);
+            setConfigs(cfg.data);
+            setSessionTimeoutDraft(cfg.data?.AUTH_SETTINGS?.sessionTimeout || '24h');
+            setHistory(hist.data || []);
+        } catch (e) {
+            const msg = e.response?.data?.message || 'Failed to load platform settings.';
+            setLoadError(msg);
+            toast.error(msg);
+        } finally {
+            setLoading(false);
+        }
     }, []);
+
+    useEffect(() => {
+        fetchTree();
+    }, [fetchTree]);
 
     const handleUpdate = async (key, payloadObj) => {
         try {
             await api.put('/admin/platform/config', { key, value: payloadObj });
             toast.success('Settings updated successfully!');
             setConfigs(prev => ({ ...prev, [key]: payloadObj }));
+            if (key === 'AUTH_SETTINGS' && payloadObj?.sessionTimeout) {
+                setSessionTimeoutDraft(payloadObj.sessionTimeout);
+            }
             
             // Refresh history explicitly
             const hist = await api.get('/admin/platform/config/history');
             setHistory(hist.data);
+            return true;
         } catch (e) {
-            toast.error('Failed to update platform settings.');
+            toast.error(e.response?.data?.message || 'Failed to update platform settings.');
+            return false;
         }
     };
 
-    if (loading || !configs) return <div className="p-8 text-center animate-pulse tracking-widest text-muted-foreground uppercase font-black">Loading Platform Settings...</div>;
+    const handleSaveSessionTimeout = async () => {
+        if (savingTimeout) return;
+        const nextTimeout = sessionTimeoutDraft.trim() || '24h';
+        setSavingTimeout(true);
+        try {
+            await handleUpdate('AUTH_SETTINGS', { ...configs?.AUTH_SETTINGS, sessionTimeout: nextTimeout });
+        } finally {
+            setSavingTimeout(false);
+        }
+    };
+
+    if (loading && !configs) {
+        return <div className="p-8 text-center animate-pulse tracking-widest text-muted-foreground uppercase font-black">Loading Platform Settings...</div>;
+    }
+
+    if (loadError && !configs) {
+        return (
+            <div className="p-8 text-center space-y-4 bg-surface rounded-xl border border-border max-w-md mx-auto mt-10">
+                <p className="text-sm font-bold text-red-500">{loadError}</p>
+                <button
+                    type="button"
+                    onClick={fetchTree}
+                    className="px-4 py-2 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs hover:bg-emerald-400 transition"
+                >
+                    Retry
+                </button>
+            </div>
+        );
+    }
+
+    if (!configs) return null;
 
     const navTabs = [
         { id: 'overview', label: 'Overview', icon: ShieldCheck },
@@ -166,10 +209,26 @@ const PlatformSettingsHub = () => {
                                   <input type="checkbox" checked={configs.AUTH_SETTINGS?.emailVerificationRequired} onChange={e => handleUpdate('AUTH_SETTINGS', { ...configs.AUTH_SETTINGS, emailVerificationRequired: e.target.checked })} className="accent-purple-500 shrink-0" />
                                   <span className="text-sm font-bold">Require Email Verification for New Signups</span>
                               </label>
-                              <label className="flex flex-col gap-1 p-3 bg-surface-muted border border-border rounded-lg">
-                                  <span className="text-xs font-bold text-muted-foreground">Session Expiration (e.g. 24h, 7d)</span>
-                                  <input type="text" value={configs.AUTH_SETTINGS?.sessionTimeout || '24h'} onChange={e => handleUpdate('AUTH_SETTINGS', { ...configs.AUTH_SETTINGS, sessionTimeout: e.target.value })} className="bg-surface px-3 py-2 border border-border rounded text-sm w-full outline-none" />
-                              </label>
+                              <div className="flex flex-col gap-2 p-3 bg-surface-muted border border-border rounded-lg">
+                                  <label htmlFor="sessionTimeoutInput" className="text-xs font-bold text-muted-foreground">Session Expiration (e.g. 24h, 7d)</label>
+                                  <div className="flex items-center gap-2">
+                                      <input
+                                          id="sessionTimeoutInput"
+                                          type="text"
+                                          value={sessionTimeoutDraft}
+                                          onChange={(e) => setSessionTimeoutDraft(e.target.value)}
+                                          className="bg-surface px-3 py-2 border border-border rounded text-sm flex-1 outline-none focus:border-purple-500"
+                                      />
+                                      <button
+                                          type="button"
+                                          onClick={handleSaveSessionTimeout}
+                                          disabled={savingTimeout || (sessionTimeoutDraft.trim() || '24h') === (configs.AUTH_SETTINGS?.sessionTimeout || '24h')}
+                                          className="px-3 py-2 rounded bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition disabled:opacity-50"
+                                      >
+                                          {savingTimeout ? 'Saving...' : 'Save'}
+                                      </button>
+                                  </div>
+                              </div>
                           </div>
                       </div>
                   </div>

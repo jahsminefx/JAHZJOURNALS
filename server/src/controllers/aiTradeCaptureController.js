@@ -436,11 +436,17 @@ const handleConfirmSave = async (req, res) => {
     const failedTrades = [];
     const affectedAccountIds = new Set();
 
+    const createValidationError = (message, statusCode = 400) => {
+      const err = new Error(message);
+      err.statusCode = statusCode;
+      return err;
+    };
+
     for (let i = 0; i < tradesToSave.length; i++) {
       const item = tradesToSave[i];
       try {
         if (!item.tradingAccountId) {
-          throw new Error('Trading account is required.');
+          throw createValidationError('Trading account is required.', 400);
         }
 
         // Verify account ownership
@@ -449,7 +455,7 @@ const handleConfirmSave = async (req, res) => {
         });
 
         if (!account) {
-          throw new Error(`Trading account '${item.tradingAccountId}' not found or unauthorized.`);
+          throw createValidationError(`Trading account '${item.tradingAccountId}' not found or unauthorized.`, 404);
         }
 
         if (item.strategyId) {
@@ -458,7 +464,7 @@ const handleConfirmSave = async (req, res) => {
             select: { id: true },
           });
           if (!ownedStrategy) {
-            throw new Error('Selected strategy not found or unauthorized.');
+            throw createValidationError('Selected strategy not found or unauthorized.', 404);
           }
         }
 
@@ -468,17 +474,71 @@ const handleConfirmSave = async (req, res) => {
             select: { id: true },
           });
           if (!ownedSetup) {
-            throw new Error('Selected setup not found or unauthorized.');
+            throw createValidationError('Selected setup not found or unauthorized.', 404);
           }
         }
 
         if (item.imageUrl) {
           const rawUrl = String(item.imageUrl).trim();
-          const isSafeLocalUpload = /^\/uploads\/[a-zA-Z0-9._/-]+$/.test(rawUrl) && !rawUrl.includes('..') && !rawUrl.includes('//');
-          let isSafeRemoteImage = false;
-          if (!isSafeLocalUpload) {
+          const safeOwnerPrefix = `/uploads/screenshots/${String(userId).replace(/[^a-z0-9_-]/gi, '_')}/`;
+          let pathname = rawUrl;
+          let parsedUrl = null;
+
+          if (/^https?:\/\//i.test(rawUrl)) {
             try {
-              const parsed = new URL(rawUrl);
+              parsedUrl = new URL(rawUrl);
+              pathname = parsedUrl.pathname;
+            } catch (_) {
+              throw createValidationError('Unauthorized or invalid screenshot image URL.', 400);
+            }
+          }
+
+          if (pathname.startsWith('/uploads/')) {
+            const isValidLocalPath =
+              pathname.startsWith(safeOwnerPrefix) &&
+              /^\/uploads\/screenshots\/[a-zA-Z0-9._/-]+$/.test(pathname) &&
+              !pathname.includes('..') &&
+              !pathname.includes('//');
+
+            if (!isValidLocalPath) {
+              throw createValidationError('Unauthorized or invalid screenshot image URL.', 400);
+            }
+
+            if (parsedUrl) {
+              const allowedHosts = new Set([
+                'res.cloudinary.com',
+                'jahzjournal.com',
+                'www.jahzjournal.com',
+              ]);
+              if (process.env.NODE_ENV !== 'production') {
+                allowedHosts.add('localhost');
+                allowedHosts.add('127.0.0.1');
+              }
+              for (const rawEnv of [process.env.CLIENT_URL, process.env.FRONTEND_URL]) {
+                for (const entry of String(rawEnv || '').split(',')) {
+                  const trimmed = entry.trim();
+                  if (!trimmed) continue;
+                  try {
+                    allowedHosts.add(new URL(trimmed).hostname);
+                  } catch (_) {
+                    // ignore invalid origin entry
+                  }
+                }
+              }
+              const isValidOrigin =
+                allowedHosts.has(parsedUrl.hostname) &&
+                (parsedUrl.protocol === 'https:' ||
+                  (process.env.NODE_ENV !== 'production' &&
+                    parsedUrl.protocol === 'http:' &&
+                    (parsedUrl.hostname === 'localhost' || parsedUrl.hostname === '127.0.0.1')));
+              if (!isValidOrigin) {
+                throw createValidationError('Unauthorized or invalid screenshot image URL.', 400);
+              }
+            }
+          } else {
+            let isSafeRemoteImage = false;
+            try {
+              const parsed = parsedUrl || new URL(rawUrl);
               const allowedHosts = new Set([
                 'res.cloudinary.com',
                 'jahzjournal.com',
@@ -499,18 +559,18 @@ const handleConfirmSave = async (req, res) => {
             } catch (_) {
               isSafeRemoteImage = false;
             }
-          }
-          if (!isSafeLocalUpload && !isSafeRemoteImage) {
-            throw new Error('Invalid screenshot image URL.');
+            if (!isSafeRemoteImage) {
+              throw createValidationError('Unauthorized or invalid screenshot image URL.', 400);
+            }
           }
         }
 
         if (!item.pair) {
-          throw new Error('Trading pair is required.');
+          throw createValidationError('Trading pair is required.', 400);
         }
 
         if (!item.direction || !['BUY', 'SELL'].includes(String(item.direction).toUpperCase())) {
-          throw new Error('Valid direction (BUY or SELL) is required.');
+          throw createValidationError('Valid direction (BUY or SELL) is required.', 400);
         }
 
         const pair = String(item.pair).toUpperCase().trim();
@@ -706,7 +766,7 @@ const handleConfirmSave = async (req, res) => {
         failedTrades.push({
           batchIndex: i,
           item,
-          error: tradeErr.message,
+          error: tradeErr.statusCode ? tradeErr.message : 'Failed to validate or save this trade.',
           retryable: true,
         });
       }
@@ -746,15 +806,32 @@ const handleConfirmSave = async (req, res) => {
       await releaseIdempotencyKey(idempotencyKey, userId);
     }
     console.error('Error in handleConfirmSave:', error);
-    return res.status(500).json({ message: error.message || 'Failed to save trade(s).' });
+    return res.status(500).json({ message: 'Failed to save trade(s).' });
   }
 };
 
 const handleJournalAssist = async (req, res) => {
+  let aiRequest = null;
   try {
     const { tradeId, userNotes = '' } = req.body;
     if (!tradeId) {
       return res.status(400).json({ message: 'tradeId is required.' });
+    }
+
+    const inFlightRequest = await prisma.aiRequest.findFirst({
+      where: {
+        userId: req.user.id,
+        featureType: 'JOURNAL_ASSISTANT',
+        status: { in: ['QUEUED', 'PROCESSING'] },
+        createdAt: { gte: new Date(Date.now() - 2 * 60 * 1000) },
+      },
+      select: { id: true },
+    });
+    if (inFlightRequest) {
+      return res.status(429).json({
+        message: 'A journal assist request is already in progress. Please wait a moment.',
+        requestId: inFlightRequest.id,
+      });
     }
 
     const limitCheck = await checkAiAllowance(req.user, 'JOURNAL_ASSISTANT');
@@ -770,16 +847,52 @@ const handleJournalAssist = async (req, res) => {
       return res.status(404).json({ message: 'Trade not found.' });
     }
 
+    aiRequest = await prisma.aiRequest.create({
+      data: {
+        userId: req.user.id,
+        tradeId: trade.id,
+        featureType: 'JOURNAL_ASSISTANT',
+        status: 'PROCESSING',
+        provider: 'Pending',
+        model: 'Pending',
+        promptVersion: '1.0',
+        startedAt: new Date(),
+        inputSnapshot: { tradeId: trade.id, hasUserNotes: Boolean(String(userNotes || '').trim()) },
+      },
+    });
+
     const suggestions = await generateJournalEnrichment({ trade, userNotes });
+
+    await prisma.aiRequest.update({
+      where: { id: aiRequest.id },
+      data: {
+        status: 'COMPLETED',
+        provider: suggestions?.provider || 'AI',
+        model: suggestions?.model || 'AI',
+        completedAt: new Date(),
+        structuredOutput: suggestions,
+      },
+    }).catch(() => {});
 
     return res.json({
       success: true,
       tradeId: trade.id,
+      requestId: aiRequest.id,
       suggestions,
     });
   } catch (error) {
     console.error('Error in handleJournalAssist:', error);
-    return res.status(500).json({ message: error.message || 'Failed to generate journal assistance.' });
+    if (aiRequest?.id) {
+      await prisma.aiRequest.update({
+        where: { id: aiRequest.id },
+        data: {
+          status: 'FAILED',
+          completedAt: new Date(),
+          errorMessage: String(error.message || 'Journal assist failed').slice(0, 500),
+        },
+      }).catch(() => {});
+    }
+    return res.status(500).json({ message: 'Failed to generate journal assistance.' });
   }
 };
 

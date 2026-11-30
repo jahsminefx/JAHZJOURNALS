@@ -15,6 +15,7 @@ const {
   EVIDENCE_SOURCES,
   EVIDENCE_STATUS,
 } = require('../services/tradeClassificationService');
+const { sanitizeTradingAccountDto } = require('../utils/accountDto');
 
 const getNum = (val) => {
   if (val === null || val === undefined || val === '' || val === 'null') return null;
@@ -647,7 +648,7 @@ const connectCloudSync = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: `Cloud MT sync connected successfully! ${syncResult.message}`,
-      account: updatedAccount,
+      account: sanitizeTradingAccountDto(updatedAccount),
       cloudSyncStatus: 'CONNECTED',
       cloudServer: cleanServer,
       cloudLogin: cleanLogin,
@@ -657,8 +658,8 @@ const connectCloudSync = async (req, res) => {
     });
   } catch (error) {
     console.error('Error connecting Cloud MT Sync:', error);
-    return res.status(500).json({
-      message: error.message || 'Failed to connect Cloud MT Sync. Please check your broker server and investor password.',
+    return res.status(error.statusCode || 500).json({
+      message: error.statusCode ? error.message : 'Failed to connect Cloud MT Sync. Please check your broker server and investor password.',
     });
   }
 };
@@ -787,7 +788,7 @@ const autoConnectCloudSync = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      account: updatedAccount || newAccount,
+      account: sanitizeTradingAccountDto(updatedAccount || newAccount),
       importedCount: syncResult.importedCount || 0,
       enrichedCount: syncResult.enrichedCount || 0,
       skippedCount: syncResult.skippedCount || 0,
@@ -795,8 +796,8 @@ const autoConnectCloudSync = async (req, res) => {
     });
   } catch (error) {
     console.error('Error auto-connecting Cloud MT Sync:', error);
-    return res.status(500).json({
-      message: error.message || 'Failed to connect MetaTrader account. Please check your broker server, login, and investor password.',
+    return res.status(error.statusCode || 500).json({
+      message: error.statusCode ? error.message : 'Failed to connect MetaTrader account. Please check your broker server, login, and investor password.',
     });
   }
 };
@@ -822,7 +823,7 @@ const syncCloudTradesNow = async (req, res) => {
     return res.status(200).json(syncResult);
   } catch (error) {
     console.error('Error triggering manual Cloud MT Sync:', error);
-    return res.status(500).json({ message: error.message || 'Failed to sync trades from MetaTrader.' });
+    return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Failed to sync trades from MetaTrader.' });
   }
 };
 
@@ -870,7 +871,7 @@ const disconnectCloudSync = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: 'Cloud MetaTrader Sync disconnected successfully.',
-      account: updatedAccount,
+      account: sanitizeTradingAccountDto(updatedAccount),
       cloudSyncStatus: updatedAccount.cloudSyncStatus,
     });
   } catch (error) {

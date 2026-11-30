@@ -4,6 +4,8 @@ const { PrismaClient } = require('@prisma/client');
 const cloudinary = require('../utils/cloudinary');
 const streamifier = require('streamifier');
 const { invalidateBlogCache } = require('../middleware/seoPrerenderMiddleware');
+const { sanitizeEditorialHtml, isSafeImageUrl } = require('../utils/htmlSanitizer');
+const { logAudit } = require('../services/auditService');
 const {
   sendNewBlogPostNotification,
   dispatchUnreadBlogPostReminders,
@@ -301,6 +303,15 @@ exports.createArticle = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Article content cannot be empty.' });
     }
 
+    if (!isSafeImageUrl(coverImage) || !isSafeImageUrl(authorAvatar)) {
+      return res.status(400).json({ success: false, message: 'Unsafe image URL rejected.' });
+    }
+
+    const sanitizedContent = sanitizeEditorialHtml(content);
+    if (!sanitizedContent.trim()) {
+      return res.status(400).json({ success: false, message: 'Article content cannot be empty or contain only unsafe tags.' });
+    }
+
     // Auto-generate or validate slug
     let finalSlug = slugify(customSlug || title);
     if (!finalSlug) {
@@ -320,7 +331,7 @@ exports.createArticle = async (req, res) => {
     }
 
     // Process TOC & Heading IDs
-    const { tableOfContents, content: processedContent } = processTableOfContents(content);
+    const { tableOfContents, content: processedContent } = processTableOfContents(sanitizedContent);
 
     // Read time
     const readTime = calculateReadTime(processedContent);
@@ -379,6 +390,17 @@ exports.createArticle = async (req, res) => {
     if (finalStatus === 'PUBLISHED') {
       sendNewBlogPostNotification(article).catch((err) => {
         console.error('[Admin Blog] Failed to dispatch new post notification:', err);
+      });
+    }
+
+    if (req.user?.id) {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'CREATE_BLOG_ARTICLE',
+        resource: 'BlogPost',
+        resourceId: article.id,
+        newValue: JSON.stringify({ slug: article.slug, status: article.status, title: article.title }),
+        ipAddress: req.ip,
       });
     }
 
@@ -445,9 +467,10 @@ exports.updateArticle = async (req, res) => {
       updateData.slug = newSlug;
     }
 
-    // Content & TOC processing
+    // Content & TOC processing (sanitized server-side against stored XSS)
     if (content !== undefined) {
-      const { tableOfContents, content: processedContent } = processTableOfContents(content);
+      const sanitizedContent = sanitizeEditorialHtml(content);
+      const { tableOfContents, content: processedContent } = processTableOfContents(sanitizedContent);
       updateData.content = processedContent;
       updateData.tableOfContents = tableOfContents;
       updateData.readTime = calculateReadTime(processedContent);
@@ -460,6 +483,9 @@ exports.updateArticle = async (req, res) => {
       updateData.tags = Array.isArray(tags) ? tags.map((t) => String(t).trim()).filter(Boolean) : [];
     }
 
+    if (!isSafeImageUrl(coverImage) || !isSafeImageUrl(authorAvatar)) {
+      return res.status(400).json({ success: false, message: 'Unsafe image URL rejected.' });
+    }
     if (coverImage !== undefined) updateData.coverImage = coverImage ? String(coverImage).trim() : null;
     if (altText !== undefined) updateData.altText = altText ? String(altText).trim() : null;
     if (authorName !== undefined) updateData.authorName = String(authorName).trim();
@@ -509,6 +535,18 @@ exports.updateArticle = async (req, res) => {
     ) {
       sendNewBlogPostNotification(updated).catch((err) => {
         console.error('[Admin Blog] Failed to dispatch blog update notification:', err);
+      });
+    }
+
+    if (req.user?.id) {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'UPDATE_BLOG_ARTICLE',
+        resource: 'BlogPost',
+        resourceId: updated.id,
+        oldValue: JSON.stringify({ slug: currentArticle.slug, status: currentArticle.status }),
+        newValue: JSON.stringify({ slug: updated.slug, status: updated.status }),
+        ipAddress: req.ip,
       });
     }
 
@@ -562,6 +600,18 @@ exports.updateArticleStatus = async (req, res) => {
       });
     }
 
+    if (req.user?.id) {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'UPDATE_BLOG_ARTICLE_STATUS',
+        resource: 'BlogPost',
+        resourceId: updated.id,
+        oldValue: article.status,
+        newValue: status,
+        ipAddress: req.ip,
+      });
+    }
+
     res.json({
       success: true,
       message: `Article status updated to ${status}.`,
@@ -585,6 +635,17 @@ exports.toggleFeatured = async (req, res) => {
       where: { id },
       data: { featured: Boolean(featured) },
     });
+
+    if (req.user?.id) {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'TOGGLE_BLOG_FEATURED',
+        resource: 'BlogPost',
+        resourceId: updated.id,
+        newValue: JSON.stringify({ featured: updated.featured }),
+        ipAddress: req.ip,
+      });
+    }
 
     res.json({
       success: true,
@@ -616,6 +677,17 @@ exports.deleteArticle = async (req, res) => {
     await prisma.blogPost.delete({
       where: { id },
     });
+
+    if (req.user?.id) {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'DELETE_BLOG_ARTICLE',
+        resource: 'BlogPost',
+        resourceId: id,
+        oldValue: JSON.stringify({ slug: article.slug, title: article.title }),
+        ipAddress: req.ip,
+      });
+    }
 
     res.json({
       success: true,
@@ -653,8 +725,8 @@ exports.uploadCoverImage = async (req, res) => {
       });
     }
 
-    // Fallback: local disk storage
-    const uploadsDir = path.resolve(__dirname, '../../../uploads/blog');
+    // Fallback: local disk storage under server/uploads/blog (matches express static mount)
+    const uploadsDir = path.resolve(__dirname, '../../uploads/blog');
     if (!fs.existsSync(uploadsDir)) {
       fs.mkdirSync(uploadsDir, { recursive: true });
     }
@@ -709,6 +781,15 @@ exports.previewDraft = async (req, res) => {
 exports.remindUnreadArticles = async (req, res) => {
   try {
     const result = await dispatchUnreadBlogPostReminders({ force: true });
+    if (req.user?.id) {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'DISPATCH_BLOG_REMINDERS',
+        resource: 'BlogPost',
+        newValue: JSON.stringify({ notifiedCount: result?.notifiedCount ?? 0 }),
+        ipAddress: req.ip,
+      });
+    }
     return res.json({
       success: true,
       message: result.message || 'Unread blog reminders dispatched successfully.',

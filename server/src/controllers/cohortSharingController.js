@@ -1253,6 +1253,9 @@ const getTradeShareDetail = async (req, res) => {
     const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
 
     if (!isAuthor && !isAdmin) {
+      if (share.status !== 'PUBLISHED') {
+        return res.status(404).json({ message: 'Shared trade not found.' });
+      }
       const targetGroupIds = share.targets.map((t) => t.mentorGroupId);
       const activeEnrollment = await prisma.mentorStudent.findFirst({
         where: {
@@ -1335,6 +1338,9 @@ const logSharedTradeToStudentJournal = async (req, res) => {
     const isAuthor = share.mentorId === req.user.id;
     const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
     if (!isAuthor && !isAdmin) {
+      if (share.status !== 'PUBLISHED') {
+        return res.status(404).json({ message: 'Shared trade setup not found.' });
+      }
       const targetGroupIds = share.targets.map((t) => t.mentorGroupId);
       const activeEnrollment = await prisma.mentorStudent.findFirst({
         where: {

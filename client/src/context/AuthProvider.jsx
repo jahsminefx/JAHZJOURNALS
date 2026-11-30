@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import api from '../utils/api';
 import { invalidateCache } from '../utils/apiCache';
+import { clearCachedSettings } from '../utils/settings';
 import AuthContext from './authContext';
 
 export const AuthProvider = ({ children }) => {
@@ -43,6 +44,10 @@ export const AuthProvider = ({ children }) => {
       await api.post('/auth/logout');
     } finally {
       invalidateCache();
+      clearCachedSettings();
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem('jahz_risk_calc_profiles_v1');
+      }
       setUser(null);
     }
   };

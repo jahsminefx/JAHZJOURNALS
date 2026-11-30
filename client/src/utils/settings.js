@@ -131,6 +131,11 @@ export const saveSettings = (settings) => {
   window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
 };
 
+export const clearCachedSettings = () => {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
+};
+
 export const mapApiToSettings = (apiData) => {
   const s = { ...defaultSettings };
   if (!apiData) return s;
@@ -236,10 +241,18 @@ export const fetchAndSyncSettings = async () => {
   try {
     const { data } = await api.get('/users/settings');
     const flatSettings = mapApiToSettings(data);
-    const localTheme =
-      typeof window !== 'undefined' ? window.localStorage.getItem('jahzjournals-theme') : null;
-    if (localTheme === 'light' || localTheme === 'dark') {
-      flatSettings.appearance.theme = localTheme;
+    const serverTheme = data?.theme;
+    if (serverTheme === 'light' || serverTheme === 'dark' || serverTheme === 'system') {
+      flatSettings.appearance.theme = serverTheme;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('jahzjournals-theme', serverTheme);
+      }
+    } else {
+      const localTheme =
+        typeof window !== 'undefined' ? window.localStorage.getItem('jahzjournals-theme') : null;
+      if (localTheme === 'light' || localTheme === 'dark' || localTheme === 'system') {
+        flatSettings.appearance.theme = localTheme;
+      }
     }
     saveSettings(flatSettings);
 

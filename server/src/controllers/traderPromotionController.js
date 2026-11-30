@@ -1,6 +1,7 @@
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 const { logAudit } = require('../services/auditService');
+const { PLAN_RANK, canonicalizeSubscriptionPlan } = require('../utils/planNormalization');
 
 /**
  * GET /api/promotions/public-active
@@ -244,7 +245,8 @@ async function executeRedemption(userId, promotionIdentifier, changedByEmail, { 
       throw new Error('PROMOTION_NOT_FOUND');
     }
 
-    if (promotion.requiresInvite && !viaCode) {
+    // Never allow bypassing invite-only restrictions via predictable slug or direct ID
+    if (promotion.requiresInvite) {
       throw new Error('PROMOTION_REQUIRES_INVITE');
     }
 
@@ -259,10 +261,6 @@ async function executeRedemption(userId, promotionIdentifier, changedByEmail, { 
 
     if (promotion.startsAt && new Date(promotion.startsAt) > now) {
       throw new Error('PROMOTION_FUTURE');
-    }
-
-    if (promotion.maxRedemptions && promotion.currentRedemptions >= promotion.maxRedemptions) {
-      throw new Error('PROMOTION_LIMIT_EXCEEDED');
     }
 
     if (promotion.discountType === 'PERCENTAGE_DISCOUNT' || (promotion.discountPercent && promotion.discountPercent > 0 && promotion.discountPercent < 100)) {
@@ -287,12 +285,38 @@ async function executeRedemption(userId, promotionIdentifier, changedByEmail, { 
       throw new Error('USER_NOT_FOUND');
     }
 
+    const grantedPlan = canonicalizeSubscriptionPlan(promotion.planGranted) || 'FREE';
+    const currentRank = PLAN_RANK[user.subscriptionPlan] || 1;
+    const grantedRank = PLAN_RANK[grantedPlan] || 1;
+    if (user.subscriptionStatus === 'ACTIVE' && currentRank > grantedRank) {
+      throw new Error('ALREADY_ON_HIGHER_PLAN');
+    }
+
+    // Atomic conditional increment enforces maxRedemptions under concurrency
+    if (promotion.maxRedemptions) {
+      const updatedPromo = await tx.promotion.updateMany({
+        where: {
+          id: promotion.id,
+          currentRedemptions: { lt: promotion.maxRedemptions },
+        },
+        data: { currentRedemptions: { increment: 1 } },
+      });
+      if (updatedPromo.count === 0) {
+        throw new Error('PROMOTION_LIMIT_EXCEEDED');
+      }
+    } else {
+      await tx.promotion.update({
+        where: { id: promotion.id },
+        data: { currentRedemptions: { increment: 1 } }
+      });
+    }
+
     let activeSub = user.subscriptions[0];
     if (!activeSub) {
       activeSub = await tx.subscription.create({
         data: {
           userId,
-          plan: user.subscriptionPlan || 'FREE',
+          plan: canonicalizeSubscriptionPlan(user.subscriptionPlan) || 'FREE',
           status: 'ACTIVE',
           source: 'PROMOTION'
         }
@@ -302,7 +326,7 @@ async function executeRedemption(userId, promotionIdentifier, changedByEmail, { 
     const updatedSub = await tx.subscription.update({
       where: { id: activeSub.id },
       data: {
-        plan: promotion.planGranted,
+        plan: grantedPlan,
         source: 'PROMOTION',
         promotionId: promotion.id,
         ...(promotion.autoExpire && promotion.endsAt && { expiresAt: promotion.endsAt })
@@ -313,7 +337,7 @@ async function executeRedemption(userId, promotionIdentifier, changedByEmail, { 
       data: {
         userId,
         previousPlan: activeSub.plan,
-        newPlan: promotion.planGranted,
+        newPlan: grantedPlan,
         source: 'PROMOTION',
         reason: 'PROMOTION_REDEEMED',
         promotionId: promotion.id,
@@ -321,14 +345,9 @@ async function executeRedemption(userId, promotionIdentifier, changedByEmail, { 
       }
     });
 
-    await tx.promotion.update({
-      where: { id: promotion.id },
-      data: { currentRedemptions: { increment: 1 } }
-    });
-
     await tx.user.update({
       where: { id: userId },
-      data: { subscriptionPlan: promotion.planGranted, subscriptionStatus: 'ACTIVE' }
+      data: { subscriptionPlan: grantedPlan, subscriptionStatus: 'ACTIVE' }
     });
 
     if (promotion.badgeId) {
@@ -343,7 +362,7 @@ async function executeRedemption(userId, promotionIdentifier, changedByEmail, { 
         type: 'PROMOTION',
         category: 'SUCCESS',
         title: `🎉 ${promotion.name} Unlocked!`,
-        message: `Congratulations! You've successfully unlocked complimentary ${promotion.planGranted} tier access.`,
+        message: `Congratulations! You've successfully unlocked complimentary ${grantedPlan} tier access.`,
         actionUrl: '/pricing',
         senderId: 'SYSTEM'
       }
@@ -385,6 +404,7 @@ const redeemPromotionById = async (req, res) => {
       });
     }
     if (error.message === 'PROMOTION_REQUIRES_INVITE') return res.status(403).json({ message: 'This promotion requires a valid invite code.' });
+    if (error.message === 'ALREADY_ON_HIGHER_PLAN') return res.status(400).json({ message: 'Your account is already on an equal or higher active plan.' });
     if (error.message === 'PROMOTION_NOT_FOUND') return res.status(404).json({ message: 'Promotion not found.' });
     if (error.message === 'PROMOTION_INACTIVE') return res.status(400).json({ message: 'This promotion is currently inactive.' });
     if (error.message === 'PROMOTION_EXPIRED') return res.status(400).json({ message: 'This promotion has expired.' });
@@ -417,6 +437,10 @@ const redeemPromotionByCode = async (req, res) => {
 
     if (!promotion) {
       return res.status(404).json({ message: 'Invalid promo code. Please check the spelling.' });
+    }
+
+    if (promotion.requiresInvite) {
+      return res.status(403).json({ message: 'This promotion requires a valid invite code.' });
     }
 
     if (!promotion.isActive) {
@@ -466,6 +490,8 @@ const redeemPromotionByCode = async (req, res) => {
         redirectUrl: `/pricing?promo=${req.body.code}`
       });
     }
+    if (error.message === 'PROMOTION_REQUIRES_INVITE') return res.status(403).json({ message: 'This promotion requires a valid invite code.' });
+    if (error.message === 'ALREADY_ON_HIGHER_PLAN') return res.status(400).json({ message: 'Your account is already on an equal or higher active plan.' });
     if (error.message === 'PROMOTION_NOT_FOUND') return res.status(404).json({ message: 'Invalid promo code. Please check the spelling.' });
     if (error.message === 'PROMOTION_INACTIVE') return res.status(400).json({ message: 'This promo code is currently inactive.' });
     if (error.message === 'PROMOTION_EXPIRED') return res.status(400).json({ message: 'This promo code has expired.' });

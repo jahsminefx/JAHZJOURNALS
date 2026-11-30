@@ -78,6 +78,7 @@ describe('AI Trade Capture Controller Integration Suite', () => {
   });
 
   it('2. Successfully persists an AI-extracted trade, links screenshot, and updates balance', async () => {
+    const ownedScreenshotUrl = `/uploads/screenshots/${testUser.id}/sample.png`;
     const candidateTrade = {
       tradingAccountId: testAccount.id,
       pair: 'BTCUSD',
@@ -93,7 +94,7 @@ describe('AI Trade Capture Controller Integration Suite', () => {
       breakEvenActivated: true,
       breakEvenPrice: 82370.08,
       externalId: '43789391',
-      imageUrl: '/uploads/screenshots/test/sample.png',
+      imageUrl: ownedScreenshotUrl,
       screenshotType: 'BROKER_RECEIPT',
     };
 
@@ -127,7 +128,7 @@ describe('AI Trade Capture Controller Integration Suite', () => {
       where: { tradeId: savedTrade.id },
     });
     assert.ok(attachedScreenshot, 'TradeScreenshot must be attached to the saved trade');
-    assert.equal(attachedScreenshot.imageUrl, '/uploads/screenshots/test/sample.png');
+    assert.equal(attachedScreenshot.imageUrl, ownedScreenshotUrl);
 
     // Verify account balance updated
     const updatedAccount = await prisma.tradingAccount.findUnique({

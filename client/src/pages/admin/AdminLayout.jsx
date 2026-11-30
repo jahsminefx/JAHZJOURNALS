@@ -22,6 +22,7 @@ const ROUTE_TITLES = [
   { match: '/admin/analytics', title: 'Platform Analytics' },
   { match: '/admin/infrastructure', title: 'Server & System Health' },
   { match: '/admin/ai', title: 'AI Operations' },
+  { match: '/admin/audit-logs', title: 'Audit Logs' },
   { match: '/admin/audit', title: 'Audit Logs' },
   { match: '/admin/customer-success', title: 'Support Overview' },
   { match: '/admin/communications', title: 'Communications Hub' },
@@ -125,50 +126,58 @@ const AdminLayout = () => {
     };
   }, [profileMenuOpen]);
 
+  const portalHomePath = user?.role === 'SUPPORT' ? '/admin/customer-success' : '/admin';
+  const canViewAdminNotifications = ['SUPER_ADMIN', 'ADMIN'].includes(user?.role);
+
   const navGroups = [
     {
       title: 'Overview',
       items: [
-        { label: 'Dashboard', path: '/admin', icon: LayoutDashboard },
-        { label: 'Business & Revenue', path: '/admin/business/executive', matchPrefix: '/admin/business', icon: LineChart },
-        { label: 'Platform Analytics', path: '/admin/analytics', icon: BarChart2 },
+        { label: 'Dashboard', path: '/admin', icon: LayoutDashboard, roles: ['SUPER_ADMIN', 'ADMIN'] },
+        { label: 'Business & Revenue', path: '/admin/business/executive', matchPrefix: '/admin/business', icon: LineChart, roles: ['SUPER_ADMIN', 'ADMIN'] },
+        { label: 'Platform Analytics', path: '/admin/analytics', icon: BarChart2, roles: ['SUPER_ADMIN', 'ADMIN'] },
       ],
     },
     {
       title: 'Users & Billing',
       items: [
-        { label: 'Users & Accounts', path: '/admin/users', icon: Users },
-        { label: 'Subscriptions', path: '/admin/subscriptions', icon: CreditCard },
-        { label: 'Promotions & Discounts', path: '/admin/promotions', icon: Gift },
-        { label: 'Founding Traders', path: '/admin/founding-trader', icon: Medal },
+        { label: 'Users & Accounts', path: '/admin/users', icon: Users, roles: ['SUPER_ADMIN', 'ADMIN'] },
+        { label: 'Subscriptions', path: '/admin/subscriptions', icon: CreditCard, roles: ['SUPER_ADMIN', 'ADMIN'] },
+        { label: 'Promotions & Discounts', path: '/admin/promotions', icon: Gift, roles: ['SUPER_ADMIN', 'ADMIN'] },
+        { label: 'Founding Traders', path: '/admin/founding-trader', icon: Medal, roles: ['SUPER_ADMIN', 'ADMIN'] },
       ],
     },
     {
       title: 'Content',
       items: [
-        { label: 'Blog & Education', path: '/admin/blog', icon: BookOpen },
+        { label: 'Blog & Education', path: '/admin/blog', icon: BookOpen, roles: ['SUPER_ADMIN', 'ADMIN'] },
       ],
     },
     {
       title: 'Platform & AI',
       items: [
-        { label: 'Platform Settings', path: '/admin/platform/overview', matchPrefix: '/admin/platform', icon: Settings },
-        { label: 'AI Operations', path: '/admin/ai', icon: BrainCircuit },
-        { label: 'Server & System Health', path: '/admin/infrastructure', icon: Activity },
-        { label: 'Audit Logs', path: '/admin/audit', icon: ShieldCheck },
+        { label: 'Platform Settings', path: '/admin/platform/overview', matchPrefix: '/admin/platform', icon: Settings, roles: ['SUPER_ADMIN'] },
+        { label: 'AI Operations', path: '/admin/ai', icon: BrainCircuit, roles: ['SUPER_ADMIN', 'ADMIN'] },
+        { label: 'Server & System Health', path: '/admin/infrastructure', icon: Activity, roles: ['SUPER_ADMIN'] },
+        { label: 'Audit Logs', path: '/admin/audit', icon: ShieldCheck, roles: ['SUPER_ADMIN', 'ADMIN'] },
       ],
     },
     {
       title: 'Support',
       items: [
-        { label: 'Support Overview', path: '/admin/customer-success', icon: LifeBuoy },
-        { label: 'Communications Hub', path: '/admin/communications/contact', matchPrefix: '/admin/communications', icon: Megaphone },
-        { label: 'Support Tickets', path: '/admin/support', icon: Flag },
-        { label: 'Bug Reports', path: '/admin/bugs', icon: Bug },
-        { label: 'Feature Requests', path: '/admin/features', icon: Lightbulb },
+        { label: 'Support Overview', path: '/admin/customer-success', icon: LifeBuoy, roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] },
+        { label: 'Communications Hub', path: '/admin/communications/contact', matchPrefix: '/admin/communications', icon: Megaphone, roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] },
+        { label: 'Support Tickets', path: '/admin/support', icon: Flag, roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] },
+        { label: 'Bug Reports', path: '/admin/bugs', icon: Bug, roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] },
+        { label: 'Feature Requests', path: '/admin/features', icon: Lightbulb, roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] },
       ],
     },
-  ];
+  ]
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => !user?.role || item.roles.includes(user.role)),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const renderNavContent = (isDrawer = false) => {
     const isCompact = !isDrawer && sidebarCollapsed;
@@ -178,7 +187,7 @@ const AdminLayout = () => {
         {/* Sidebar Header */}
         <div className={`border-b border-border flex items-center sticky top-0 bg-surface dark:bg-surface-muted z-10 ${isCompact ? 'p-3 justify-center flex-col gap-2' : 'p-4 sm:p-5 justify-between'}`}>
           {!isCompact ? (
-            <Link to="/admin" className="flex items-center gap-2.5 min-w-0 group">
+            <Link to={portalHomePath} className="flex items-center gap-2.5 min-w-0 group">
               <img
                 src="/logo-mark.png"
                 alt="JAHZJOURNALS logo"
@@ -196,7 +205,7 @@ const AdminLayout = () => {
               </div>
             </Link>
           ) : (
-            <Link to="/admin" className="group flex items-center justify-center" title="JAHZADMIN Portal HQ">
+            <Link to={portalHomePath} className="group flex items-center justify-center" title="JAHZADMIN Portal HQ">
               <img
                 src="/logo-mark.png"
                 alt="JAHZJOURNALS logo"
@@ -374,7 +383,7 @@ const AdminLayout = () => {
             >
               <Menu size={20} />
             </button>
-            <Link to="/admin" className="flex items-center gap-2 min-w-0">
+            <Link to={portalHomePath} className="flex items-center gap-2 min-w-0">
               <img
                 src="/logo-mark.png"
                 alt="JAHZJOURNALS logo"
@@ -394,14 +403,16 @@ const AdminLayout = () => {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <Link
-              to="/admin/communications/notifications"
-              aria-label="Notifications"
-              title="Notification Center"
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-border bg-surface-muted/60 text-muted-foreground hover:text-foreground transition"
-            >
-              <Bell size={17} />
-            </Link>
+            {canViewAdminNotifications && (
+              <Link
+                to="/admin/communications/notifications"
+                aria-label="Notifications"
+                title="Notification Center"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-border bg-surface-muted/60 text-muted-foreground hover:text-foreground transition"
+              >
+                <Bell size={17} />
+              </Link>
+            )}
 
             <button
               type="button"

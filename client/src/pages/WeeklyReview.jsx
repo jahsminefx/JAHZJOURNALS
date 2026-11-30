@@ -38,6 +38,7 @@ const WeeklyReview = () => {
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+  const [activeAiRequestId, setActiveAiRequestId] = useState(null);
   const [aiInsight, setAiInsight] = useState(null);
   const [exportingPdf, setExportingPdf] = useState(false);
   const { user } = useAuth();
@@ -161,10 +162,26 @@ const WeeklyReview = () => {
   const requestAiCoach = async () => {
     if (!selectedReview) return;
     setIsGeneratingAi(true);
+    setActiveAiRequestId(null);
     toast.loading('Analyzing your weekly statistics...', { id: 'aiCoachToast' });
     try {
-      await api.post(`/ai/weekly-reviews/${selectedReview.id}/coach`);
-      toast.loading('Weekly analysis queued. Sit tight...', { id: 'aiCoachToast' });
+      const { data } = await api.post(`/ai/weekly-reviews/${selectedReview.id}/coach`);
+      if (data?.requestId) {
+        setActiveAiRequestId(data.requestId);
+        toast.loading('Weekly analysis queued. Sit tight...', { id: 'aiCoachToast' });
+      } else {
+        const params = form.accountId ? { accountId: form.accountId } : {};
+        const { data: listData } = await api.get('/weekly-reviews', { params });
+        const reviewList = listData?.data || [];
+        setReviews(reviewList);
+        const updated = reviewList.find((r) => r.id === selectedReview.id);
+        if (updated) {
+          setSelectedReview(updated);
+          setReflectionsFromReview(updated);
+        }
+        setIsGeneratingAi(false);
+        toast.success('AI Weekly Coach analysis complete!', { id: 'aiCoachToast' });
+      }
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to queue AI coach.', { id: 'aiCoachToast' });
       setIsGeneratingAi(false);
@@ -172,37 +189,73 @@ const WeeklyReview = () => {
   };
 
   useEffect(() => {
-    let intervalId;
-    if (isGeneratingAi && selectedReview) {
-      intervalId = setInterval(async () => {
+    let isCancelled = false;
+    let intervalId = null;
+
+    if (isGeneratingAi && activeAiRequestId && selectedReview) {
+      let attempts = 0;
+      const maxAttempts = 24; // 60 seconds total
+
+      const pollOnce = async () => {
+        if (isCancelled) return;
+        attempts += 1;
         try {
-          const { data } = await api.get(`/weekly-reviews?accountId=${form.accountId}`);
-          const reviewList = data.data || [];
-          const updatedReview = reviewList.find(r => r.id === selectedReview.id);
-          
-          if (updatedReview && updatedReview.aiSummary) {
-            setSelectedReview(updatedReview);
-            setReflectionsFromReview(updatedReview);
+          const { data } = await api.get(`/ai/requests/${activeAiRequestId}`);
+          if (isCancelled) return;
+
+          if (data?.status === 'COMPLETED') {
+            clearInterval(intervalId);
+            const params = form.accountId ? { accountId: form.accountId } : {};
+            const { data: listData } = await api.get('/weekly-reviews', { params });
+            if (isCancelled) return;
+            const reviewList = listData?.data || [];
+            setReviews(reviewList);
+            const updatedReview = reviewList.find((r) => r.id === selectedReview.id);
+            if (updatedReview) {
+              setSelectedReview(updatedReview);
+              setReflectionsFromReview(updatedReview);
+            } else if (data.structuredOutput) {
+              setAiInsight(data.structuredOutput);
+            }
+            setActiveAiRequestId(null);
             setIsGeneratingAi(false);
             toast.success('AI Weekly Coach analysis complete!', { id: 'aiCoachToast' });
+          } else if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
             clearInterval(intervalId);
+            setActiveAiRequestId(null);
+            setIsGeneratingAi(false);
+            toast.error(data.errorMessage || 'AI Weekly Coach failed. Please try again.', { id: 'aiCoachToast' });
+          } else if (attempts >= maxAttempts) {
+            clearInterval(intervalId);
+            setActiveAiRequestId(null);
+            setIsGeneratingAi(false);
+            toast.error('AI Weekly Coach timed out. Check AI History or try again.', { id: 'aiCoachToast' });
           }
-        } catch (e) {
-          console.error(e);
+        } catch (err) {
+          if (isCancelled) return;
+          if (attempts >= maxAttempts) {
+            clearInterval(intervalId);
+            setActiveAiRequestId(null);
+            setIsGeneratingAi(false);
+            toast.error(err.response?.data?.message || 'Failed to check AI Weekly Coach status.', { id: 'aiCoachToast' });
+          }
         }
-      }, 3000);
-      
-      setTimeout(() => {
-        if (isGeneratingAi) {
-           setIsGeneratingAi(false);
-           clearInterval(intervalId);
-        }
-      }, 60000);
+      };
+
+      intervalId = setInterval(pollOnce, 2500);
     }
+
     return () => {
+      isCancelled = true;
       if (intervalId) clearInterval(intervalId);
     };
-  }, [isGeneratingAi, selectedReview, form.accountId]);
+  }, [isGeneratingAi, activeAiRequestId, selectedReview, form.accountId]);
+
+  useEffect(() => {
+    return () => {
+      toast.dismiss('aiCoachToast');
+    };
+  }, []);
 
   const components = selectedReview?.disciplineScoreComponents || {};
   const netPnl = selectedReview ? Number(selectedReview.netProfitLoss || 0) : 0;

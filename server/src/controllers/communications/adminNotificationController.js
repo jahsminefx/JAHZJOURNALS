@@ -1,4 +1,5 @@
 const notificationService = require('../../services/communications/notificationService');
+const { logAudit } = require('../../services/auditService');
 
 exports.getAdminNotifications = async (req, res) => {
   try {
@@ -21,6 +22,14 @@ exports.sendNotification = async (req, res) => {
     }
 
     const notification = await notificationService.sendManualNotification(title, message, userIds || [], category, adminId);
+    await logAudit({
+      adminId,
+      action: 'SEND_ADMIN_NOTIFICATION',
+      resource: 'Notification',
+      resourceId: notification.id,
+      newValue: JSON.stringify({ title, category, targetCount: Array.isArray(userIds) ? userIds.length : 0 }),
+      ipAddress: req.ip,
+    });
     res.status(201).json({ message: 'Notification scheduled explicitly', notification });
   } catch (error) {
     console.error('Failed pushing manual notification', error);

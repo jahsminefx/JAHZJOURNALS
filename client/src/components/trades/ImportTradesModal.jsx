@@ -57,13 +57,13 @@ const ImportTradesModal = ({ defaultAccountId, isOpen, onClose, onImportSuccess 
       });
       
       toast.success(response.data.message || 'Trades imported successfully.');
+      setFile(null);
       if (onImportSuccess) onImportSuccess();
       onClose();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to import trades. Please check the file format.');
     } finally {
       setIsUploading(false);
-      setFile(null);
     }
   };
 

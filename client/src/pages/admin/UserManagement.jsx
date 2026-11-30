@@ -1,13 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
+import { invalidateCache } from '../../utils/apiCache';
 import toast from 'react-hot-toast';
 import { dialog } from '../../components/common/dialog';
 import { Search, ShieldAlert, ShieldCheck, Mail, BrainCircuit, ScanLine, UserSquare2, RefreshCw, Filter, X } from 'lucide-react';
 import { format } from 'date-fns';
 import UserAiModal from '../../components/admin/UserAiModal';
 import UserTimelineModal from './UserTimelineModal';
+import { useAuth } from '../../context/useAuth';
 
 const UserManagement = () => {
+  const { user: currentUser } = useAuth();
+  const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
   const [users, setUsers] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -16,6 +20,7 @@ const UserManagement = () => {
   const [roleFilter, setRoleFilter] = useState('');
   const [page, setPage] = useState(1);
   const [isModifyingRole, setIsModifyingRole] = useState(null);
+  const [isModifyingStatus, setIsModifyingStatus] = useState(null);
   const [isModifyingPlan, setIsModifyingPlan] = useState(null);
   const [selectedUserAi, setSelectedUserAi] = useState(null);
   const [selectedUserTimeline, setSelectedUserTimeline] = useState(null);
@@ -68,6 +73,33 @@ const UserManagement = () => {
       toast.error(error.response?.data?.message || 'Failed to update role');
     } finally {
       setIsModifyingRole(null);
+    }
+  };
+
+  const handleToggleUserStatus = async (targetUser) => {
+    if (!isSuperAdmin || !targetUser || targetUser.id === currentUser?.id) return;
+    const nextDisabled = !targetUser.isDisabled;
+    const actionLabel = nextDisabled ? 'Suspend' : 'Reactivate';
+    const confirmed = await dialog.confirm({
+      title: `${actionLabel} user account?`,
+      message: nextDisabled
+        ? `Suspend ${targetUser.name} (${targetUser.email}) and revoke active sessions?`
+        : `Restore access for ${targetUser.name} (${targetUser.email})?`,
+      confirmText: actionLabel,
+      cancelText: 'Cancel',
+      variant: nextDisabled ? 'danger' : 'primary',
+    });
+    if (!confirmed) return;
+
+    try {
+      setIsModifyingStatus(targetUser.id);
+      const { data } = await api.patch(`/admin/users/${targetUser.id}/status`, { isDisabled: nextDisabled });
+      setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? { ...u, isDisabled: data?.user?.isDisabled ?? nextDisabled } : u)));
+      toast.success(data?.message || `User ${nextDisabled ? 'suspended' : 'reactivated'} successfully.`);
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to update user status');
+    } finally {
+      setIsModifyingStatus(null);
     }
   };
 
@@ -158,6 +190,7 @@ const UserManagement = () => {
       
       try {
           await api.post(`/admin/impersonate/${targetUser.id}`, { reason });
+          invalidateCache();
           window.location.href = '/dashboard';
       } catch (e) {
           toast.error(e.response?.data?.message || 'Could not sign in as this user.');
@@ -311,23 +344,33 @@ const UserManagement = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[10px] uppercase font-bold text-muted-foreground mb-1">Role</label>
-                    <select 
-                      value={user.role} 
-                      onChange={(e) => handleRoleChange(user.id, e.target.value)}
-                      disabled={isModifyingRole === user.id}
-                      className={`w-full text-xs px-2.5 py-2 rounded-lg border font-bold ${
-                         user.role === 'SUPER_ADMIN' ? 'bg-red-500/10 text-red-500 border-red-500/20' 
-                       : user.role === 'ADMIN' ? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
-                       : 'bg-surface-muted text-foreground border-border'
-                      }`}
-                    >
-                      <option value="TRADER">Trader</option>
-                      <option value="MENTOR">Mentor</option>
-                      <option value="MODERATOR">Moderator</option>
-                      <option value="SUPPORT">Support</option>
-                      <option value="ADMIN">Admin</option>
-                      <option value="SUPER_ADMIN">Super Admin</option>
-                    </select>
+                    {isSuperAdmin && user.id !== currentUser?.id ? (
+                      <select 
+                        value={user.role} 
+                        onChange={(e) => handleRoleChange(user.id, e.target.value)}
+                        disabled={isModifyingRole === user.id}
+                        className={`w-full text-xs px-2.5 py-2 rounded-lg border font-bold ${
+                           user.role === 'SUPER_ADMIN' ? 'bg-red-500/10 text-red-500 border-red-500/20' 
+                         : user.role === 'ADMIN' ? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
+                         : 'bg-surface-muted text-foreground border-border'
+                        }`}
+                      >
+                        <option value="TRADER">Trader</option>
+                        <option value="MENTOR">Mentor</option>
+                        <option value="MODERATOR">Moderator</option>
+                        <option value="SUPPORT">Support</option>
+                        <option value="ADMIN">Admin</option>
+                        <option value="SUPER_ADMIN">Super Admin</option>
+                      </select>
+                    ) : (
+                      <span className={`inline-block text-xs px-2.5 py-1.5 rounded-lg border font-bold ${
+                           user.role === 'SUPER_ADMIN' ? 'bg-red-500/10 text-red-500 border-red-500/20' 
+                         : user.role === 'ADMIN' ? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
+                         : 'bg-surface-muted text-foreground border-border'
+                      }`}>
+                        {user.role}
+                      </span>
+                    )}
                   </div>
 
                   <div>
@@ -359,13 +402,29 @@ const UserManagement = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-border/60">
-                  <button
-                    onClick={() => executeImpersonation(user)}
-                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-red-500 bg-red-500/10 hover:bg-red-500/20 rounded-lg transition"
-                  >
-                    <UserSquare2 size={14} /> Login As
-                  </button>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-border/60">
+                  {isSuperAdmin && user.id !== currentUser?.id && (
+                    <button
+                      onClick={() => executeImpersonation(user)}
+                      className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-red-500 bg-red-500/10 hover:bg-red-500/20 rounded-lg transition"
+                    >
+                      <UserSquare2 size={14} /> Login As
+                    </button>
+                  )}
+                  {isSuperAdmin && user.id !== currentUser?.id && (
+                    <button
+                      onClick={() => handleToggleUserStatus(user)}
+                      disabled={isModifyingStatus === user.id}
+                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-lg transition disabled:opacity-50 ${
+                        user.isDisabled
+                          ? 'text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20'
+                          : 'text-amber-500 bg-amber-500/10 hover:bg-amber-500/20'
+                      }`}
+                    >
+                      {user.isDisabled ? <ShieldCheck size={14} /> : <ShieldAlert size={14} />}
+                      {user.isDisabled ? 'Reactivate' : 'Suspend'}
+                    </button>
+                  )}
                   <button
                     onClick={() => setSelectedUserTimeline(user)}
                     className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20 rounded-lg transition"
@@ -419,23 +478,33 @@ const UserManagement = () => {
                     <div className="text-xs text-muted-foreground mt-0.5 max-w-[200px] truncate" title={user.email}>{user.email}</div>
                   </td>
                   <td className="px-6 py-4">
-                    <select 
-                      value={user.role} 
-                      onChange={(e) => handleRoleChange(user.id, e.target.value)}
-                      disabled={isModifyingRole === user.id}
-                      className={`text-xs px-2 py-1 rounded-md border font-bold ${
-                         user.role === 'SUPER_ADMIN' ? 'bg-red-500/10 text-red-500 border-red-500/20' 
-                       : user.role === 'ADMIN' ? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
-                       : 'bg-surface text-foreground border-border'
-                      }`}
-                    >
-                      <option value="TRADER">Trader</option>
-                      <option value="MENTOR">Mentor</option>
-                      <option value="MODERATOR">Moderator</option>
-                      <option value="SUPPORT">Support</option>
-                      <option value="ADMIN">Admin</option>
-                      <option value="SUPER_ADMIN">Super Admin</option>
-                    </select>
+                    {isSuperAdmin && user.id !== currentUser?.id ? (
+                      <select 
+                        value={user.role} 
+                        onChange={(e) => handleRoleChange(user.id, e.target.value)}
+                        disabled={isModifyingRole === user.id}
+                        className={`text-xs px-2 py-1 rounded-md border font-bold ${
+                           user.role === 'SUPER_ADMIN' ? 'bg-red-500/10 text-red-500 border-red-500/20' 
+                         : user.role === 'ADMIN' ? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
+                         : 'bg-surface text-foreground border-border'
+                        }`}
+                      >
+                        <option value="TRADER">Trader</option>
+                        <option value="MENTOR">Mentor</option>
+                        <option value="MODERATOR">Moderator</option>
+                        <option value="SUPPORT">Support</option>
+                        <option value="ADMIN">Admin</option>
+                        <option value="SUPER_ADMIN">Super Admin</option>
+                      </select>
+                    ) : (
+                      <span className={`inline-block text-xs px-2 py-1 rounded-md border font-bold ${
+                           user.role === 'SUPER_ADMIN' ? 'bg-red-500/10 text-red-500 border-red-500/20' 
+                         : user.role === 'ADMIN' ? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
+                         : 'bg-surface text-foreground border-border'
+                      }`}>
+                        {user.role}
+                      </span>
+                    )}
                   </td>
                   <td className="px-6 py-4">
                     {(() => {
@@ -493,9 +562,23 @@ const UserManagement = () => {
                   </td>
                   <td className="px-6 py-4 text-right">
                       <div className="flex justify-end gap-2">
-                       <button onClick={() => executeImpersonation(user)} className="p-1.5 text-red-500 hover:bg-red-500/10 rounded-md transition" title="Log in as User (Super Admin)">
-                         <UserSquare2 size={16} />
-                       </button>
+                       {isSuperAdmin && user.id !== currentUser?.id && (
+                         <button onClick={() => executeImpersonation(user)} className="p-1.5 text-red-500 hover:bg-red-500/10 rounded-md transition" title="Log in as User (Super Admin)">
+                           <UserSquare2 size={16} />
+                         </button>
+                       )}
+                       {isSuperAdmin && user.id !== currentUser?.id && (
+                         <button
+                           onClick={() => handleToggleUserStatus(user)}
+                           disabled={isModifyingStatus === user.id}
+                           className={`p-1.5 rounded-md transition disabled:opacity-50 ${
+                             user.isDisabled ? 'text-emerald-500 hover:bg-emerald-500/10' : 'text-amber-500 hover:bg-amber-500/10'
+                           }`}
+                           title={user.isDisabled ? 'Reactivate User (Super Admin)' : 'Suspend User (Super Admin)'}
+                         >
+                           {user.isDisabled ? <ShieldCheck size={16} /> : <ShieldAlert size={16} />}
+                         </button>
+                       )}
                        <button onClick={() => setSelectedUserTimeline(user)} className="p-1.5 text-emerald-500 hover:bg-emerald-500/10 rounded-md transition" title="View User History & Notes">
                          <ScanLine size={16} />
                        </button>

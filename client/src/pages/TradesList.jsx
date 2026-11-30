@@ -41,6 +41,7 @@ const TradesList = () => {
   const [tradedPairs, setTradedPairs] = useState([]);
   const [loading, setLoading] = useState(!initialCached);
   const [deletingTradeId, setDeletingTradeId] = useState(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [tradePendingDelete, setTradePendingDelete] = useState(null);
   const [showImport, setShowImport] = useState(false);
   const [showAiCapture, setShowAiCapture] = useState(false);
@@ -189,12 +190,42 @@ const TradesList = () => {
     }
   };
 
+  const handleExportCsv = async () => {
+    if (exportingCsv) return;
+    setExportingCsv(true);
+    try {
+      const params = Object.fromEntries(new URLSearchParams(queryString).entries());
+      const response = await api.get('/trades/export-csv', {
+        params,
+        responseType: 'blob',
+      });
+      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', 'jahzjournals-trades.csv');
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+      toast.success('Trades exported to CSV.');
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to export trades CSV.');
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   const filteredTrades = trades.filter((t) => {
     if (!searchTerm) return true;
     const term = searchTerm.toLowerCase();
     return (
       t.pair?.toLowerCase().includes(term) ||
       t.notes?.toLowerCase().includes(term) ||
+      t.notesBefore?.toLowerCase().includes(term) ||
+      t.notesAfter?.toLowerCase().includes(term) ||
+      t.entryReason?.toLowerCase().includes(term) ||
+      t.exitReason?.toLowerCase().includes(term) ||
       t.direction?.toLowerCase().includes(term) ||
       t.session?.toLowerCase().includes(term)
     );
@@ -438,10 +469,12 @@ const getPnlColor = (pnl) => {
           </button>
           
           <button 
-            onClick={() => window.open(`${api.defaults.baseURL}/trades/export-csv?${queryString}`, '_blank')} 
-            className="whitespace-nowrap flex items-center px-3 py-2 bg-surface-muted text-foreground font-semibold rounded-xl hover:bg-surface-muted/80 transition-colors border border-border text-xs"
+            type="button"
+            onClick={handleExportCsv}
+            disabled={exportingCsv}
+            className="whitespace-nowrap flex items-center px-3 py-2 bg-surface-muted text-foreground font-semibold rounded-xl hover:bg-surface-muted/80 transition-colors border border-border text-xs disabled:opacity-50"
           >
-            <Download size={14} className="mr-1.5" /> Export
+            <Download size={14} className="mr-1.5" /> {exportingCsv ? 'Exporting...' : 'Export'}
           </button>
 
           <button

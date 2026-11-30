@@ -27,6 +27,8 @@ const Login = () => {
     if (user) {
       if (safeRedirect) {
         navigate(safeRedirect, { replace: true });
+      } else if (user.role === 'SUPPORT') {
+        navigate('/admin/customer-success', { replace: true });
       } else if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') {
         navigate('/admin', { replace: true });
       } else {
@@ -47,6 +49,8 @@ const Login = () => {
       
       if (safeRedirect) {
         navigate(safeRedirect, { replace: true });
+      } else if (user.role === 'SUPPORT') {
+        navigate('/admin/customer-success', { replace: true });
       } else if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') {
         navigate('/admin', { replace: true });
       } else {
@@ -54,7 +58,7 @@ const Login = () => {
       }
     } catch (error) {
       if (!error.response) {
-        toast.error('Cannot reach the backend server (port 5000). Make sure the server is running.');
+        toast.error('Unable to connect right now. Please check your connection and try again.');
       } else {
         toast.error(error.response?.data?.message || 'Couldn\'t sign you in. Check your details and try again.');
       }

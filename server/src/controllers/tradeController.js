@@ -95,8 +95,16 @@ const buildTradeListWhere = (query, userId) => {
   if (query.result) {
     where.result = query.result;
   }
+  if (query.date && /^\d{4}-\d{2}-\d{2}$/.test(String(query.date).trim())) {
+    const cleanDate = String(query.date).trim();
+    const dayStart = new Date(`${cleanDate}T00:00:00.000Z`);
+    const dayEnd = new Date(`${cleanDate}T23:59:59.999Z`);
+    if (!Number.isNaN(dayStart.getTime())) {
+      where.entryTime = { gte: dayStart, lte: dayEnd };
+    }
+  }
   if (query.startDate || query.endDate) {
-    where.entryTime = {};
+    where.entryTime = where.entryTime || {};
     if (query.startDate) where.entryTime.gte = new Date(query.startDate);
     if (query.endDate) where.entryTime.lte = new Date(query.endDate);
   }
@@ -932,8 +940,12 @@ const exportTradesCsv = async (req, res) => {
 
     const escapeCsvField = (val) => {
       if (val === null || val === undefined) return '';
-      const str = String(val);
-      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      let str = String(val);
+      const isPlainNumber = typeof val === 'number' || /^-?\d+(\.\d+)?$/.test(str.trim());
+      if (!isPlainNumber && /^[=+\-@\t\r]/.test(str)) {
+        str = `'${str}`;
+      }
+      if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
         return `"${str.replace(/"/g, '""')}"`;
       }
       return str;
@@ -1019,28 +1031,88 @@ const getTradedPairs = async (req, res) => {
 };
 
 const captureTradeFromScreenshot = async (req, res) => {
+  let aiRequest = null;
   try {
+    const { checkAiAllowance } = require('../services/entitlementService');
+    const limitCheck = await checkAiAllowance(req.user, 'AI_TRADE_CAPTURE');
+    if (!limitCheck.allowed) {
+      return res.status(403).json(limitCheck.payload);
+    }
+
+    const userSettings = await prisma.userSettings.findUnique({
+      where: { userId: req.user.id },
+      select: {
+        breakEvenThresholdAmount: true,
+        allowScreenshotAnalysis: true,
+        includeScreenshots: true,
+      },
+    });
+
+    const isScreenshotAllowed = userSettings
+      ? (userSettings.allowScreenshotAnalysis === true || userSettings.includeScreenshots === true)
+      : true;
+    if (!isScreenshotAllowed) {
+      return res.status(403).json({
+        error: 'SCREENSHOT_ANALYSIS_DISABLED',
+        message: 'Screenshot analysis is disabled in your privacy settings. Enable "Include screenshots" or "Allow screenshot analysis" in Settings to use this feature.',
+      });
+    }
+
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ message: 'Please upload a trade screenshot to analyze.' });
     }
 
-    const { extractTradeFromScreenshot } = require('../jobs/processors/processScreenshotTradeCapture');
-
-    const userSettings = await prisma.userSettings.findUnique({
-      where: { userId: req.user.id },
+    aiRequest = await prisma.aiRequest.create({
+      data: {
+        userId: req.user.id,
+        featureType: 'SCREENSHOT_REVIEW',
+        status: 'PROCESSING',
+        provider: 'Pending',
+        model: 'Pending',
+        promptVersion: '1.0',
+        startedAt: new Date(),
+        inputSnapshot: {
+          source: 'legacy_capture_screenshot',
+          mimeType: req.file.mimetype || 'image/png',
+        },
+      },
     });
+
+    const { extractTradeFromScreenshot } = require('../jobs/processors/processScreenshotTradeCapture');
     const userThresholdAmount = userSettings?.breakEvenThresholdAmount !== undefined ? userSettings.breakEvenThresholdAmount : null;
 
     const result = await extractTradeFromScreenshot({
       imageBuffer: req.file.buffer,
       mimeType: req.file.mimetype || 'image/png',
       userThresholdAmount,
+      mockExtraction: req.body?.mockExtraction || null,
     });
+
+    await prisma.aiRequest.update({
+      where: { id: aiRequest.id },
+      data: {
+        status: 'COMPLETED',
+        provider: result?.provider || 'Vision',
+        model: result?.model || 'Vision',
+        completedAt: new Date(),
+        structuredOutput: result,
+      },
+    }).catch(() => {});
 
     res.json(result);
   } catch (error) {
     console.error('Error extracting trade from screenshot:', error);
-    res.status(500).json({ message: error.message || 'Failed to extract trade from screenshot.' });
+    if (aiRequest?.id) {
+      await prisma.aiRequest.update({
+        where: { id: aiRequest.id },
+        data: {
+          status: 'FAILED',
+          completedAt: new Date(),
+          errorMessage: String(error.message || 'Screenshot extraction failed').slice(0, 500),
+        },
+      }).catch(() => {});
+    }
+    res.status(500).json({ message: 'Failed to extract trade from screenshot.' });
   }
 };
 

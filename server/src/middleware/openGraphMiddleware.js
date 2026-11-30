@@ -45,7 +45,8 @@ const handleSharedOpenGraphMeta = async (req, res, next) => {
       const description = escapeHtml(`Result: ${t.result} | P/L: ${pnlFormatted} | Pips: ${t.pips || 0} | R:R: 1:${t.riskRewardRatio || 0}. Verified trade result tracked with JAHZJOURNALS.`);
       const image = (sharedTrade.includeScreenshot && t.screenshots[0]?.imageUrl)
         ? escapeHtml(t.screenshots[0].imageUrl)
-        : `${req.protocol}://${req.get('host')}/assets/jahzjournals-social-banner.png`;
+        : escapeHtml(`${req.protocol}://${req.get('host')}/assets/jahzjournals-social-banner.png`);
+      const canonicalOgUrl = escapeHtml(`${req.protocol}://${req.get('host')}${req.originalUrl}`);
 
       if (isCrawler) {
         return res.send(`<!DOCTYPE html>
@@ -58,7 +59,7 @@ const handleSharedOpenGraphMeta = async (req, res, next) => {
   <meta property="og:title" content="${title}" />
   <meta property="og:description" content="${description}" />
   <meta property="og:image" content="${image}" />
-  <meta property="og:url" content="${req.protocol}://${req.get('host')}${req.originalUrl}" />
+  <meta property="og:url" content="${canonicalOgUrl}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${title}" />
   <meta name="twitter:description" content="${description}" />
@@ -95,7 +96,8 @@ const handleSharedOpenGraphMeta = async (req, res, next) => {
       const title = escapeHtml(`Daily Trading Review (${dateStr}) — JAHZJOURNALS`);
       const pnlFormatted = `${dr.netProfitLoss >= 0 ? '+' : ''}$${Math.abs(dr.netProfitLoss).toLocaleString()}`;
       const description = escapeHtml(`Daily Summary: ${dr.totalTrades} Trades | Win Rate: ${dr.winRate}% | Net P/L: ${pnlFormatted}. Verified performance report on JAHZJOURNALS.`);
-      const image = `${req.protocol}://${req.get('host')}/assets/jahzjournals-social-banner.png`;
+      const image = escapeHtml(`${req.protocol}://${req.get('host')}/assets/jahzjournals-social-banner.png`);
+      const canonicalOgUrl = escapeHtml(`${req.protocol}://${req.get('host')}${req.originalUrl}`);
 
       if (isCrawler) {
         return res.send(`<!DOCTYPE html>
@@ -108,7 +110,7 @@ const handleSharedOpenGraphMeta = async (req, res, next) => {
   <meta property="og:title" content="${title}" />
   <meta property="og:description" content="${description}" />
   <meta property="og:image" content="${image}" />
-  <meta property="og:url" content="${req.protocol}://${req.get('host')}${req.originalUrl}" />
+  <meta property="og:url" content="${canonicalOgUrl}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${title}" />
   <meta name="twitter:description" content="${description}" />

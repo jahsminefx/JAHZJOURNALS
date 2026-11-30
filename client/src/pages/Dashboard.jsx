@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { Activity, ArrowUpDown, ShieldAlert, Target, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import api from '../utils/api';
@@ -72,6 +72,11 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(!initialCached);
   const [error, setError] = useState(null);
   const [retryCount, setRetryCount] = useState(0);
+  const activeFilterKeyRef = useRef(`${accountId}|${startDate}|${endDate}`);
+
+  useEffect(() => {
+    activeFilterKeyRef.current = `${accountId}|${startDate}|${endDate}`;
+  }, [accountId, startDate, endDate]);
 
   useEffect(() => {
     const nextParams = new URLSearchParams();
@@ -145,10 +150,12 @@ const Dashboard = () => {
       const cached = getCachedData(cacheKey);
 
       // Only revalidate if cached data is stale (>60s old) and do it silently in the background
+      const requestFilterKey = `${accountId}|${startDate}|${endDate}`;
       if (!cached || cached.isStale) {
         fetchWithCache('/analytics/dashboard', { params }, {
           staleTime: 60000,
           onBackgroundUpdate: (fresh) => {
+            if (activeFilterKeyRef.current !== requestFilterKey) return;
             setDashboard(fresh);
             setAccounts(fresh.accounts || []);
           },
@@ -156,14 +163,17 @@ const Dashboard = () => {
       }
     };
 
-    window.addEventListener('jahzjournal:data-changed', handleDataMutation);
-    window.addEventListener('storage', (e) => {
+    const handleStorage = (e) => {
       if (e.key === 'jahzjournal:data-version') handleDataMutation();
-    });
+    };
+
+    window.addEventListener('jahzjournal:data-changed', handleDataMutation);
+    window.addEventListener('storage', handleStorage);
     window.addEventListener('focus', handleWindowFocus);
 
     return () => {
       window.removeEventListener('jahzjournal:data-changed', handleDataMutation);
+      window.removeEventListener('storage', handleStorage);
       window.removeEventListener('focus', handleWindowFocus);
     };
   }, [accountId, endDate, startDate]);

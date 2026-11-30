@@ -1,7 +1,38 @@
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 
+const sanitizeCustomerContactMessage = (msg) => {
+  if (!msg || typeof msg !== 'object') return msg;
+  const { internalNotes: _internalNotes, ...safeMsg } = msg;
+
+  if (safeMsg.assignedTo) {
+    safeMsg.assignedTo = {
+      id: safeMsg.assignedTo.id,
+      name: safeMsg.assignedTo.name,
+      role: safeMsg.assignedTo.role,
+    };
+  }
+
+  if (Array.isArray(safeMsg.threads)) {
+    safeMsg.threads = safeMsg.threads
+      .filter((t) => t && t.isInternal !== true)
+      .map((t) => {
+        if (t.senderType && t.senderType !== 'USER') {
+          const { senderEmail: _senderEmail, senderId: _senderId, ...safeThread } = t;
+          return {
+            ...safeThread,
+            senderName: safeThread.senderName || 'JAHZ Support',
+          };
+        }
+        return t;
+      });
+  }
+
+  return safeMsg;
+};
+
 const contactService = {
+  sanitizeCustomerContactMessage,
   // Query threads for Admin Portal with filters & search
   async getMessages(filters = {}) {
     const { status, search, assignedToId, priority, category } = filters;
@@ -54,16 +85,18 @@ const contactService = {
 
   // Query threads submitted by a specific user
   async getUserMessages(userId) {
-    return prisma.contactMessage.findMany({
+    const messages = await prisma.contactMessage.findMany({
       where: { userId },
       include: {
         assignedTo: { select: { id: true, name: true, role: true } },
         threads: {
+          where: { isInternal: false },
           orderBy: { createdAt: 'asc' }
         }
       },
       orderBy: { lastMessageAt: 'desc' }
     });
+    return messages.map(sanitizeCustomerContactMessage);
   },
 
   // Get full thread conversation & internal staff notes
@@ -142,7 +175,7 @@ const contactService = {
     // Notify admins / support staff about new inquiry
     try {
       const supportStaff = await prisma.user.findMany({
-        where: { role: { in: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT', 'MODERATOR'] } },
+        where: { role: { in: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] } },
         select: { id: true }
       });
 
@@ -457,6 +490,7 @@ const contactService = {
       include: {
         assignedTo: { select: { id: true, name: true, role: true } },
         threads: {
+          where: { isInternal: false },
           orderBy: { createdAt: 'asc' }
         }
       },
@@ -480,7 +514,7 @@ const contactService = {
         });
         active.threads = [initial];
       }
-      return active;
+      return sanitizeCustomerContactMessage(active);
     }
 
     const user = await prisma.user.findUnique({
@@ -515,7 +549,7 @@ const contactService = {
     });
 
     contact.threads = [welcomeThread];
-    return contact;
+    return sanitizeCustomerContactMessage(contact);
   },
 };
 

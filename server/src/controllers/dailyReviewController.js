@@ -3,6 +3,7 @@ const prisma = new PrismaClient();
 const dailyReviewService = require('../services/dailyReviewService');
 const { enqueueAiJob } = require('../jobs/queues/aiQueue');
 const { checkAiAllowance } = require('../services/entitlementService');
+const { cleanupStalledAiRequests } = require('./aiController');
 
 const writtenFields = [
   'whatWentWell',
@@ -38,7 +39,7 @@ const getDailyReviewForDay = async (req, res) => {
   } catch (error) {
     console.error('[getDailyReviewForDay Error]', error);
     const status = error.statusCode || 500;
-    return res.status(status).json({ message: error.message || 'We could not retrieve your daily review.' });
+    return res.status(status).json({ message: error.statusCode ? error.message : 'We could not retrieve your daily review.' });
   }
 };
 
@@ -144,7 +145,7 @@ const saveDailyReview = async (req, res) => {
     });
   } catch (error) {
     console.error('[saveDailyReview Error]', error);
-    return res.status(error.statusCode || 500).json({ message: error.message || 'Failed to save daily review.' });
+    return res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Failed to save daily review.' });
   }
 };
 
@@ -211,6 +212,8 @@ const triggerAiDailyReview = async (req, res) => {
     if (!limitCheck.allowed) {
       return res.status(403).json(limitCheck.payload);
     }
+
+    await cleanupStalledAiRequests(req.user.id, 60000);
 
     // Check for existing active AI request for this review (Duplicate Protection)
     const activeRequest = await prisma.aiRequest.findFirst({

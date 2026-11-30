@@ -12,8 +12,10 @@ import {
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
 import { dialog } from '../../../components/common/dialog';
+import { useAuth } from '../../../context/useAuth';
 
 const ContactMessagesTab = () => {
+  const { user: currentUser } = useAuth();
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusTab, setStatusTab] = useState('ALL'); // 'ALL' | 'ASSIGNED_TO_ME' | 'OPEN' | 'WAITING_FOR_USER' | 'RESOLVED' | 'CLOSED'
@@ -33,9 +35,14 @@ const ContactMessagesTab = () => {
   const chatBottomRef = useRef(null);
 
   useEffect(() => {
-    fetchStaffUsers();
     fetchTemplates();
   }, []);
+
+  useEffect(() => {
+    if (currentUser) {
+      fetchStaffUsers();
+    }
+  }, [currentUser?.id, currentUser?.role]);
 
   const fetchTemplates = async () => {
     try {
@@ -49,9 +56,13 @@ const ContactMessagesTab = () => {
       fetchMessages();
     }, 300);
     return () => clearTimeout(timer);
-  }, [statusTab, priorityFilter, categoryFilter, search]);
+  }, [statusTab, priorityFilter, categoryFilter, search, currentUser?.id]);
 
   const fetchStaffUsers = async () => {
+    if (!['SUPER_ADMIN', 'ADMIN'].includes(currentUser?.role)) {
+      setStaffUsers(currentUser ? [currentUser] : []);
+      return;
+    }
     try {
       const res = await api.get('/admin/users');
       const usersList = res.data?.users || (Array.isArray(res.data) ? res.data : []);
@@ -59,6 +70,7 @@ const ContactMessagesTab = () => {
       setStaffUsers(staff);
     } catch (err) {
       console.error('Error loading staff users:', err);
+      if (currentUser) setStaffUsers([currentUser]);
     }
   };
 
@@ -75,20 +87,7 @@ const ContactMessagesTab = () => {
       let list = Array.isArray(res.data) ? res.data : (res.data?.messages || []);
 
       if (statusTab === 'ASSIGNED_TO_ME') {
-        let currentUserId = null;
-        try {
-          const rawUser = localStorage.getItem('user');
-          if (rawUser && rawUser !== 'undefined') {
-            const parsed = JSON.parse(rawUser);
-            currentUserId = parsed?.id || null;
-          }
-        } catch (e) {
-          console.error('Error parsing user from localStorage:', e);
-        }
-
-        if (currentUserId) {
-          list = list.filter(m => m.assignedToId === currentUserId);
-        }
+        list = currentUser?.id ? list.filter(m => m.assignedToId === currentUser.id) : [];
       }
 
       setMessages(list);
@@ -169,18 +168,7 @@ const ContactMessagesTab = () => {
         let list = Array.isArray(res.data) ? res.data : (res.data?.messages || []);
 
         if (statusTab === 'ASSIGNED_TO_ME') {
-          let currentUserId = null;
-          try {
-            const rawUser = localStorage.getItem('user');
-            if (rawUser && rawUser !== 'undefined') {
-              const parsed = JSON.parse(rawUser);
-              currentUserId = parsed?.id || null;
-            }
-          } catch (_) {}
-
-          if (currentUserId) {
-            list = list.filter(m => m.assignedToId === currentUserId);
-          }
+          list = currentUser?.id ? list.filter(m => m.assignedToId === currentUser.id) : [];
         }
 
         if (!isCancelled) {
@@ -206,7 +194,7 @@ const ContactMessagesTab = () => {
       isCancelled = true;
       clearInterval(interval);
     };
-  }, [selectedThread?.id, statusTab, priorityFilter, categoryFilter, search]);
+  }, [selectedThread?.id, statusTab, priorityFilter, categoryFilter, search, currentUser?.id]);
 
   const totalThreadItems = ((selectedThread?.threads || []).length) + ((selectedThread?.internalNotes || []).length);
   useEffect(() => {

@@ -10,6 +10,7 @@ const { reconcileUserAccounts, reconcileAccountBalance } = require('../services/
 const { ensureOpeningBalanceBaseline } = require('../services/accountTransactionService');
 const { calculateAccountLedgerSummary, roundMoney } = require('../utils/accountLedgerMath');
 const { isAccountTransactionsEnabled } = require('../config/featureFlags');
+const { sanitizeTradingAccountDto } = require('../utils/accountDto');
 
 const hasValue = (value) => value !== undefined && value !== null && value !== '';
 
@@ -41,7 +42,7 @@ const getAccounts = async (req, res) => {
     });
 
     const enriched = accounts.map(({ trades, accountTransactions, ...account }) => ({
-      ...account,
+      ...sanitizeTradingAccountDto(account),
       ledgerSummary: calculateAccountLedgerSummary({
         account,
         trades: trades || [],
@@ -97,7 +98,7 @@ const createAccount = async (req, res) => {
     });
 
     res.status(201).json({
-      ...account,
+      ...sanitizeTradingAccountDto(account),
       ledgerSummary: calculateAccountLedgerSummary({ account, trades: [], transactions: [] }),
       accountTransactionsEnabled: isAccountTransactionsEnabled(req.user || null),
     });
@@ -111,6 +112,18 @@ const createAccount = async (req, res) => {
 // @access  Private
 const getAccountById = async (req, res) => {
   try {
+    const ownedAccount = await prisma.tradingAccount.findFirst({
+      where: {
+        id: req.params.id,
+        userId: req.user.id,
+      },
+      select: { id: true },
+    });
+
+    if (!ownedAccount) {
+      return res.status(404).json({ message: 'We couldn\'t find that trading account.' });
+    }
+
     await reconcileAccountBalance(req.params.id);
     const [account, ledgerTrades, activeTransactions] = await Promise.all([
       prisma.tradingAccount.findFirst({
@@ -150,7 +163,7 @@ const getAccountById = async (req, res) => {
 
     if (account) {
       res.json({
-        ...account,
+        ...sanitizeTradingAccountDto(account),
         ledgerSummary: calculateAccountLedgerSummary({
           account,
           trades: ledgerTrades,
@@ -284,7 +297,7 @@ const updateAccount = async (req, res) => {
       return tx.tradingAccount.findUnique({ where: { id: account.id } });
     });
 
-    res.json(updatedAccount);
+    res.json(sanitizeTradingAccountDto(updatedAccount));
   } catch (error) {
     res.status(500).json({ message: 'We hit a snag updating your account.' });
   }

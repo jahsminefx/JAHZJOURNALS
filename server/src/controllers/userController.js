@@ -6,6 +6,7 @@ const bcrypt = require('bcryptjs');
 const cloudinary = require('../utils/cloudinary');
 const { getClearCookieOptions } = require('../utils/cookieOptions');
 const { destroyCloudinaryImage, destroyScreenshots } = require('../services/screenshotService');
+const { sanitizeTradingAccountDto } = require('../utils/accountDto');
 
 const userProfileSelect = {
   id: true,
@@ -101,6 +102,10 @@ const getUserProfile = async (req, res) => {
 
     if (!user) {
       return res.status(404).json({ message: 'We couldn\'t find your profile.' });
+    }
+
+    if (req.user.isImpersonating) {
+      user.isImpersonating = true;
     }
 
     res.json(user);
@@ -378,6 +383,10 @@ const exportPersonalData = async (req, res) => {
     user.passwordHash = undefined;
     user.passwordResetTokenHash = undefined;
     user.emailVerificationTokenHash = undefined;
+    user.tokenVersion = undefined;
+    if (Array.isArray(user.tradingAccounts)) {
+      user.tradingAccounts = user.tradingAccounts.map((acc) => sanitizeTradingAccountDto(acc));
+    }
 
     res.setHeader('Content-disposition', `attachment; filename=jahzjournals_export_${user.id}.json`);
     res.setHeader('Content-type', 'application/json');

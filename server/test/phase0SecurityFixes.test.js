@@ -486,6 +486,7 @@ test('11. Password Reset Lifecycle — Valid OTP confirmation and password updat
   try {
     const req = {
       body: {
+        email: testUser.email,
         code: testOtp,
         password: newPassword,
       },

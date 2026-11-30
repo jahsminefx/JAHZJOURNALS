@@ -2,7 +2,7 @@ const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 const { enqueueAiJob } = require('../jobs/queues/aiQueue');
 const { buildLimitReachedPayload, getEffectivePlanKey } = require('../config/plans');
-const { checkAiAllowance } = require('../services/entitlementService');
+const { AI_FEATURE_LIMITS, getStartOfUtcMonth, checkAiAllowance } = require('../services/entitlementService');
 
 const checkAiLimit = async (userId, userOrPlan, featureType) => {
   return checkAiAllowance(userOrPlan || userId, featureType);
@@ -598,11 +598,8 @@ const getAiOverview = async (req, res) => {
       include: { userSettings: true }
     });
 
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1); startOfMonth.setHours(0, 0, 0, 0);
-
-    const nextMonth = new Date(startOfMonth);
-    nextMonth.setMonth(nextMonth.getMonth() + 1);
+    const startOfMonth = getStartOfUtcMonth();
+    const nextMonth = new Date(Date.UTC(startOfMonth.getUTCFullYear(), startOfMonth.getUTCMonth() + 1, 1, 0, 0, 0, 0));
 
     const rawRecentRequests = await prisma.aiRequest.findMany({
       where: { userId: req.user.id, promptVersion: { not: 'cleared' } },
@@ -647,9 +644,7 @@ const getAiUsage = async (req, res) => {
   try {
     await cleanupStalledAiRequests(req.user.id, 60000);
 
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
+    const startOfMonth = getStartOfUtcMonth();
 
     const effectivePlan = getEffectivePlanKey(req.user);
     const limit = effectivePlan === 'STARTER' ? 5 : effectivePlan === 'PRO' ? 50 : effectivePlan === 'FREE' ? 0 : Infinity;
@@ -678,12 +673,12 @@ const getAiUsage = async (req, res) => {
     });
     const requests = await attachTradeDataToRequests(rawRequests);
 
-    const nextMonth = new Date(startOfMonth);
-    nextMonth.setMonth(nextMonth.getMonth() + 1);
+    const nextMonth = new Date(Date.UTC(startOfMonth.getUTCFullYear(), startOfMonth.getUTCMonth() + 1, 1, 0, 0, 0, 0));
 
     res.json({
        plan: effectivePlan,
        limit,
+       featureLimits: AI_FEATURE_LIMITS[effectivePlan] || {},
        totalCurrentMonth,
        usageByFeature,
        resetDate: nextMonth.toISOString(),
@@ -707,9 +702,38 @@ const clearAiHistory = async (req, res) => {
   }
 };
 
+const psychologyInFlightUsers = new Set();
+
 const generatePsychologyInsights = async (req, res) => {
+  if (psychologyInFlightUsers.has(req.user.id)) {
+    return res.status(409).json({
+      message: 'A psychology insights analysis is already in progress. Please wait for it to finish.',
+    });
+  }
+
+  psychologyInFlightUsers.add(req.user.id);
   try {
     await cleanupStalledAiRequests(req.user.id, 60000);
+
+    const existingInFlight = await prisma.aiRequest.findFirst({
+      where: {
+        userId: req.user.id,
+        status: { in: ['QUEUED', 'PROCESSING'] },
+        OR: [
+          { featureType: 'PSYCHOLOGY_INSIGHTS' },
+          { featureType: 'ANALYTICS_ASSISTANT', inputSnapshot: { path: ['subtype'], equals: 'PSYCHOLOGY_INSIGHTS' } },
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (existingInFlight) {
+      return res.status(409).json({
+        message: 'A psychology insights analysis is already in progress. Please wait for it to finish.',
+        requestId: existingInFlight.id,
+        status: existingInFlight.status,
+      });
+    }
 
     const limitCheck = await checkAiLimit(req.user.id, req.user, 'PSYCHOLOGY_INSIGHTS');
     if (!limitCheck.allowed) {
@@ -719,7 +743,7 @@ const generatePsychologyInsights = async (req, res) => {
     const aiRequest = await prisma.aiRequest.create({
       data: {
         userId: req.user.id,
-        featureType: 'ANALYTICS_ASSISTANT',
+        featureType: 'PSYCHOLOGY_INSIGHTS',
         status: 'QUEUED',
         provider: 'Pending',
         model: 'Pending',
@@ -741,6 +765,8 @@ const generatePsychologyInsights = async (req, res) => {
   } catch (error) {
     console.error('Psychology Insights Error:', error);
     return res.status(500).json({ message: 'Error queueing psychology insights.' });
+  } finally {
+    psychologyInFlightUsers.delete(req.user.id);
   }
 };
 
@@ -749,10 +775,12 @@ const getLatestPsychologyInsights = async (req, res) => {
     const latest = await prisma.aiRequest.findFirst({
       where: {
         userId: req.user.id,
-        featureType: 'ANALYTICS_ASSISTANT',
         status: 'COMPLETED',
         promptVersion: { not: 'cleared' },
-        inputSnapshot: { path: ['subtype'], equals: 'PSYCHOLOGY_INSIGHTS' },
+        OR: [
+          { featureType: 'PSYCHOLOGY_INSIGHTS' },
+          { featureType: 'ANALYTICS_ASSISTANT', inputSnapshot: { path: ['subtype'], equals: 'PSYCHOLOGY_INSIGHTS' } },
+        ],
       },
       orderBy: { createdAt: 'desc' },
     });

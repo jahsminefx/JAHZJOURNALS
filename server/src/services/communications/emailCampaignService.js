@@ -22,46 +22,57 @@ const emailCampaignService = {
     });
   },
 
+  buildCampaignRecipientWhere(segment) {
+    const andConditions = [
+      {
+        OR: [
+          { userSettings: { productUpdates: true } },
+          { userSettings: { is: null } }
+        ]
+      }
+    ];
+    const whereUser = {
+      isDisabled: false,
+      AND: andConditions
+    };
+
+    if (segment === 'PRO') {
+      whereUser.subscriptionPlan = 'PRO';
+    } else if (segment === 'PRO_SYNC') {
+      whereUser.subscriptionPlan = 'PRO_SYNC';
+    } else if (segment === 'STARTER') {
+      whereUser.subscriptionPlan = 'STARTER';
+    } else if (segment === 'FREE') {
+      whereUser.subscriptionPlan = 'FREE';
+    } else if (segment === 'MENTOR') {
+      andConditions.push({ OR: [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }] });
+    } else if (segment === 'MENTOR_PRIVATE_COHORT') {
+      andConditions.push(
+        { OR: [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }] },
+        { OR: [{ mentorTier: 'PRIVATE_COHORT' }, { mentorTier: null }] }
+      );
+    } else if (segment === 'MENTOR_GROWTH') {
+      andConditions.push(
+        { OR: [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }] },
+        { mentorTier: { in: ['GROWTH', 'GROWTH_COMMUNITY'] } }
+      );
+    } else if (segment === 'MENTOR_MEGA') {
+      andConditions.push(
+        { OR: [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }] },
+        { mentorTier: { in: ['MEGA', 'MEGA_ACADEMY', 'MEGA_PRO_SYNC'] } }
+      );
+    }
+
+    return whereUser;
+  },
+
   async sendCampaign(id) {
     const campaign = await prisma.emailCampaign.findUnique({ where: { id } });
     if (!campaign) throw new Error('Campaign not found');
     if (campaign.status === 'SENT') throw new Error('Campaign already sent');
 
     // Fetch target recipients based on segment and marketing consent
-    const whereUser = {
-      isDisabled: false,
-      OR: [
-        { userSettings: { productUpdates: true } },
-        { userSettings: { is: null } }
-      ]
-    };
-
-    if (campaign.segment === 'PRO') {
-      whereUser.subscriptionPlan = 'PRO';
-    } else if (campaign.segment === 'PRO_SYNC') {
-      whereUser.subscriptionPlan = 'PRO_SYNC';
-    } else if (campaign.segment === 'STARTER') {
-      whereUser.subscriptionPlan = 'STARTER';
-    } else if (campaign.segment === 'FREE') {
-      whereUser.subscriptionPlan = 'FREE';
-    } else if (campaign.segment === 'MENTOR') {
-      whereUser.OR = [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }];
-    } else if (campaign.segment === 'MENTOR_PRIVATE_COHORT') {
-      whereUser.AND = [
-        { OR: [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }] },
-        { OR: [{ mentorTier: 'PRIVATE_COHORT' }, { mentorTier: null }] }
-      ];
-    } else if (campaign.segment === 'MENTOR_GROWTH') {
-      whereUser.AND = [
-        { OR: [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }] },
-        { mentorTier: { in: ['GROWTH', 'GROWTH_COMMUNITY'] } }
-      ];
-    } else if (campaign.segment === 'MENTOR_MEGA') {
-      whereUser.AND = [
-        { OR: [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }] },
-        { mentorTier: { in: ['MEGA', 'MEGA_ACADEMY'] } }
-      ];
-    }
+    const whereUser = this.buildCampaignRecipientWhere(campaign.segment);
 
     const recipients = await prisma.user.findMany({
       where: whereUser,

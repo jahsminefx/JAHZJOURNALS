@@ -1,6 +1,15 @@
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 const { logAudit } = require('../services/auditService');
+const { z } = require('zod');
+const { canonicalizeSubscriptionPlan } = require('../utils/planNormalization');
+const updateUserRoleSchema = z.object({
+  role: z.enum(['TRADER', 'MENTOR', 'MODERATOR', 'SUPPORT', 'ADMIN', 'SUPER_ADMIN']),
+}).strict();
+
+const updateUserStatusSchema = z.object({
+  isDisabled: z.boolean(),
+}).strict();
 
 // Use this safely since emailQueue might not be available
 let emailQueue;
@@ -203,36 +212,43 @@ const getUsers = async (req, res) => {
     const skip = (page - 1) * limit;
     
     const where = {};
+    const andConditions = [];
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { email: { contains: search, mode: 'insensitive' } },
-      ];
+      andConditions.push({
+        OR: [
+          { name: { contains: search, mode: 'insensitive' } },
+          { email: { contains: search, mode: 'insensitive' } },
+        ],
+      });
     }
     if (plan) {
       if (plan === 'MENTOR_PRIVATE_COHORT') {
-        where.AND = [
+        andConditions.push(
           { OR: [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }] },
           { OR: [{ mentorTier: 'PRIVATE_COHORT' }, { mentorTier: null }] }
-        ];
+        );
       } else if (plan === 'MENTOR_GROWTH') {
-        where.AND = [
+        andConditions.push(
           { OR: [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }] },
           { mentorTier: { in: ['GROWTH', 'GROWTH_COMMUNITY'] } }
-        ];
+        );
       } else if (plan === 'MENTOR_MEGA') {
-        where.AND = [
+        andConditions.push(
           { OR: [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }] },
-          { mentorTier: { in: ['MEGA', 'MEGA_ACADEMY'] } }
-        ];
+          { mentorTier: { in: ['MEGA', 'MEGA_ACADEMY', 'MEGA_PRO_SYNC'] } }
+        );
       } else if (plan === 'MENTOR') {
-        where.OR = [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }];
+        andConditions.push({ OR: [{ role: 'MENTOR' }, { subscriptionPlan: 'MENTOR' }] });
       } else {
-        where.subscriptionPlan = plan;
+        const canonicalPlan = canonicalizeSubscriptionPlan(plan);
+        if (canonicalPlan) where.subscriptionPlan = canonicalPlan;
       }
     }
     if (role) {
       where.role = role;
+    }
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     const [users, total] = await Promise.all([
@@ -272,7 +288,11 @@ const getUsers = async (req, res) => {
 const updateUserRole = async (req, res) => {
   try {
     const { id } = req.params;
-    const { role } = req.body;
+    const parsed = updateUserRoleSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ message: 'Invalid role payload supplied.' });
+    }
+    const { role } = parsed.data;
 
     if (id === req.user.id) {
       return res.status(400).json({ message: 'Cannot modify your own role' });
@@ -281,9 +301,31 @@ const updateUserRole = async (req, res) => {
     const previousData = await prisma.user.findUnique({ where: { id }, select: { role: true, email: true } });
     if (!previousData) return res.status(404).json({ message: 'User not found' });
 
+    if (previousData.role === 'SUPER_ADMIN' && role !== 'SUPER_ADMIN') {
+      const activeSuperAdmins = await prisma.user.count({
+        where: { role: 'SUPER_ADMIN', isDisabled: false },
+      });
+      if (activeSuperAdmins <= 1) {
+        return res.status(400).json({ message: 'Cannot demote the last active Super Admin.' });
+      }
+    }
+
     const user = await prisma.user.update({
       where: { id },
-      data: { role }
+      data: {
+        role,
+        tokenVersion: { increment: 1 },
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        subscriptionPlan: true,
+        subscriptionStatus: true,
+        isDisabled: true,
+        updatedAt: true,
+      },
     });
 
     await logAudit({
@@ -299,6 +341,73 @@ const updateUserRole = async (req, res) => {
     res.json({ message: 'User role updated successfully', user });
   } catch (error) {
     res.status(500).json({ message: 'Failed to update user role' });
+  }
+};
+
+const updateUserStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const parsed = updateUserStatusSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ message: 'Invalid status payload supplied.' });
+    }
+    const { isDisabled } = parsed.data;
+
+    if (id === req.user.id) {
+      return res.status(400).json({ message: 'Cannot change your own account status.' });
+    }
+
+    const previousData = await prisma.user.findUnique({
+      where: { id },
+      select: { role: true, isDisabled: true, email: true },
+    });
+    if (!previousData) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (previousData.role === 'SUPER_ADMIN' && isDisabled) {
+      const activeSuperAdmins = await prisma.user.count({
+        where: { role: 'SUPER_ADMIN', isDisabled: false },
+      });
+      if (activeSuperAdmins <= 1) {
+        return res.status(400).json({ message: 'Cannot disable the last active Super Admin.' });
+      }
+    }
+
+    const user = await prisma.user.update({
+      where: { id },
+      data: {
+        isDisabled,
+        tokenVersion: { increment: 1 },
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        subscriptionPlan: true,
+        subscriptionStatus: true,
+        isDisabled: true,
+        updatedAt: true,
+      },
+    });
+
+    await logAudit({
+      adminId: req.user.id,
+      action: isDisabled ? 'DISABLE_USER' : 'ENABLE_USER',
+      resource: 'User',
+      resourceId: id,
+      oldValue: String(previousData.isDisabled),
+      newValue: String(isDisabled),
+      ipAddress: req.ip,
+    });
+
+    res.json({
+      message: isDisabled ? 'User account disabled successfully' : 'User account enabled successfully',
+      user,
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to update user status' });
   }
 };
 
@@ -372,6 +481,17 @@ const testAdminEmail = async (req, res) => {
       text: `JAHZJOURNALS Admin Email Test dispatched at ${new Date().toISOString()} by ${req.user.email}`,
     });
 
+    if (req.user?.id) {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'ADMIN_TEST_EMAIL',
+        resource: 'Communications',
+        resourceId: recipient,
+        newValue: JSON.stringify({ success: result.success, recipient }),
+        ipAddress: req.ip,
+      });
+    }
+
     res.json({
       success: result.success,
       provider: result.provider,
@@ -406,11 +526,12 @@ const sendExecutiveDigestNow = async (req, res) => {
 
     if (req.user?.id) {
       await logAudit({
-        userId: req.user.id,
+        adminId: req.user.id,
         action: 'DISPATCH_EXECUTIVE_DIGEST',
-        resourceType: 'COMMUNICATIONS',
+        resource: 'Communications',
         resourceId: recipient,
-        metadata: { success: result.success, recipient },
+        newValue: JSON.stringify({ success: result.success, recipient }),
+        ipAddress: req.ip,
       });
     }
 
@@ -434,6 +555,7 @@ module.exports = {
   getDashboardMetrics,
   getUsers,
   updateUserRole,
+  updateUserStatus,
   getSystemHealth,
   getAuditLogs,
   testAdminEmail,

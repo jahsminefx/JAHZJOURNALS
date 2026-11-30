@@ -1,5 +1,6 @@
 const pushNotificationService = require('../services/pushNotificationService');
 const reminderSchedulerService = require('../services/reminderSchedulerService');
+const { logAudit } = require('../services/auditService');
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 
@@ -11,7 +12,8 @@ exports.getPublicKey = async (req, res) => {
         }
         res.json({ publicKey });
     } catch (err) {
-        res.status(500).json({ error: 'Failed to retrieve public key', message: err.message });
+        console.error('Push public key error:', err);
+        res.status(500).json({ error: 'Failed to retrieve public key', message: 'Failed to retrieve push configuration.' });
     }
 };
 
@@ -34,7 +36,8 @@ exports.getStatus = async (req, res) => {
             devices: subscriptions
         });
     } catch (err) {
-        res.status(500).json({ error: 'Server Error', message: err.message });
+        console.error('Push status error:', err);
+        res.status(500).json({ error: 'Server Error', message: 'Failed to check push notification status.' });
     }
 };
 
@@ -52,7 +55,10 @@ exports.subscribe = async (req, res) => {
         res.status(201).json({ message: 'Push notification subscription active.', subscription: record });
     } catch (err) {
         console.error('Push subscribe error:', err);
-        res.status(err.statusCode || 500).json({ error: err.statusCode === 403 ? 'Forbidden' : 'Server Error', message: err.message });
+        res.status(err.statusCode || 500).json({
+          error: err.statusCode === 403 ? 'Forbidden' : 'Server Error',
+          message: err.statusCode ? err.message : 'Failed to save push subscription.',
+        });
     }
 };
 
@@ -69,7 +75,8 @@ exports.unsubscribe = async (req, res) => {
         }
         res.json({ message: 'Push subscription removed successfully.' });
     } catch (err) {
-        res.status(500).json({ error: 'Server Error', message: err.message });
+        console.error('Push unsubscribe error:', err);
+        res.status(500).json({ error: 'Server Error', message: 'Failed to remove push subscription.' });
     }
 };
 
@@ -124,7 +131,8 @@ exports.sendTest = async (req, res) => {
 
         res.json({ message: 'Test notification sent to your device and logged in-app!', result });
     } catch (err) {
-        res.status(500).json({ error: 'Server Error', message: err.message });
+        console.error('Push test send error:', err);
+        res.status(500).json({ error: 'Server Error', message: 'Failed to send test push notification.' });
     }
 };
 
@@ -132,8 +140,21 @@ exports.triggerDailyReminders = async (req, res) => {
     try {
         const { title, message } = req.body;
         const result = await reminderSchedulerService.triggerDailyRemindersNow(title, message);
+        await logAudit({
+            adminId: req.user.id,
+            action: 'TRIGGER_DAILY_PUSH_REMINDERS',
+            resource: 'PushNotification',
+            resourceId: null,
+            oldValue: null,
+            newValue: {
+                title: title || null,
+                sentCount: result?.sent ?? result?.count ?? 0,
+            },
+            ipAddress: req.ip,
+        });
         res.json({ message: 'Daily trading reminders dispatched successfully.', result });
     } catch (err) {
-        res.status(500).json({ error: 'Server Error', message: err.message });
+        console.error('Push trigger daily reminders error:', err);
+        res.status(500).json({ error: 'Server Error', message: 'Failed to dispatch daily trading reminders.' });
     }
 };

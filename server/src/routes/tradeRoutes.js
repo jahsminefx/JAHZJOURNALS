@@ -13,7 +13,8 @@ const {
 } = require('../controllers/tradeController');
 const { importTrades } = require('../controllers/importController');
 const { protect } = require('../middleware/authMiddleware');
-const { checkTradeLimit } = require('../middleware/subscriptionGate');
+const { checkTradeLimit, requireProFeature } = require('../middleware/subscriptionGate');
+const { aiFeaturesLimiter } = require('../middleware/rateLimitMiddleware');
 const csvUpload = require('../middleware/csvUploadMiddleware');
 const upload = require('../middleware/uploadMiddleware');
 const screenshotRoutes = require('./screenshotRoutes');
@@ -34,7 +35,7 @@ router.route('/')
 router.get('/export-csv', protect, exportTradesCsv);
 router.get('/traded-pairs', protect, getTradedPairs);
 router.post('/import', protect, csvUpload.single('file'), importTrades);
-router.post('/capture-screenshot', protect, upload.single('image'), captureTradeFromScreenshot);
+router.post('/capture-screenshot', protect, requireProFeature('ai_trade_capture'), aiFeaturesLimiter, upload.single('image'), captureTradeFromScreenshot);
 
 router.route('/:id')
   .get(protect, getTradeById)

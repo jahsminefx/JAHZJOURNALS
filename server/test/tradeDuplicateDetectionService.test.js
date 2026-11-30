@@ -79,11 +79,20 @@ describe('Trade Duplicate Detection Service Suite', () => {
   });
 
   it('6. Idempotency key stores and retrieves results to prevent double-submitting', async () => {
-    const key = 'test_req_key_123';
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+    const key = `test_req_key_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const mockRes = { success: true, savedCount: 1 };
 
-    assert.equal(await getIdempotentResult(key), null);
-    await setIdempotentResult(key, mockRes);
-    assert.deepEqual(await getIdempotentResult(key), mockRes);
+    try {
+      assert.equal(await getIdempotentResult(key), null);
+      await setIdempotentResult(key, mockRes);
+      assert.deepEqual(await getIdempotentResult(key), mockRes);
+    } finally {
+      await prisma.systemConfig.deleteMany({
+        where: { key: { in: [`idemp:global:${key}`, 'idemp:global:test_req_key_123'] } },
+      }).catch(() => {});
+      await prisma.$disconnect();
+    }
   });
 });

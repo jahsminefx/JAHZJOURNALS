@@ -1,4 +1,5 @@
 const announcementService = require('../../services/communications/announcementService');
+const { logAudit } = require('../../services/auditService');
 
 exports.getAllAnnouncements = async (req, res) => {
   try {
@@ -20,6 +21,14 @@ exports.createAnnouncement = async (req, res) => {
     }
 
     const announcement = await announcementService.createAnnouncement(data, adminId);
+    await logAudit({
+      adminId,
+      action: 'CREATE_ANNOUNCEMENT',
+      resource: 'Announcement',
+      resourceId: announcement.id,
+      newValue: JSON.stringify({ title: announcement.title, type: announcement.type }),
+      ipAddress: req.ip,
+    });
     res.status(201).json({ message: 'Announcement created', announcement });
   } catch (error) {
     console.error('Error creating announcement:', error);
@@ -33,6 +42,14 @@ exports.updateAnnouncement = async (req, res) => {
     const data = req.body;
 
     const updated = await announcementService.updateAnnouncement(id, data);
+    await logAudit({
+      adminId: req.user.id,
+      action: 'UPDATE_ANNOUNCEMENT',
+      resource: 'Announcement',
+      resourceId: id,
+      newValue: JSON.stringify({ title: updated?.title, isActive: updated?.isActive }),
+      ipAddress: req.ip,
+    });
     res.json({ message: 'Announcement updated', updated });
   } catch (error) {
     console.error('Error patching announcement:', error);
@@ -44,6 +61,13 @@ exports.deleteAnnouncement = async (req, res) => {
   try {
     const { id } = req.params;
     await announcementService.deleteAnnouncement(id);
+    await logAudit({
+      adminId: req.user.id,
+      action: 'DELETE_ANNOUNCEMENT',
+      resource: 'Announcement',
+      resourceId: id,
+      ipAddress: req.ip,
+    });
     res.json({ message: 'Announcement successfully deleted' });
   } catch (error) {
     console.error('Error erasing annoucement:', error);

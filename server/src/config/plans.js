@@ -259,10 +259,16 @@ const getEffectivePlanKey = (user) => {
     return 'PRO';
   }
 
-  // If user has MENTOR role, check if subscription is explicitly expired or inactive
+  // If user has MENTOR role, check if subscription is explicitly expired or inactive, or if trial + grace elapsed
   if (user.role === 'MENTOR') {
     if (user.subscriptionStatus && user.subscriptionStatus !== 'ACTIVE') {
       return 'FREE';
+    }
+    if (user.hasUsedMentorTrial && user.mentorTrialExpiresAt) {
+      const graceCutoffMs = new Date(user.mentorTrialExpiresAt).getTime() + 12 * 60 * 60 * 1000;
+      if (!Number.isNaN(graceCutoffMs) && Date.now() > graceCutoffMs) {
+        return 'FREE';
+      }
     }
     return 'MENTOR';
   }

@@ -34,6 +34,37 @@ const parseNum = (v) => {
   return isNaN(n) ? null : n;
 };
 
+const TEXT_FALLBACK_PAIR_REGEX = /\b(EUR\/?USD|GBP\/?USD|USD\/?JPY|USD\/?CHF|AUD\/?USD|USD\/?CAD|NZD\/?USD|EUR\/?GBP|EUR\/?JPY|GBP\/?JPY|AUD\/?JPY|CAD\/?JPY|CHF\/?JPY|EUR\/?AUD|EUR\/?CAD|GBP\/?AUD|GBP\/?CAD|GBP\/?NZD|AUD\/?CAD|AUD\/?NZD|XAU\/?USD|XAG\/?USD|BTC\/?USD|ETH\/?USD|SOL\/?USD|US30|NAS100|USTEC|SPX500|US500|GER40|DE40|UK100|DXY)\b/i;
+
+/**
+ * Deterministic regex fallback when LLM omits explicit instrument or lot size
+ * from plain-text trade descriptions.
+ */
+const extractTextFallbackHints = (text) => {
+  if (!text || typeof text !== 'string') {
+    return { pair: null, volume: null };
+  }
+
+  let pair = null;
+  const pairMatch = text.match(TEXT_FALLBACK_PAIR_REGEX);
+  if (pairMatch && pairMatch[1]) {
+    pair = pairMatch[1].replace(/\//g, '').toUpperCase();
+  }
+
+  let volume = null;
+  const lotMatch =
+    text.match(/\b(\d+(?:\.\d+)?)\s*lots?\b/i) ||
+    text.match(/\b(?:size|vol(?:ume)?)\s*[:=]?\s*(\d+(?:\.\d+)?)\b/i);
+  if (lotMatch && lotMatch[1]) {
+    const parsedVol = Number(lotMatch[1]);
+    if (Number.isFinite(parsedVol) && parsedVol > 0) {
+      volume = parsedVol;
+    }
+  }
+
+  return { pair, volume };
+};
+
 const parseIsoDateTime = (val, fallback = null) => {
   if (!val) return fallback;
   let str = String(val).trim();
@@ -500,13 +531,18 @@ Extract any new or modified trade information and provide an assistant reply ask
   }
 
   // Merge newly extracted values with currentDraft (new confirmed values take precedence)
-  const pair = extraction.instrument ? extraction.instrument.toUpperCase().trim() : (currentDraft.pair || null);
+  const fallbackHints = extractTextFallbackHints(text);
+  const pair = extraction.instrument
+    ? extraction.instrument.toUpperCase().trim()
+    : (currentDraft.pair || fallbackHints.pair || null);
   const direction = extraction.direction || currentDraft.direction || null;
   const entryPrice = extraction.entryPrice != null ? extraction.entryPrice : parseNum(currentDraft.entryPrice);
   const exitPrice = extraction.exitPrice != null ? extraction.exitPrice : parseNum(currentDraft.exitPrice);
   const stopLoss = extraction.stopLoss != null ? extraction.stopLoss : parseNum(currentDraft.stopLoss);
   const takeProfit = extraction.takeProfit != null ? extraction.takeProfit : parseNum(currentDraft.takeProfit);
-  const lotSize = extraction.volume != null ? extraction.volume : parseNum(currentDraft.lotSize);
+  const lotSize = extraction.volume != null
+    ? extraction.volume
+    : (parseNum(currentDraft.lotSize) ?? fallbackHints.volume ?? null);
   const grossProfit = extraction.grossProfit != null ? extraction.grossProfit : parseNum(currentDraft.grossProfit);
   const commission = extraction.commission != null ? extraction.commission : (parseNum(currentDraft.commission) ?? 0);
   const swap = extraction.swap != null ? extraction.swap : (parseNum(currentDraft.swap) ?? 0);
@@ -1149,6 +1185,7 @@ module.exports = {
   parseBatchImages,
   processSingleExtractedTrade,
   generateJournalEnrichment,
+  extractTextFallbackHints,
   TextTradeCaptureSchema,
   SingleTradeCaptureSchema,
   VisionMultiTradeExtractionSchema,

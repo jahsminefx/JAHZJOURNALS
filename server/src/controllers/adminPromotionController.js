@@ -9,23 +9,34 @@ const getPromotions = async (req, res) => {
     const { search, page = 1, limit = 50, category, status } = req.query;
     const skip = (page - 1) * limit;
 
+    const now = new Date();
+    const andConditions = [];
     const where = {};
     if (category) where.category = category;
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { slug: { contains: search, mode: 'insensitive' } }
-      ];
+      andConditions.push({
+        OR: [
+          { name: { contains: search, mode: 'insensitive' } },
+          { slug: { contains: search, mode: 'insensitive' } }
+        ]
+      });
     }
     if (status === 'ACTIVE') {
       where.isActive = true;
-      where.startsAt = { lte: new Date() };
-      where.OR = [{ endsAt: null }, { endsAt: { gte: new Date() } }];
+      andConditions.push(
+        { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+        { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }
+      );
     } else if (status === 'EXPIRED') {
-      where.OR = [{ endsAt: { lt: new Date() }, endsAt: { not: null } }, { isActive: false }];
+      andConditions.push({
+        OR: [{ endsAt: { lt: now, not: null } }, { isActive: false }]
+      });
     } else if (status === 'SCHEDULED') {
-      where.startsAt = { gt: new Date() };
+      where.startsAt = { gt: now };
       where.isActive = true;
+    }
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     const [promotions, total] = await Promise.all([
@@ -46,21 +57,24 @@ const getPromotions = async (req, res) => {
 
 const getPromotionMetrics = async (req, res) => {
   try {
+    const now = new Date();
     const total = await prisma.promotion.count();
     const active = await prisma.promotion.count({
       where: {
         isActive: true,
-        OR: [{ startsAt: null }, { startsAt: { lte: new Date() } }],
-        OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }]
+        AND: [
+          { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+          { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }
+        ]
       }
     });
 
     const scheduled = await prisma.promotion.count({
-      where: { isActive: true, startsAt: { gt: new Date() } }
+      where: { isActive: true, startsAt: { gt: now } }
     });
 
     const expired = await prisma.promotion.count({
-      where: { OR: [{ endsAt: { lt: new Date() }, endsAt: { not: null } }, { isActive: false }] }
+      where: { OR: [{ endsAt: { lt: now, not: null } }, { isActive: false }] }
     });
 
     const totalRedemptionsRes = await prisma.promotion.aggregate({ _sum: { currentRedemptions: true } });
@@ -93,6 +107,8 @@ const getPromotion = async (req, res) => {
   }
 };
 
+const { canonicalizeSubscriptionPlan } = require('../utils/planNormalization');
+
 const createPromotion = async (req, res) => {
   try {
     const { name, slug, description, planGranted, applicablePlans, category, benefits, isActive, startsAt, endsAt, requiresInvite, maxRedemptions, autoActivate, autoExpire, revokeBadgeOnExpiry, discountPercent, discountType } = req.body;
@@ -101,20 +117,24 @@ const createPromotion = async (req, res) => {
       return res.status(400).json({ message: 'Name and slug are required.' });
     }
 
-    const VALID_PLANS = ['FREE', 'STARTER', 'PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'MENTOR', 'MENTOR_PRIVATE_COHORT', 'MENTOR_GROWTH', 'MENTOR_MEGA'];
-
     let parsedApplicablePlans = [];
     if (Array.isArray(applicablePlans)) {
-      parsedApplicablePlans = applicablePlans.filter(p => VALID_PLANS.includes(p));
-    } else if (typeof applicablePlans === 'string' && VALID_PLANS.includes(applicablePlans)) {
-      parsedApplicablePlans = [applicablePlans];
-    } else if (planGranted && VALID_PLANS.includes(planGranted)) {
-      parsedApplicablePlans = [planGranted];
-    } else {
+      parsedApplicablePlans = [...new Set(applicablePlans.map(canonicalizeSubscriptionPlan).filter(Boolean))];
+    } else if (typeof applicablePlans === 'string') {
+      const canonicalSingle = canonicalizeSubscriptionPlan(applicablePlans);
+      if (canonicalSingle) parsedApplicablePlans = [canonicalSingle];
+    }
+
+    if (parsedApplicablePlans.length === 0 && planGranted) {
+      const canonicalGranted = canonicalizeSubscriptionPlan(planGranted);
+      if (canonicalGranted) parsedApplicablePlans = [canonicalGranted];
+    }
+    if (parsedApplicablePlans.length === 0) {
       parsedApplicablePlans = ['FREE'];
     }
 
-    const primaryPlanGranted = parsedApplicablePlans[parsedApplicablePlans.length - 1] || planGranted || 'FREE';
+    const primaryPlanGranted =
+      canonicalizeSubscriptionPlan(parsedApplicablePlans[parsedApplicablePlans.length - 1] || planGranted) || 'FREE';
 
     if (maxRedemptions !== null && maxRedemptions !== undefined && parseInt(maxRedemptions) <= 0) {
       return res.status(400).json({ message: 'Max redemptions must be greater than 0.' });
@@ -184,48 +204,90 @@ const createPromotion = async (req, res) => {
 const updatePromotion = async (req, res) => {
   try {
     const { id } = req.params;
-    const updateData = { ...req.body };
+    const {
+      name,
+      slug,
+      description,
+      planGranted,
+      applicablePlans,
+      category,
+      benefits,
+      isActive,
+      startsAt,
+      endsAt,
+      requiresInvite,
+      maxRedemptions,
+      autoActivate,
+      autoExpire,
+      revokeBadgeOnExpiry,
+      discountPercent,
+      discountType,
+      badgeId,
+    } = req.body;
 
     const oldPromo = await prisma.promotion.findUnique({ where: { id } });
     if (!oldPromo) return res.status(404).json({ message: 'Promotion not found' });
 
-    const VALID_PLANS = ['FREE', 'STARTER', 'PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'MENTOR', 'MENTOR_PRIVATE_COHORT', 'MENTOR_GROWTH', 'MENTOR_MEGA'];
-    if (updateData.applicablePlans) {
-      if (Array.isArray(updateData.applicablePlans)) {
-        updateData.applicablePlans = updateData.applicablePlans.filter(p => VALID_PLANS.includes(p));
-      } else if (typeof updateData.applicablePlans === 'string' && VALID_PLANS.includes(updateData.applicablePlans)) {
-        updateData.applicablePlans = [updateData.applicablePlans];
+    const updateData = {};
+    if (name !== undefined) updateData.name = String(name).trim();
+    if (slug !== undefined) updateData.slug = String(slug).toLowerCase().trim().replace(/\s+/g, '-');
+    if (description !== undefined) updateData.description = description;
+    if (category !== undefined) updateData.category = category;
+    if (benefits !== undefined && Array.isArray(benefits)) updateData.benefits = benefits;
+    if (isActive !== undefined) updateData.isActive = Boolean(isActive);
+    if (requiresInvite !== undefined) updateData.requiresInvite = Boolean(requiresInvite);
+    if (autoActivate !== undefined) updateData.autoActivate = Boolean(autoActivate);
+    if (autoExpire !== undefined) updateData.autoExpire = Boolean(autoExpire);
+    if (revokeBadgeOnExpiry !== undefined) updateData.revokeBadgeOnExpiry = Boolean(revokeBadgeOnExpiry);
+    if (discountType !== undefined) updateData.discountType = discountType;
+    if (badgeId !== undefined) updateData.badgeId = badgeId || null;
+
+    if (applicablePlans !== undefined) {
+      let normalizedPlans = [];
+      if (Array.isArray(applicablePlans)) {
+        normalizedPlans = [...new Set(applicablePlans.map(canonicalizeSubscriptionPlan).filter(Boolean))];
+      } else if (typeof applicablePlans === 'string') {
+        const canonicalSingle = canonicalizeSubscriptionPlan(applicablePlans);
+        if (canonicalSingle) normalizedPlans = [canonicalSingle];
       }
-      if (updateData.applicablePlans.length > 0) {
-        updateData.planGranted = updateData.applicablePlans[updateData.applicablePlans.length - 1];
+      updateData.applicablePlans = normalizedPlans;
+      if (normalizedPlans.length > 0) {
+        updateData.planGranted = normalizedPlans[normalizedPlans.length - 1];
       }
     }
+    if (planGranted !== undefined) {
+      const canonicalGranted = canonicalizeSubscriptionPlan(planGranted);
+      if (!canonicalGranted) {
+        return res.status(400).json({ message: 'Invalid planGranted value.' });
+      }
+      updateData.planGranted = canonicalGranted;
+    }
 
-    if (updateData.maxRedemptions !== undefined && updateData.maxRedemptions !== null && parseInt(updateData.maxRedemptions) <= 0) {
+    if (maxRedemptions !== undefined && maxRedemptions !== null && maxRedemptions !== '' && parseInt(maxRedemptions, 10) <= 0) {
       return res.status(400).json({ message: 'Max redemptions must be greater than 0.' });
     }
 
-    if (updateData.discountPercent !== undefined && updateData.discountPercent !== null && updateData.discountPercent !== '') {
-      const dp = parseInt(updateData.discountPercent);
+    if (discountPercent !== undefined && discountPercent !== null && discountPercent !== '') {
+      const dp = parseInt(discountPercent, 10);
       if (isNaN(dp) || dp < 1 || dp > 100) {
         return res.status(400).json({ message: 'Discount percentage must be between 1 and 100.' });
       }
       updateData.discountPercent = dp;
-    } else if (updateData.discountPercent === '') {
+    } else if (discountPercent === '') {
       updateData.discountPercent = null;
     }
 
-    const startDate = updateData.startsAt ? new Date(updateData.startsAt) : oldPromo.startsAt;
-    const endDate = updateData.endsAt ? new Date(updateData.endsAt) : oldPromo.endsAt;
+    const startDate = startsAt ? new Date(startsAt) : oldPromo.startsAt;
+    const endDate = endsAt ? new Date(endsAt) : oldPromo.endsAt;
 
     if (startDate && endDate && endDate <= startDate) {
       return res.status(400).json({ message: 'Expiration date must be after start date.' });
     }
 
-    if (updateData.startsAt) updateData.startsAt = new Date(updateData.startsAt);
-    if (updateData.endsAt) updateData.endsAt = new Date(updateData.endsAt);
-    if (updateData.maxRedemptions !== undefined) {
-      updateData.maxRedemptions = updateData.maxRedemptions ? parseInt(updateData.maxRedemptions) : null;
+    if (startsAt !== undefined) updateData.startsAt = startsAt ? new Date(startsAt) : null;
+    if (endsAt !== undefined) updateData.endsAt = endsAt ? new Date(endsAt) : null;
+    if (maxRedemptions !== undefined) {
+      updateData.maxRedemptions = maxRedemptions ? parseInt(maxRedemptions, 10) : null;
     }
 
     const promotion = await prisma.promotion.update({

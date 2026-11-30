@@ -54,8 +54,14 @@ async function requestPayout(tradingAccountId, userId, payload) {
     include: { propFirmAccount: true },
   });
 
+  const domainError = (message, statusCode = 400) => {
+    const err = new Error(message);
+    err.statusCode = statusCode;
+    return err;
+  };
+
   if (!account || !account.propFirmAccount) {
-    throw new Error('Prop-firm account not found.');
+    throw domainError('Prop-firm account not found.', 404);
   }
 
   const propFirm = account.propFirmAccount;
@@ -64,24 +70,24 @@ async function requestPayout(tradingAccountId, userId, payload) {
     ['INSTANT_FUNDED', 'ALREADY_FUNDED'].includes(propFirm.evaluationType);
 
   if (!isFunded) {
-    throw new Error('Payouts are only available for funded prop-firm accounts.');
+    throw domainError('Payouts are only available for funded prop-firm accounts.');
   }
 
   const compliance = await propFirmRuleEngine.getPropFirmComplianceReport(tradingAccountId, userId);
   if (!compliance) {
-    throw new Error('Unable to verify account compliance status.');
+    throw domainError('Unable to verify account compliance status.');
   }
 
   if (
     compliance.overallDrawdown.status === 'BREACH_DETECTED' ||
     compliance.dailyLoss.status === 'BREACH_DETECTED'
   ) {
-    throw new Error('Cannot request payout: Account has breached risk rules.');
+    throw domainError('Cannot request payout: Account has breached risk rules.');
   }
 
   const amountRequested = Number(payload.amountRequested);
   if (!amountRequested || amountRequested <= 0) {
-    throw new Error('Valid payout amount requested is required.');
+    throw domainError('Valid payout amount requested is required.');
   }
 
   const startingBalance = Number(account.startingBalance || 0);
@@ -101,13 +107,13 @@ async function requestPayout(tradingAccountId, userId, payload) {
   const remainingAvailableProfit = Math.max(0, Number((availableProfit - totalPendingRequested).toFixed(2)));
 
   if (amountRequested > remainingAvailableProfit) {
-    throw new Error(
+    throw domainError(
       `Requested payout of $${amountRequested.toFixed(2)} exceeds remaining available profit of $${remainingAvailableProfit.toFixed(2)} (after $${totalPendingRequested.toFixed(2)} in pending requests).`
     );
   }
 
   if (propFirm.minimumPayoutAmount && amountRequested < propFirm.minimumPayoutAmount) {
-    throw new Error(
+    throw domainError(
       `Requested amount is below the firm minimum payout threshold of $${propFirm.minimumPayoutAmount.toFixed(2)}.`
     );
   }
@@ -159,7 +165,9 @@ async function updatePayout(payoutId, userId, payload) {
     });
 
     if (!existing) {
-      throw new Error('Payout record not found.');
+      const err = new Error('Payout record not found.');
+      err.statusCode = 404;
+      throw err;
     }
 
     const updated = await tx.propFirmPayout.update({

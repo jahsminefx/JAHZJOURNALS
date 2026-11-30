@@ -6,6 +6,11 @@ const { determineActivationMethod } = require('../services/subscriptionService')
 const { getQuotaSummary } = require('../services/entitlementService');
 const { sendSubscriptionConfirmationEmail } = require('../services/emailService');
 const {
+  STAFF_ROLES,
+  canonicalizeSubscriptionPlan,
+  extractMentorTierFromPlan,
+} = require('../utils/planNormalization');
+const {
   isInternationalCheckoutEnabled,
   REGIONS,
   REGIONAL_PRICES,
@@ -195,7 +200,9 @@ const fulfillSubscriptionPayment = async (txData, options = {}) => {
     return { fulfilled: false, reason: 'USER_NOT_FOUND', reference };
   }
 
-  const requestedPlan = inferPlanFromTransaction(txData);
+  const rawRequestedPlan = inferPlanFromTransaction(txData);
+  const requestedPlan = canonicalizeSubscriptionPlan(rawRequestedPlan) || 'FREE';
+  const inferredTierFromPlan = extractMentorTierFromPlan(rawRequestedPlan);
   const metadata = txData?.metadata && typeof txData.metadata === 'object' ? txData.metadata : {};
   const priceId = metadata.priceId || null;
   const amount = typeof txData.amount === 'number'
@@ -274,12 +281,15 @@ const fulfillSubscriptionPayment = async (txData, options = {}) => {
     if (metadata.country && !user.billingCountry) updateData.billingCountry = metadata.country;
 
     if (effectivePlan === 'MENTOR') {
-      const tierKey = metadata.mentorTier || (amount >= 120000 ? 'MEGA_PRO_SYNC' : amount >= 85000 || (currency === 'USD' && amount >= 199) ? 'MEGA' : amount >= 25000 || (currency === 'USD' && amount >= 90) ? 'GROWTH' : 'PRIVATE_COHORT');
+      const tierKey = metadata.mentorTier || inferredTierFromPlan || (amount >= 120000 ? 'MEGA_PRO_SYNC' : amount >= 85000 || (currency === 'USD' && amount >= 199) ? 'MEGA' : amount >= 25000 || (currency === 'USD' && amount >= 90) ? 'GROWTH' : 'PRIVATE_COHORT');
       const isAnyMega = tierKey === 'MEGA' || tierKey === 'MEGA_PRO_SYNC';
-      updateData.role = 'MENTOR';
+      if (!STAFF_ROLES.has(user.role)) {
+        updateData.role = 'MENTOR';
+      }
       updateData.mentorTier = tierKey;
       updateData.mentorMaxStudents = isAnyMega ? 1000 : tierKey === 'GROWTH' ? 200 : 80;
       updateData.mentorMaxCohorts = isAnyMega ? 100 : tierKey === 'GROWTH' ? 5 : 2;
+      updateData.mentorTrialExpiresAt = null;
     }
 
     updatedUser = await prisma.user.update({
@@ -484,7 +494,10 @@ const initializeSubscription = async (req, res) => {
 
     if (targetPlanKey === 'MENTOR') {
       const parsed = parseInt(studentCount, 10);
-      if (tier === 'GROWTH' || (!tier && parsed > 80 && parsed <= 200)) {
+      if (tier === 'MEGA_PRO_SYNC') {
+        selectedMentorTier = 'MEGA_PRO_SYNC';
+        mentorStudentCount = 1000;
+      } else if (tier === 'GROWTH' || (!tier && parsed > 80 && parsed <= 200)) {
         selectedMentorTier = 'GROWTH';
         mentorStudentCount = 200;
       } else if (tier === 'MEGA' || (!tier && parsed > 200)) {
@@ -606,7 +619,7 @@ const initializeSubscription = async (req, res) => {
     });
   } catch (error) {
     console.error('Subscription Init Error:', error);
-    res.status(500).json({ message: error.message || 'Unable to initialize subscription at this time.' });
+    res.status(500).json({ message: 'Unable to initialize subscription at this time.' });
   }
 };
 
@@ -1117,11 +1130,11 @@ const activateMentorFreeTrial = async (req, res) => {
         }
       });
 
-      // Upgrade user to MENTOR role and Private Cohort tier
+      // Upgrade user to MENTOR plan & tier (never overwrite privileged staff roles)
       await tx.user.update({
         where: { id: userId },
         data: {
-          role: 'MENTOR',
+          ...(STAFF_ROLES.has(user.role) ? {} : { role: 'MENTOR' }),
           subscriptionPlan: 'MENTOR',
           subscriptionStatus: 'ACTIVE',
           mentorTier: 'PRIVATE_COHORT',

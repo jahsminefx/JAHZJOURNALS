@@ -1,6 +1,20 @@
 const { PrismaClient } = require('@prisma/client');
+const { z } = require('zod');
 const prisma = new PrismaClient();
 const { logAudit } = require('../services/auditService');
+
+const updateBugReportSchema = z.object({
+  status: z.enum(['NEW', 'TRIAGED', 'IN_PROGRESS', 'RESOLVED', 'CLOSED', 'WONT_FIX']).optional(),
+  severity: z.enum(['LOW', 'NORMAL', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
+  assignedTo: z.string().trim().max(120).nullable().optional(),
+  relatedModule: z.string().trim().max(120).nullable().optional(),
+}).strict();
+
+const updateFeatureRequestSchema = z.object({
+  status: z.enum(['UNDER_REVIEW', 'PLANNED', 'IN_PROGRESS', 'SHIPPED', 'DECLINED', 'COMPLETED']).optional(),
+  category: z.string().trim().max(80).optional(),
+  estimatedRelease: z.string().trim().max(80).nullable().optional(),
+}).strict();
 
 // Dashboard KPIs
 const getSupportDashboard = async (req, res) => {
@@ -111,9 +125,17 @@ const getBugReports = async (req, res) => {
 
 const updateBugReport = async (req, res) => {
   try {
+    const parsed = updateBugReportSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ message: 'Invalid bug report update fields.' });
+    }
+    if (Object.keys(parsed.data).length === 0) {
+      return res.status(400).json({ message: 'No valid update fields supplied.' });
+    }
+
     const updated = await prisma.bugReport.update({
       where: { id: req.params.id },
-      data: req.body
+      data: parsed.data
     });
     
     await logAudit({
@@ -121,7 +143,7 @@ const updateBugReport = async (req, res) => {
       action: 'UPDATE_BUG_REPORT',
       resource: 'BugReport',
       resourceId: req.params.id,
-      newValue: req.body.status,
+      newValue: JSON.stringify(parsed.data),
       ipAddress: req.ip
     });
 
@@ -151,9 +173,17 @@ const getFeatureRequests = async (req, res) => {
 
 const updateFeatureRequest = async (req, res) => {
   try {
+    const parsed = updateFeatureRequestSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ message: 'Invalid feature request update fields.' });
+    }
+    if (Object.keys(parsed.data).length === 0) {
+      return res.status(400).json({ message: 'No valid update fields supplied.' });
+    }
+
     const updated = await prisma.featureRequest.update({
       where: { id: req.params.id },
-      data: req.body
+      data: parsed.data
     });
     
     await logAudit({
@@ -161,7 +191,7 @@ const updateFeatureRequest = async (req, res) => {
       action: 'UPDATE_FEATURE_REQUEST',
       resource: 'FeatureRequest',
       resourceId: req.params.id,
-      newValue: req.body.status,
+      newValue: JSON.stringify(parsed.data),
       ipAddress: req.ip
     });
 
@@ -188,16 +218,32 @@ const getContactMessages = async (req, res) => {
 // Internal Timelines & Notes
 const getInternalUserTimeline = async (req, res) => {
    try {
-      const { email } = req.query;
+      const email = String(req.query.email || '').trim().toLowerCase();
+      if (!email) {
+        return res.status(400).json({ message: 'Email query parameter is required.' });
+      }
       const user = await prisma.user.findUnique({
          where: { email },
-         include: {
+         select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            subscriptionPlan: true,
+            subscriptionStatus: true,
+            isDisabled: true,
+            emailVerified: true,
+            createdAt: true,
+            updatedAt: true,
             internalNotes: { orderBy: { createdAt: 'desc' } },
             supportTickets: { orderBy: { createdAt: 'desc' }, take: 15 },
             subscriptionHistories: { orderBy: { createdAt: 'desc' }, take: 10 }
          }
       });
       if (!user) return res.status(404).json({ message: 'Target not found' });
+      if (req.user.role === 'SUPPORT' && user.role === 'SUPER_ADMIN') {
+        return res.status(403).json({ message: 'Insufficient permissions to view Super Admin timeline.' });
+      }
       res.json(user);
    } catch(e) {
       res.status(500).json({ message: 'Timeline parsing crashed' });
@@ -213,6 +259,14 @@ const createInternalNote = async (req, res) => {
             content,
             authorId: req.user.id
          }
+      });
+      await logAudit({
+        adminId: req.user.id,
+        action: 'CREATE_INTERNAL_NOTE',
+        resource: 'InternalNote',
+        resourceId: note.id,
+        newValue: JSON.stringify({ targetUserId: userId }),
+        ipAddress: req.ip,
       });
       res.json(note);
    } catch(e) {

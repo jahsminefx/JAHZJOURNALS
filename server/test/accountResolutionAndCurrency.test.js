@@ -283,6 +283,8 @@ describe('JAHZJOURNALS — Intelligent Trading Account Resolution & Currency Con
           email: `acc_test_a_${Date.now()}@example.com`,
           passwordHash: 'dummy',
           role: 'TRADER',
+          subscriptionPlan: 'PRO',
+          subscriptionStatus: 'ACTIVE',
         },
       });
 
@@ -292,6 +294,8 @@ describe('JAHZJOURNALS — Intelligent Trading Account Resolution & Currency Con
           email: `acc_test_b_${Date.now()}@example.com`,
           passwordHash: 'dummy',
           role: 'TRADER',
+          subscriptionPlan: 'PRO',
+          subscriptionStatus: 'ACTIVE',
         },
       });
 

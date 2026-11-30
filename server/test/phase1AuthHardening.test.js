@@ -182,7 +182,7 @@ test('3. Password Reset — Succeeds with a valid OTP and updates password hash'
   });
 
   try {
-    const req = { body: { code: validOtp, password: newPassword } };
+    const req = { body: { email: testUser.email, code: validOtp, password: newPassword } };
     const res = createMockRes();
 
     await resetPassword(req, res);
@@ -283,7 +283,7 @@ test('5. Session Invalidation — Successful password reset increments tokenVers
 
   try {
     // First reset: 0 -> 1
-    const req1 = { body: { code: otp1, password: 'NewPasswordOne123!' } };
+    const req1 = { body: { email: testUser.email, code: otp1, password: 'NewPasswordOne123!' } };
     const res1 = createMockRes();
     await resetPassword(req1, res1);
     assert.strictEqual(res1.statusCode, 200);
@@ -303,7 +303,7 @@ test('5. Session Invalidation — Successful password reset increments tokenVers
       },
     });
 
-    const req2 = { body: { code: otp2, password: 'NewPasswordTwo123!' } };
+    const req2 = { body: { email: testUser.email, code: otp2, password: 'NewPasswordTwo123!' } };
     const res2 = createMockRes();
     await resetPassword(req2, res2);
     assert.strictEqual(res2.statusCode, 200);
@@ -348,7 +348,7 @@ test('6. Session Revocation — Previously issued JWTs are rejected by protected
     assert.strictEqual(preReq.user.id, testUser.id);
 
     // Reset password (increments tokenVersion to 1)
-    const resetReq = { body: { code: validOtp, password: 'UpdatedSecurePass123!' } };
+    const resetReq = { body: { email: testUser.email, code: validOtp, password: 'UpdatedSecurePass123!' } };
     const resetRes = createMockRes();
     await resetPassword(resetReq, resetRes);
     assert.strictEqual(resetRes.statusCode, 200);
@@ -403,7 +403,7 @@ test('7. New Session — Newly issued JWTs after password reset authenticate nor
 
   try {
     // Reset password -> tokenVersion becomes 1
-    const resetReq = { body: { code: validOtp, password: newPassword } };
+    const resetReq = { body: { email: testUser.email, code: validOtp, password: newPassword } };
     const resetRes = createMockRes();
     await resetPassword(resetReq, resetRes);
     assert.strictEqual(resetRes.statusCode, 200);
@@ -549,7 +549,7 @@ test('9. Full Auth Workflow — Registration, login, reset, re-login, and logout
     });
 
     // D. Confirm password reset
-    const confirmReq = { body: { code: testOtp, password: updatedPassword } };
+    const confirmReq = { body: { email: userEmail, code: testOtp, password: updatedPassword } };
     const confirmRes = createMockRes();
     await resetPassword(confirmReq, confirmRes);
     assert.strictEqual(confirmRes.statusCode, 200);
@@ -563,7 +563,7 @@ test('9. Full Auth Workflow — Registration, login, reset, re-login, and logout
     // F. Logout
     const logoutReq = {};
     const logoutRes = createMockRes();
-    logoutUser(logoutReq, logoutRes);
+    await logoutUser(logoutReq, logoutRes);
     assert.strictEqual(logoutRes.statusCode, 200);
     assert.strictEqual(logoutRes.cookies.jwt.value, '', 'Logout must clear jwt cookie');
   } finally {

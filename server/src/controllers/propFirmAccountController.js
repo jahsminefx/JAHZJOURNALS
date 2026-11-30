@@ -18,6 +18,7 @@ const {
   listProgressSnapshots,
   createProgressSnapshot,
 } = require('../services/propFirmAccountService');
+const { sanitizePropFirmAccountDto } = require('../utils/accountDto');
 
 const sendPrismaError = (res, error, fallbackMessage) => {
   if (error.statusCode) {
@@ -40,7 +41,7 @@ const createPropFirm = async (req, res) => {
     }
 
     const account = await createPropFirmAccount(req.user.id, parsed.data);
-    res.status(201).json(account);
+    res.status(201).json(sanitizePropFirmAccountDto(account));
   } catch (error) {
     sendPrismaError(res, error, 'We couldn\'t set up your prop-firm account right now.');
   }
@@ -53,7 +54,7 @@ const getPropFirm = async (req, res) => {
       return res.status(404).json({ message: 'We couldn\'t find that prop-firm account' });
     }
 
-    res.json(account);
+    res.json(sanitizePropFirmAccountDto(account));
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'We couldn\'t retrieve your prop-firm account.' });
@@ -72,7 +73,7 @@ const updatePropFirm = async (req, res) => {
       return res.status(404).json({ message: 'We couldn\'t find that prop-firm account.' });
     }
 
-    res.json(account);
+    res.json(sanitizePropFirmAccountDto(account));
   } catch (error) {
     sendPrismaError(res, error, 'We hit a snag updating your prop-firm account.');
   }
@@ -90,7 +91,7 @@ const updatePropFirmAdvancedSettings = async (req, res) => {
       return res.status(404).json({ message: 'We couldn\'t find that prop-firm account.' });
     }
 
-    res.json(account);
+    res.json(sanitizePropFirmAccountDto(account));
   } catch (error) {
     sendPrismaError(res, error, 'We hit a snag updating your advanced settings.');
   }
@@ -360,7 +361,9 @@ const createPayout = async (req, res) => {
     return res.status(201).json(payout);
   } catch (error) {
     console.error('[PropFirmPayout] Error requesting payout:', error);
-    return res.status(400).json({ message: error.message || 'Failed to request payout.' });
+    return res.status(error.statusCode || 500).json({
+      message: error.statusCode ? error.message : 'Failed to request payout.',
+    });
   }
 };
 
@@ -371,7 +374,9 @@ const updatePayoutStatus = async (req, res) => {
     return res.json(updated);
   } catch (error) {
     console.error('[PropFirmPayout] Error updating payout:', error);
-    return res.status(400).json({ message: error.message || 'Failed to update payout.' });
+    return res.status(error.statusCode || 500).json({
+      message: error.statusCode ? error.message : 'Failed to update payout.',
+    });
   }
 };
 

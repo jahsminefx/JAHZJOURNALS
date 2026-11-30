@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
-const { requireMentorPlan } = require('../middleware/subscriptionGate');
+const { requireMentorPlan, checkTradeLimit } = require('../middleware/subscriptionGate');
 const upload = require('../middleware/uploadMiddleware');
 const {
   createGroup,
@@ -125,7 +125,7 @@ router.delete('/cohort-announcements/:id', protect, requireMentorPlan, deleteAnn
 // --- Student Academy Hub & Centralized Feeds ---
 router.get('/student-feed', protect, getStudentFeed);
 router.get('/cohort-trade-shares/:id', protect, getTradeShareDetail);
-router.post('/cohort-trade-shares/:id/log-to-journal', protect, logSharedTradeToStudentJournal);
+router.post('/cohort-trade-shares/:id/log-to-journal', protect, checkTradeLimit, logSharedTradeToStudentJournal);
 router.post('/feed/:itemType/:itemId/read', protect, markFeedItemRead);
 router.get('/my-reviews', protect, getMyStudentReviews);
 router.get('/my-academies-overview', protect, getMyAcademiesOverview);

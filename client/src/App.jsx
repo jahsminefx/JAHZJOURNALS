@@ -54,6 +54,8 @@ const Login = lazyWithRetry(() => import('./pages/Login'));
 const Register = lazyWithRetry(() => import('./pages/Register'));
 const ForgotPasswordPage = lazyWithRetry(() => import('./pages/ForgotPasswordPage'));
 const ResetPasswordPage = lazyWithRetry(() => import('./pages/ResetPasswordPage'));
+const VerifyEmailPage = lazyWithRetry(() => import('./pages/VerifyEmailPage'));
+const NotFoundPage = lazyWithRetry(() => import('./pages/NotFoundPage'));
 const Onboarding = lazyWithRetry(() => import('./pages/Onboarding'));
 const AccountsList = lazyWithRetry(() => import('./pages/AccountsList'));
 const AccountForm = lazyWithRetry(() => import('./pages/AccountForm'));
@@ -127,12 +129,16 @@ function App() {
           }}
         />
         <DialogOverlay />
+        <Suspense fallback={null}>
+          <ImpersonationBanner />
+        </Suspense>
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
             <Route path="/shared/trade/:shareToken" element={<SharedTradePage />} />
             <Route path="/shared/daily-review/:shareToken" element={<SharedDailyReviewPage />} />
             <Route path="/join/cohort/:groupId" element={<JoinCohortPage />} />
@@ -217,27 +223,33 @@ function App() {
 
             <Route path="/admin" element={<AdminRoute />}>
               <Route element={<AdminLayout />}>
-                <Route index element={<AdminDashboard />} />
-                <Route path="users" element={<UserManagement />} />
-                <Route path="audit" element={<AuditLogs />} />
-                <Route path="subscriptions" element={<SubscriptionManagement />} />
-                <Route path="promotions" element={<PromotionManagement />} />
-                <Route path="founding-trader" element={<FoundingTraderAdmin />} />
-                <Route path="ai" element={<AiConsole />} />
+                <Route element={<AdminRoute allowedRoles={['SUPER_ADMIN', 'ADMIN']} />}>
+                  <Route index element={<AdminDashboard />} />
+                  <Route path="users" element={<UserManagement />} />
+                  <Route path="audit" element={<AuditLogs />} />
+                  <Route path="audit-logs" element={<AuditLogs />} />
+                  <Route path="subscriptions" element={<SubscriptionManagement />} />
+                  <Route path="promotions" element={<PromotionManagement />} />
+                  <Route path="founding-trader" element={<FoundingTraderAdmin />} />
+                  <Route path="ai" element={<AiConsole />} />
+                  <Route path="business/:tab?" element={<BusinessIntelligenceHub />} />
+                  <Route path="analytics" element={<BusinessIntelligenceHub />} />
+                  <Route path="blog" element={<BlogManagement />} />
+                  <Route path="blog/new" element={<BlogEditorPage />} />
+                  <Route path="blog/edit/:id" element={<BlogEditorPage />} />
+                </Route>
+                <Route element={<AdminRoute allowedRoles={['SUPER_ADMIN']} />}>
+                  <Route path="platform/:tab?" element={<PlatformSettingsHub />} />
+                  <Route path="infrastructure" element={<InfrastructureHub />} />
+                </Route>
                 <Route path="customer-success" element={<CustomerSuccessDashboard />} />
                 <Route path="support" element={<SupportTickets />} />
                 <Route path="bugs" element={<BugReports />} />
                 <Route path="features" element={<FeatureRequests />} />
-                <Route path="platform/:tab?" element={<PlatformSettingsHub />} />
-                <Route path="infrastructure" element={<InfrastructureHub />} />
-                <Route path="business/:tab?" element={<BusinessIntelligenceHub />} />
-                <Route path="analytics" element={<BusinessIntelligenceHub />} />
                 <Route path="communications/:tab?" element={<CommunicationsHub />} />
-                <Route path="blog" element={<BlogManagement />} />
-                <Route path="blog/new" element={<BlogEditorPage />} />
-                <Route path="blog/edit/:id" element={<BlogEditorPage />} />
               </Route>
             </Route>
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>
         <Suspense fallback={null}><CookieConsentBanner /></Suspense>

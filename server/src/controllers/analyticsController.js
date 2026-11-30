@@ -11,7 +11,7 @@ const {
 } = require('../services/analyticsService');
 const { buildDashboardAnalytics } = require('../services/dashboardAnalyticsService');
 const currencyService = require('../services/fx/currencyService');
-const { calculateAccountLedgerSummary, roundMoney } = require('../utils/accountLedgerMath');
+const { summarizeCashFlowTransactions, roundMoney } = require('../utils/accountLedgerMath');
 
 const getUserTimezone = async (userId) => {
   const user = await prisma.user.findUnique({
@@ -146,17 +146,37 @@ const getEquityCurve = async (req, res) => {
       });
     }
 
-    const activeTransactions = await prisma.accountTransaction.findMany({
-      where: {
-        userId,
-        archivedAt: null,
-        ...(selectedAccounts.length ? { tradingAccountId: { in: selectedAccounts.map((a) => a.id) } } : {}),
-      },
-      include: {
-        tradingAccount: { select: { id: true, name: true, currency: true } },
-      },
-      orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }],
-    });
+    const accountIds = selectedAccounts.map((a) => a.id);
+    const [activeTransactions, allAccountClosedTrades] = await Promise.all([
+      prisma.accountTransaction.findMany({
+        where: {
+          userId,
+          archivedAt: null,
+          ...(accountIds.length ? { tradingAccountId: { in: accountIds } } : {}),
+        },
+        include: {
+          tradingAccount: { select: { id: true, name: true, currency: true } },
+        },
+        orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }],
+      }),
+      accountIds.length > 0
+        ? prisma.trade.findMany({
+            where: {
+              tradingAccountId: { in: accountIds },
+              tradingAccount: { userId },
+              status: 'CLOSED',
+            },
+            select: {
+              id: true,
+              tradingAccountId: true,
+              status: true,
+              result: true,
+              profitLossAmount: true,
+              fxRateToReporting: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
 
     const isMultiAccount = !accountId && selectedAccounts.length > 1;
     const targetCurrency = isMultiAccount ? 'USD' : (selectedAccounts[0]?.currency || 'USD');
@@ -182,24 +202,30 @@ const getEquityCurve = async (req, res) => {
       });
     }
 
-    const normalizedTrades = [];
-    for (const t of trades) {
-      const acc = selectedAccounts.find((a) => a.id === t.tradingAccountId);
-      const accCurrency = acc?.currency || 'USD';
-      let convertedPnl = Number(t.profitLossAmount || 0);
-      if (accCurrency !== targetCurrency) {
-        if (t.fxRateToReporting && targetCurrency === 'USD') {
-          convertedPnl *= Number(t.fxRateToReporting);
-        } else {
-          const rate = await getRate(accCurrency);
-          convertedPnl *= rate;
+    const normalizeTradeList = async (tradeList) => {
+      const result = [];
+      for (const t of tradeList) {
+        const acc = selectedAccounts.find((a) => a.id === t.tradingAccountId);
+        const accCurrency = acc?.currency || 'USD';
+        let convertedPnl = Number(t.profitLossAmount || 0);
+        if (accCurrency !== targetCurrency) {
+          if (t.fxRateToReporting && targetCurrency === 'USD') {
+            convertedPnl *= Number(t.fxRateToReporting);
+          } else {
+            const rate = await getRate(accCurrency);
+            convertedPnl *= rate;
+          }
         }
+        result.push({
+          ...t,
+          profitLossAmount: roundMoney(convertedPnl),
+        });
       }
-      normalizedTrades.push({
-        ...t,
-        profitLossAmount: roundMoney(convertedPnl),
-      });
-    }
+      return result;
+    };
+
+    const normalizedTrades = await normalizeTradeList(trades);
+    const normalizedAllClosedTrades = await normalizeTradeList(allAccountClosedTrades);
 
     const normalizedTx = [];
     for (const tx of activeTransactions) {
@@ -212,37 +238,78 @@ const getEquityCurve = async (req, res) => {
       });
     }
 
+    // Resolve per-account opening baseline independently so mixed legacy + ledger accounts
+    // preserve every selected account's opening balance.
+    let combinedOpeningBalance = 0;
+    for (const acc of normalizedAccounts) {
+      const accOpeningTx = normalizedTx.filter(
+        (tx) => tx.tradingAccountId === acc.id && String(tx.type || '').toUpperCase() === 'OPENING_BALANCE'
+      );
+      if (accOpeningTx.length > 0) {
+        combinedOpeningBalance += accOpeningTx.reduce(
+          (sum, tx) => sum + (Number(tx.signedAmount ?? tx.amount ?? 0) || 0),
+          0
+        );
+      } else {
+        combinedOpeningBalance += Number(acc.startingBalance || 0);
+      }
+    }
+    combinedOpeningBalance = roundMoney(combinedOpeningBalance);
+
+    const parseRangeBound = (value, endOfDay = false) => {
+      if (value === undefined || value === null || value === '') return null;
+      const d = new Date(value);
+      if (Number.isNaN(d.getTime())) return null;
+      if (endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(String(value))) {
+        d.setUTCHours(23, 59, 59, 999);
+      }
+      return d;
+    };
+
+    const rangeStart = parseRangeBound(req.query.startDate, false);
+    const rangeEnd = parseRangeBound(req.query.endDate, true);
+    const periodNormalizedTx = (rangeStart || rangeEnd)
+      ? normalizedTx.filter((tx) => {
+          const ts = new Date(tx.occurredAt || tx.createdAt);
+          if (Number.isNaN(ts.getTime())) return false;
+          if (rangeStart && ts < rangeStart) return false;
+          if (rangeEnd && ts > rangeEnd) return false;
+          return true;
+        })
+      : normalizedTx;
+
+    const allCashFlow = summarizeCashFlowTransactions(normalizedTx);
+    const periodCashFlow = summarizeCashFlowTransactions(periodNormalizedTx);
     const equityCurvePoints = calculateEquityCurve(normalizedTrades, normalizedAccounts);
-    const ledger = calculateAccountLedgerSummary({
-      account: {
-        startingBalance: normalizedAccounts.reduce((sum, a) => sum + Number(a.startingBalance || 0), 0),
-      },
-      trades: normalizedTrades,
-      transactions: normalizedTx,
-    });
-    const tradingPnl = calculateSummary(normalizedTrades).netRealisedProfitLoss || 0;
+    const summary = calculateSummary(normalizedTrades);
+    const tradingPnl = summary.netRealisedProfitLoss || 0;
+    const allTimeRealisedTradingPnl = roundMoney(
+      calculateSummary(normalizedAllClosedTrades).netRealisedProfitLoss || 0
+    );
+    const currentAccountBalance = selectedAccounts.length > 0
+      ? roundMoney(combinedOpeningBalance + allTimeRealisedTradingPnl + allCashFlow.netCashFlow)
+      : 0;
+    const hasCashFlowTransactions = normalizedTx.length > 0;
 
     res.json({
       success: true,
       filters: req.query,
       currency: targetCurrency,
-      summary: calculateSummary(normalizedTrades),
+      summary,
       metrics: {
-        openingBalance: ledger.openingBalance,
-        deposits: ledger.deposits,
-        withdrawals: ledger.withdrawals,
-        payouts: ledger.payouts,
-        fees: ledger.fees,
-        adjustments: ledger.adjustments,
-        netCashFlow: ledger.netCashFlow,
-        totalDeposits: roundMoney(ledger.openingBalance + ledger.deposits),
-        totalWithdrawals: roundMoney(ledger.withdrawals + ledger.payouts + ledger.fees),
+        openingBalance: combinedOpeningBalance,
+        deposits: periodCashFlow.deposits,
+        withdrawals: periodCashFlow.withdrawals,
+        payouts: periodCashFlow.payouts,
+        fees: periodCashFlow.fees,
+        adjustments: periodCashFlow.adjustments,
+        netCashFlow: periodCashFlow.netCashFlow,
+        totalDeposits: roundMoney(combinedOpeningBalance + periodCashFlow.deposits),
+        totalWithdrawals: roundMoney(periodCashFlow.withdrawals + periodCashFlow.payouts + periodCashFlow.fees),
         tradingPnl,
-        netAccountChange: roundMoney(tradingPnl + ledger.netCashFlow),
-        currentAccountBalance: ledger.hasCashFlowTransactions
-          ? ledger.accountBalance
-          : roundMoney(normalizedAccounts.reduce((sum, a) => sum + Number(a.currentBalance || 0), 0)),
-        hasCashFlowTransactions: ledger.hasCashFlowTransactions,
+        netAccountChange: roundMoney(tradingPnl + periodCashFlow.netCashFlow),
+        currentAccountBalance,
+        hasCashFlowTransactions,
         currency: targetCurrency,
       },
       data: equityCurvePoints,

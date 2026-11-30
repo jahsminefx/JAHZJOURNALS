@@ -73,7 +73,11 @@ class PaystackAdapter {
       throw new Error(data.message || 'Paystack initialization failed.');
     }
 
-    // Safe test/mock mode
+    // Safe test/mock mode strictly disabled in production
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Paystack payment gateway is not configured.');
+    }
+
     const mockReference = `mock_paystack_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
     return {
       success: true,
@@ -129,8 +133,8 @@ class PaystackAdapter {
       };
     }
 
-    // Simulated test verification for mock references
-    if (String(reference).startsWith('mock_paystack_')) {
+    // Simulated test verification strictly disabled in production
+    if (process.env.NODE_ENV !== 'production' && String(reference).startsWith('mock_paystack_')) {
       return {
         success: true,
         status: 'SUCCESS',

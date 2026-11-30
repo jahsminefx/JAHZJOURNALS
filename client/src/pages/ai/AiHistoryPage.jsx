@@ -33,8 +33,8 @@ const AiHistoryPage = () => {
   const handleClearHistory = async () => {
     const confirmed = await dialog.confirm({
       title: 'Clear AI history?',
-      message: 'Are you sure you want to permanently delete your AI generation history? All saved AI prompts, analyses, and responses will be erased.',
-      confirmText: 'Delete history',
+      message: 'Hide your past AI request entries from the history list? Your monthly usage quotas remain tracked accurately.',
+      confirmText: 'Clear list',
       cancelText: 'Cancel',
       variant: 'danger',
     });
@@ -43,7 +43,7 @@ const AiHistoryPage = () => {
     try {
       await api.delete('/ai/usage');
       setHistory([]);
-      toast.success('AI History permanently cleared.');
+      toast.success('AI history cleared from view.');
     } catch (err) {
       toast.error('Failed to clear AI history.');
     } finally {

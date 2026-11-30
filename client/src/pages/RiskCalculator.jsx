@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   Calculator, ShieldCheck, AlertTriangle, AlertCircle, CheckCircle2, 
-  ArrowRight, Copy, Check, Sliders, ChevronDown, ChevronUp, Info, RefreshCw, Layers
+  ArrowRight, Copy, Check, Sliders, ChevronDown, ChevronUp, Info, RefreshCw, Layers,
+  Bookmark, Trash2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../utils/api';
@@ -14,7 +15,14 @@ import Breadcrumbs from '../components/Breadcrumbs';
 import { FadeIn, Reveal } from '../components/motion/MotionSystem';
 import { INSTRUMENT_SPECS, SPECIFICATION_SOURCES, getInstrumentSpec } from '../config/instrumentSpecs.js';
 import { getMarketData, resolveExecutionPrice } from '../services/marketDataService.js';
-import { getSavedBrokerProfiles, DEFAULT_BROKER_PROFILE } from '../services/brokerProfileService.js';
+import {
+  getSavedBrokerProfiles,
+  DEFAULT_BROKER_PROFILE,
+  normalizeBrokerProfiles,
+  setCachedBrokerProfiles,
+  saveBrokerProfile,
+  deleteBrokerProfile,
+} from '../services/brokerProfileService.js';
 import { 
   calculatePositionSize, 
   calculateReverseStopLoss, 
@@ -37,7 +45,13 @@ const RiskCalculator = () => {
   const [accounts, setAccounts] = useState([]);
   const [selectedAccountId, setSelectedAccountId] = useState('');
   const [userSettings, setUserSettings] = useState(null);
-  const [existingOpenTradeRisk, setExistingOpenTradeRisk] = useState(0);
+  const [openTrades, setOpenTrades] = useState([]);
+
+  // Broker Profiles State (DB-backed when authenticated, localStorage fallback for guests)
+  const [brokerProfiles, setBrokerProfiles] = useState(() => getSavedBrokerProfiles());
+  const [selectedProfileId, setSelectedProfileId] = useState(DEFAULT_BROKER_PROFILE.id);
+  const [newProfileName, setNewProfileName] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
 
   // Form State
   const [accountBalance, setAccountBalance] = useState('10000');
@@ -96,6 +110,8 @@ const RiskCalculator = () => {
   // Load Accounts & User Preferences (only when authenticated)
   useEffect(() => {
     if (!user) return;
+    let cancelled = false;
+
     const fetchData = async () => {
       try {
         const [accRes, settingsRes, openTradesRes] = await Promise.all([
@@ -103,14 +119,21 @@ const RiskCalculator = () => {
           api.get('/users/settings').catch(() => ({ data: null })),
           api.get('/trades?status=ACTIVE').catch(() => ({ data: { trades: [] } })),
         ]);
-        
+        if (cancelled) return;
+
         const fetchedAccounts = accRes.data || [];
         setAccounts(fetchedAccounts);
-        if (settingsRes.data) setUserSettings(settingsRes.data);
+        if (settingsRes.data) {
+          setUserSettings(settingsRes.data);
+          if (Array.isArray(settingsRes.data.brokerProfiles) && settingsRes.data.brokerProfiles.length > 0) {
+            const hydrated = normalizeBrokerProfiles(settingsRes.data.brokerProfiles);
+            setBrokerProfiles(hydrated);
+            setCachedBrokerProfiles(hydrated);
+          }
+        }
 
-        const openTrades = openTradesRes.data?.trades || openTradesRes.data || [];
-        const openRiskSum = openTrades.reduce((sum, t) => sum + (Number(t.riskAmount) || 0), 0);
-        setExistingOpenTradeRisk(openRiskSum);
+        const fetchedOpenTrades = openTradesRes.data?.trades || openTradesRes.data || [];
+        setOpenTrades(Array.isArray(fetchedOpenTrades) ? fetchedOpenTrades : []);
 
         const paramAccId = searchParams.get('accountId');
         const targetAcc = fetchedAccounts.find(a => a.id === paramAccId) || fetchedAccounts[0];
@@ -124,7 +147,157 @@ const RiskCalculator = () => {
     };
 
     fetchData();
-  }, [searchParams]);
+    return () => {
+      cancelled = true;
+    };
+  }, [user, searchParams]);
+
+  // Open trade risk strictly scoped to the selected trading account
+  const existingOpenTradeRisk = useMemo(() => {
+    if (!selectedAccountId) return 0;
+    return openTrades
+      .filter((t) => t.tradingAccountId === selectedAccountId)
+      .reduce((sum, t) => sum + (Number(t.riskAmount) || 0), 0);
+  }, [openTrades, selectedAccountId]);
+
+  const applyBrokerProfile = (profile) => {
+    if (!profile) return;
+    setSelectedProfileId(profile.id);
+    if (profile.defaultSpreadPips !== undefined) setSpreadPips(String(profile.defaultSpreadPips));
+    if (profile.defaultSlippagePips !== undefined) setSlippagePips(String(profile.defaultSlippagePips));
+    if (profile.commissionPerLot !== undefined) setCommissionPerLot(String(profile.commissionPerLot));
+
+    const override = profile.instrumentOverrides?.[pair];
+    if (override) {
+      setSpecSource(SPECIFICATION_SOURCES.CUSTOM);
+      setCustomContractSize(override.contractSize !== undefined ? String(override.contractSize) : '');
+      setCustomTickSize(override.tickSize !== undefined ? String(override.tickSize) : '');
+      setCustomTickValue(override.tickValue !== undefined ? String(override.tickValue) : '');
+      setCustomLotStep(override.lotStep !== undefined ? String(override.lotStep) : '0.01');
+      setCustomMinLot(override.minLot !== undefined ? String(override.minLot) : '0.01');
+      setCustomMaxLot(override.maxLot !== undefined ? String(override.maxLot) : '100');
+    } else {
+      setSpecSource(SPECIFICATION_SOURCES.STANDARD);
+      setCustomContractSize('');
+      setCustomTickSize('');
+      setCustomTickValue('');
+      setCustomLotStep('0.01');
+      setCustomMinLot('0.01');
+      setCustomMaxLot('100');
+    }
+  };
+
+  const handleSaveBrokerProfile = async () => {
+    const trimmedName = newProfileName.trim();
+    if (!trimmedName) {
+      toast.error('Please enter a name for the broker profile.');
+      return;
+    }
+    if (savingProfile) return;
+
+    const toPositiveOrUndefined = (val) => {
+      if (val === '' || val === null || val === undefined) return undefined;
+      const n = Number(val);
+      return Number.isFinite(n) && n > 0 ? n : undefined;
+    };
+
+    const existingCustomOverride = {};
+    const cContract = toPositiveOrUndefined(customContractSize);
+    const cTickSize = toPositiveOrUndefined(customTickSize);
+    const cTickValue = toPositiveOrUndefined(customTickValue);
+    const cLotStep = toPositiveOrUndefined(customLotStep);
+    const cMinLot = toPositiveOrUndefined(customMinLot);
+    const cMaxLot = toPositiveOrUndefined(customMaxLot);
+    if (cContract !== undefined) existingCustomOverride.contractSize = cContract;
+    if (cTickSize !== undefined) existingCustomOverride.tickSize = cTickSize;
+    if (cTickValue !== undefined) existingCustomOverride.tickValue = cTickValue;
+    if (cLotStep !== undefined) existingCustomOverride.lotStep = cLotStep;
+    if (cMinLot !== undefined) existingCustomOverride.minLot = cMinLot;
+    if (cMaxLot !== undefined) existingCustomOverride.maxLot = cMaxLot;
+
+    const profilePayload = {
+      id: `broker_profile_${Date.now()}`,
+      name: trimmedName,
+      accountCurrency: accountCurrency || 'USD',
+      commissionPerLot: Math.max(0, Number(commissionPerLot) || 0),
+      commissionType: 'ROUND_TRIP',
+      defaultSpreadPips: Math.max(0, Number(spreadPips) || 0),
+      defaultSlippagePips: Math.max(0, Number(slippagePips) || 0),
+      instrumentOverrides:
+        specSource === SPECIFICATION_SOURCES.CUSTOM && Object.keys(existingCustomOverride).length > 0
+          ? { [pair]: existingCustomOverride }
+          : {},
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextProfiles = normalizeBrokerProfiles([
+      ...brokerProfiles.filter((p) => p.id !== DEFAULT_BROKER_PROFILE.id),
+      profilePayload,
+    ]);
+
+    if (!user) {
+      const saved = saveBrokerProfile(profilePayload);
+      if (!saved) {
+        toast.error('Failed to save broker profile locally.');
+        return;
+      }
+      const updatedLocal = getSavedBrokerProfiles();
+      setBrokerProfiles(updatedLocal);
+      setSelectedProfileId(saved.id);
+      setNewProfileName('');
+      toast.success(`Saved broker profile "${trimmedName}" locally.`);
+      return;
+    }
+
+    setSavingProfile(true);
+    try {
+      const { data } = await api.put('/users/settings/risk', { brokerProfiles: nextProfiles });
+      const persisted = normalizeBrokerProfiles(data?.brokerProfiles || nextProfiles);
+      setBrokerProfiles(persisted);
+      setCachedBrokerProfiles(persisted);
+      setUserSettings((prev) => ({ ...(prev || {}), brokerProfiles: persisted }));
+      setSelectedProfileId(profilePayload.id);
+      setNewProfileName('');
+      toast.success(`Saved broker profile "${trimmedName}" to your account.`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to save broker profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleDeleteBrokerProfile = async (profileId) => {
+    if (!profileId || profileId === DEFAULT_BROKER_PROFILE.id || savingProfile) return;
+    const nextProfiles = normalizeBrokerProfiles(brokerProfiles.filter((p) => p.id !== profileId));
+
+    if (!user) {
+      if (deleteBrokerProfile(profileId)) {
+        setBrokerProfiles(getSavedBrokerProfiles());
+        if (selectedProfileId === profileId) {
+          applyBrokerProfile(DEFAULT_BROKER_PROFILE);
+        }
+        toast.success('Broker profile deleted.');
+      }
+      return;
+    }
+
+    setSavingProfile(true);
+    try {
+      const { data } = await api.put('/users/settings/risk', { brokerProfiles: nextProfiles });
+      const persisted = normalizeBrokerProfiles(data?.brokerProfiles || nextProfiles);
+      setBrokerProfiles(persisted);
+      setCachedBrokerProfiles(persisted);
+      setUserSettings((prev) => ({ ...(prev || {}), brokerProfiles: persisted }));
+      if (selectedProfileId === profileId) {
+        applyBrokerProfile(DEFAULT_BROKER_PROFILE);
+      }
+      toast.success('Broker profile deleted.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete broker profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   // Account Dropdown Handler
   const handleAccountChange = (e) => {
@@ -695,6 +868,63 @@ Safety Check: ${riskCheck.status === 'PASS' ? '✅ SAFE' : riskCheck.status === 
 
         {isBrokerSpecsOpen && (
           <div className="p-5 bg-surface-muted/30 border-t border-border space-y-4 text-xs">
+            {/* Saved Broker Profiles Bar */}
+            <div className="p-3 bg-surface rounded-xl border border-border space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="font-semibold text-muted flex items-center gap-1.5">
+                  <Bookmark size={13} className="text-emerald-400" />
+                  Saved Broker Profile:
+                </span>
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Saved Broker Profile"
+                    value={selectedProfileId}
+                    onChange={(e) => {
+                      const chosen = brokerProfiles.find((p) => p.id === e.target.value);
+                      if (chosen) applyBrokerProfile(chosen);
+                    }}
+                    className="bg-surface-muted border border-border rounded-lg px-2.5 py-1 text-xs font-semibold text-foreground focus:border-emerald-500 focus:outline-none"
+                  >
+                    {brokerProfiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedProfileId !== DEFAULT_BROKER_PROFILE.id && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteBrokerProfile(selectedProfileId)}
+                      disabled={savingProfile}
+                      title="Delete selected broker profile"
+                      aria-label="Delete selected broker profile"
+                      className="p-1.5 rounded-lg border border-border text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1 border-t border-border/60">
+                <input
+                  type="text"
+                  value={newProfileName}
+                  onChange={(e) => setNewProfileName(e.target.value)}
+                  placeholder="Save current broker spec as (e.g. IC Markets Raw)..."
+                  className="flex-1 bg-surface-muted border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveBrokerProfile}
+                  disabled={savingProfile}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition-all disabled:opacity-50"
+                >
+                  {savingProfile ? 'Saving...' : 'Save Broker Profile'}
+                </button>
+              </div>
+            </div>
+
             <div className="flex items-center justify-between">
               <span className="font-semibold text-muted">Specification Source:</span>
               <div className="flex gap-2">

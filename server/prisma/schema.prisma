@@ -161,6 +161,7 @@ enum AiFeatureType {
   SCREENSHOT_REVIEW
   JOURNAL_ASSISTANT
   ANALYTICS_ASSISTANT
+  PSYCHOLOGY_INSIGHTS
   MENTOR_SUMMARY
   SUPPORT_ASSISTANT
   DAILY_REVIEW
@@ -425,6 +426,7 @@ model UserSettings {
   allowScreenshotAnalysis Boolean @default(false)
   aiLanguage              String  @default("english")
   saveAiHistory           Boolean @default(true)
+  brokerProfiles          Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1951,4 +1953,14 @@ model EconomicNewsAlertLog {
 
   @@unique([userId, eventId, leadMinutes, channel], name: "user_event_lead_channel")
   @@index([userId, createdAt])
+}
+
+model RevokedToken {
+  jti       String   @id
+  userId    String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@index([userId])
 }

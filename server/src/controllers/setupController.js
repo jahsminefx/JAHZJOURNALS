@@ -34,7 +34,8 @@ const createSetup = async (req, res) => {
     });
     res.status(201).json(setup);
   } catch (error) {
-    res.status(500).json({ message: 'Error creating setup', error: error.message });
+    console.error('Error creating setup:', error);
+    res.status(500).json({ message: 'Error creating setup' });
   }
 };
 
@@ -62,7 +63,8 @@ const updateSetup = async (req, res) => {
     });
     res.json(setup);
   } catch (error) {
-    res.status(500).json({ message: 'Error updating setup', error: error.message });
+    console.error('Error updating setup:', error);
+    res.status(500).json({ message: 'Error updating setup' });
   }
 };
 
@@ -90,7 +92,8 @@ const deleteSetup = async (req, res) => {
 
     res.json({ message: 'Setup removed' });
   } catch (error) {
-    res.status(500).json({ message: 'Error deleting setup', error: error.message });
+    console.error('Error deleting setup:', error);
+    res.status(500).json({ message: 'Error deleting setup' });
   }
 };
 
@@ -160,7 +163,8 @@ const updateChecklist = async (req, res) => {
 
     res.json(result);
   } catch (error) {
-    res.status(500).json({ message: 'Error saving checklist', error: error.message });
+    console.error('Error saving checklist:', error);
+    res.status(500).json({ message: 'Error saving checklist' });
   }
 };
 

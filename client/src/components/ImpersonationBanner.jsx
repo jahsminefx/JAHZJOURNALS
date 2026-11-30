@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/useAuth';
 import api from '../utils/api';
+import { invalidateCache } from '../utils/apiCache';
 import toast from 'react-hot-toast';
 import { AlertTriangle, LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -16,10 +17,12 @@ const ImpersonationBanner = () => {
         setLoading(true);
         try {
             await api.post('/auth/revert-impersonation');
+            invalidateCache();
             toast.success('Successfully restored SUPER_ADMIN credentials.');
             await refreshUser();
             navigate('/admin');
         } catch (e) {
+            invalidateCache();
             toast.error('Reversion failure. Absolute session termination invoked.');
             window.location.href = '/login';
         } finally {

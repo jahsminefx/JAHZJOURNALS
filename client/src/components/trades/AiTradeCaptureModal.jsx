@@ -81,6 +81,19 @@ const sanitizeDateForSave = (val) => {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 
+const parseFiniteNum = (val) => {
+  if (val === null || val === undefined || String(val).trim() === '') return NaN;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : NaN;
+};
+
+const hasUnsavedCards = (messages = [], justSavedDraftIds = new Set()) =>
+  messages.some(
+    (msg) =>
+      Array.isArray(msg.trades) &&
+      msg.trades.some((t) => !t.isSaved && !justSavedDraftIds.has(t.draftId))
+  );
+
 const INITIAL_TRADE_STATE = {
   tradingAccountId: '',
   accountName: '',
@@ -154,6 +167,7 @@ const AiTradeCaptureModal = ({
   // Post-save celebration and journaling assistant
   const [savedTradeResult, setSavedTradeResult] = useState(null);
   const [journalSuggestions, setJournalSuggestions] = useState(null);
+  const [journalTarget, setJournalTarget] = useState(null);
   const [journalLoading, setJournalLoading] = useState(false);
   const [enrichingNotes, setEnrichingNotes] = useState(false);
 
@@ -316,17 +330,19 @@ const AiTradeCaptureModal = ({
   // ----------------------------------------------------
   const handleSendMessage = async (customText = null) => {
     const textToSend = customText !== null ? customText : chatInput;
-    const hasText = Boolean(textToSend && textToSend.trim());
+    const trimmedText = textToSend ? textToSend.trim() : '';
+    const hasText = Boolean(trimmedText);
     const hasAttachments = selectedAttachments.length > 0;
 
     if ((!hasText && !hasAttachments) || chatLoading) return;
 
+    const attachmentsToSend = [...selectedAttachments];
     const userMsgId = `usr_${Date.now()}`;
     const userMessageObj = {
       id: userMsgId,
       role: 'user',
-      content: textToSend.trim(),
-      attachments: selectedAttachments.map((a) => ({
+      content: trimmedText,
+      attachments: attachmentsToSend.map((a) => ({
         name: a.name,
         size: (a.size / 1024).toFixed(0) + ' KB',
         previewUrl: a.previewUrl,
@@ -334,18 +350,13 @@ const AiTradeCaptureModal = ({
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    setChatMessages((prev) => [...prev, userMessageObj]);
-    setChatInput('');
-    const attachmentsToSend = [...selectedAttachments];
-    setSelectedAttachments([]);
     setChatLoading(true);
-    setIsDirty(true);
 
     try {
       let resData;
       if (attachmentsToSend.length > 0) {
         const formData = new FormData();
-        if (textToSend.trim()) formData.append('message', textToSend.trim());
+        if (trimmedText) formData.append('message', trimmedText);
         formData.append('currentDraft', JSON.stringify(activeDraft || {}));
         attachmentsToSend.forEach((att) => formData.append('images', att.file));
 
@@ -355,11 +366,15 @@ const AiTradeCaptureModal = ({
         resData = res.data;
       } else {
         const res = await api.post('/ai/trade-capture/chat', {
-          message: textToSend.trim(),
+          message: trimmedText,
           currentDraft: activeDraft || {},
         });
         resData = res.data;
       }
+
+      if (customText === null) setChatInput('');
+      setSelectedAttachments([]);
+      setIsDirty(true);
 
       const assistantMsgId = `ast_${Date.now()}`;
 
@@ -403,6 +418,7 @@ const AiTradeCaptureModal = ({
 
         setChatMessages((prev) => [
           ...prev,
+          userMessageObj,
           {
             id: assistantMsgId,
             role: 'assistant',
@@ -448,6 +464,7 @@ const AiTradeCaptureModal = ({
 
         setChatMessages((prev) => [
           ...prev,
+          userMessageObj,
           {
             id: assistantMsgId,
             role: 'assistant',
@@ -462,6 +479,7 @@ const AiTradeCaptureModal = ({
       } else {
         setChatMessages((prev) => [
           ...prev,
+          userMessageObj,
           {
             id: assistantMsgId,
             role: 'assistant',
@@ -744,7 +762,7 @@ const AiTradeCaptureModal = ({
       .find((m) => m.id === msgId)
       ?.trades?.find((t) => t.draftId === draftId);
 
-    if (!card) return;
+    if (!card || card.isSaving || card.isSaved) return;
     const { trade } = card;
 
     if (!trade.tradingAccountId) {
@@ -796,7 +814,7 @@ const AiTradeCaptureModal = ({
 
       const saved = data.savedTrades?.[0];
       setSavedTradeResult(saved || data.savedTrades);
-      setIsDirty(false);
+      setIsDirty(hasUnsavedCards(chatMessages, new Set([draftId])));
       toast.success(data.message || `Saved ${trade.pair} trade to your journal!`);
       if (onTradeSaved) onTradeSaved(saved || data.savedTrades);
 
@@ -880,8 +898,13 @@ const AiTradeCaptureModal = ({
       });
 
       const failedIndices = new Set((data.failedTrades || []).map((f) => f.batchIndex));
+      const newlySavedDraftIds = new Set(
+        unsavedTrades
+          .filter((_, idx) => !failedIndices.has(idx))
+          .map((t) => t.draftId)
+      );
       toast.success(data.message || `Successfully saved ${data.savedCount} trade(s) to your journal!`);
-      if ((data.failedCount || 0) === 0) setIsDirty(false);
+      setIsDirty(hasUnsavedCards(chatMessages, newlySavedDraftIds));
       if (onTradeSaved && data.savedCount > 0) onTradeSaved(data.savedTrades);
 
       setChatMessages((prev) =>
@@ -934,31 +957,35 @@ const AiTradeCaptureModal = ({
   // ----------------------------------------------------
   // Post-Save Journaling Assistant
   // ----------------------------------------------------
-  const handleRequestJournalEnrichment = async (tradeId) => {
-    if (!tradeId) return;
+  const handleRequestJournalEnrichment = async (tradeId, cardNotesBefore = '') => {
+    if (!tradeId || journalLoading) return;
     setJournalLoading(true);
+    const resolvedNotes = cardNotesBefore || activeDraft.notesBefore || '';
 
     try {
       const { data } = await api.post('/ai/trade-capture/journal-assist', {
         tradeId,
-        userNotes: activeDraft.notesBefore || '',
+        userNotes: resolvedNotes,
       });
+      setJournalTarget({ tradeId, notesBefore: resolvedNotes });
       setJournalSuggestions(data.suggestions);
     } catch (err) {
       console.error('Journal assist error:', err);
-      toast.error('Could not generate journal suggestions right now.');
+      toast.error(err.response?.data?.message || 'Could not generate journal suggestions right now.');
     } finally {
       setJournalLoading(false);
     }
   };
 
   const handleApplyJournalEnrichment = async (tradeId) => {
-    if (!tradeId || !journalSuggestions) return;
+    const targetId = journalTarget?.tradeId || tradeId;
+    if (!targetId || !journalSuggestions || enrichingNotes) return;
     setEnrichingNotes(true);
+    const baseNotes = journalTarget?.notesBefore ?? activeDraft.notesBefore ?? '';
 
     try {
       const combinedNotes = [
-        activeDraft.notesBefore,
+        baseNotes,
         journalSuggestions.suggestedEntryReason
           ? `\nEntry Rationale: ${journalSuggestions.suggestedEntryReason}`
           : '',
@@ -976,16 +1003,18 @@ const AiTradeCaptureModal = ({
         .join('\n')
         .trim();
 
-      await api.put(`/trades/${tradeId}`, {
+      await api.put(`/trades/${targetId}`, {
         notesBefore: combinedNotes,
       });
 
       toast.success('Reflections successfully attached to your trade journal!');
+      setJournalTarget(null);
+      setJournalSuggestions(null);
       onClose();
-      navigate(`/trades/${tradeId}`);
+      navigate(`/trades/${targetId}`);
     } catch (err) {
       console.error('Error applying journal enrichment:', err);
-      toast.error('Failed to attach reflections to trade.');
+      toast.error(err.response?.data?.message || 'Failed to attach reflections to trade.');
     } finally {
       setEnrichingNotes(false);
     }
@@ -1012,22 +1041,25 @@ const AiTradeCaptureModal = ({
 
   // Direction-aware Break-Even helper
   const getBeHelper = (trade) => {
-    const entry = Number(trade.entryPrice);
-    const sl = Number(trade.stopLoss);
-    const exit = Number(trade.exitPrice);
-    const pnl = Number(trade.profitLossAmount);
-    const gross = Number(trade.grossProfit);
+    const entry = parseFiniteNum(trade.entryPrice);
+    const sl = parseFiniteNum(trade.stopLoss);
+    const exit = parseFiniteNum(trade.exitPrice);
+    const pnl = parseFiniteNum(trade.profitLossAmount);
+    const gross = parseFiniteNum(trade.grossProfit);
     if (Number.isNaN(entry) || Number.isNaN(sl) || !entry || !sl) return null;
 
-    const isClosed = trade.status === 'CLOSED' || !Number.isNaN(exit);
+    const hasExit = !Number.isNaN(exit);
+    const isClosed = trade.status === 'CLOSED' || hasExit;
     const netLoss = (!Number.isNaN(pnl) && pnl < -3.0) || (!Number.isNaN(gross) && gross < -3.0);
-    const isLossExit = (trade.direction === 'BUY' && !Number.isNaN(exit) && exit < entry - 1e-4) ||
-      (trade.direction === 'SELL' && !Number.isNaN(exit) && exit > entry + 1e-4);
+    const isLossExit = hasExit && (
+      (trade.direction === 'BUY' && exit < entry - 1e-4) ||
+      (trade.direction === 'SELL' && exit > entry + 1e-4)
+    );
 
     if (isClosed && (netLoss || isLossExit)) {
       return {
         type: 'warning',
-        text: `Trade closed at a loss on the loss side of entry (${exit || 'exit'} vs ${entry}) — break-even was not achieved.`,
+        text: `Trade closed at a loss on the loss side of entry (${hasExit ? exit : 'exit'} vs ${entry}) — break-even was not achieved.`,
       };
     }
 
@@ -1275,7 +1307,10 @@ const AiTradeCaptureModal = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setJournalSuggestions(null)}
+                  onClick={() => {
+                    setJournalSuggestions(null);
+                    setJournalTarget(null);
+                  }}
                   className="p-1.5 rounded-lg text-muted hover:text-foreground"
                 >
                   <X size={16} />
@@ -1316,14 +1351,17 @@ const AiTradeCaptureModal = ({
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
                 <button
                   type="button"
-                  onClick={() => setJournalSuggestions(null)}
+                  onClick={() => {
+                    setJournalSuggestions(null);
+                    setJournalTarget(null);
+                  }}
                   className="px-3 py-2 text-xs text-muted hover:text-foreground"
                 >
                   Skip
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleApplyJournalEnrichment(savedTradeResult?.id)}
+                  onClick={() => handleApplyJournalEnrichment(journalTarget?.tradeId || savedTradeResult?.id)}
                   disabled={enrichingNotes}
                   className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-xs transition-all flex items-center gap-1.5"
                 >
@@ -2115,7 +2153,7 @@ const AiTradeCaptureModal = ({
                                       <div className="flex items-center gap-2">
                                         <button
                                           type="button"
-                                          onClick={() => handleRequestJournalEnrichment(actualTradeId)}
+                                          onClick={() => handleRequestJournalEnrichment(actualTradeId, trade.notesBefore || '')}
                                           disabled={journalLoading || !actualTradeId}
                                           className="px-3 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-700 dark:text-indigo-300 font-bold text-xs hover:bg-indigo-500/25 transition-colors flex items-center gap-1.5 disabled:opacity-50"
                                         >

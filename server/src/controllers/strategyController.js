@@ -16,7 +16,8 @@ const getStrategies = async (req, res) => {
     });
     res.json(strategies);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching strategies', error: error.message });
+    console.error('Error fetching strategies:', error);
+    res.status(500).json({ message: 'Error fetching strategies' });
   }
 };
 
@@ -37,7 +38,8 @@ const getStrategyById = async (req, res) => {
     }
     res.json(strategy);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching strategy', error: error.message });
+    console.error('Error fetching strategy:', error);
+    res.status(500).json({ message: 'Error fetching strategy' });
   }
 };
 
@@ -58,7 +60,8 @@ const createStrategy = async (req, res) => {
     });
     res.status(201).json(strategy);
   } catch (error) {
-    res.status(500).json({ message: 'Error creating strategy', error: error.message });
+    console.error('Error creating strategy:', error);
+    res.status(500).json({ message: 'Error creating strategy' });
   }
 };
 
@@ -81,7 +84,8 @@ const updateStrategy = async (req, res) => {
     });
     res.json(strategy);
   } catch (error) {
-    res.status(500).json({ message: 'Error updating strategy', error: error.message });
+    console.error('Error updating strategy:', error);
+    res.status(500).json({ message: 'Error updating strategy' });
   }
 };
 
@@ -102,7 +106,8 @@ const deleteStrategy = async (req, res) => {
     await prisma.strategy.delete({ where: { id: req.params.id } });
     res.json({ message: 'Strategy removed' });
   } catch (error) {
-    res.status(500).json({ message: 'Error deleting strategy', error: error.message });
+    console.error('Error deleting strategy:', error);
+    res.status(500).json({ message: 'Error deleting strategy' });
   }
 };
 

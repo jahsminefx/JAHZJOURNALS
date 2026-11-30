@@ -49,7 +49,7 @@ app.use(helmet({
   contentSecurityPolicy: isProduction ? {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "https://js.paystack.co", "https://js.stripe.com"],
+      scriptSrc: ["'self'", "https://js.paystack.co", "https://js.stripe.com", "https://pagead2.googlesyndication.com"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
       imgSrc: ["'self'", "data:", "blob:", "https://res.cloudinary.com", "https://*.paystack.co", "https://*.paystack.com", "https://images.unsplash.com"],
@@ -95,7 +95,8 @@ app.use(express.json({
   }
 }));
 app.use(cookieParser());
-app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
+const { mountUploadRoutes } = require('./middleware/screenshotUploadAccess');
+mountUploadRoutes(app);
 
 app.use((req, res, next) => {
   if (!unsafeMethods.has(req.method)) {

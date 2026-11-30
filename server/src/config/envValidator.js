@@ -24,6 +24,10 @@ function validateProductionEnv() {
 
   const missingVars = criticalVars.filter((key) => !process.env[key] || process.env[key].trim() === '');
 
+  if (process.env.PAYSTACK_SECRET_KEY && process.env.PAYSTACK_SECRET_KEY.trim() === 'sk_test_example') {
+    missingVars.push('PAYSTACK_SECRET_KEY (placeholder value forbidden in production)');
+  }
+
   // Check if both CREDENTIAL_ENCRYPTION_KEY and JWT_SECRET are missing
   if (!process.env.CREDENTIAL_ENCRYPTION_KEY && !process.env.JWT_SECRET) {
     missingVars.push('CREDENTIAL_ENCRYPTION_KEY (or JWT_SECRET)');

@@ -6,6 +6,7 @@ const {
   getDashboardMetrics,
   getUsers,
   updateUserRole,
+  updateUserStatus,
   getSystemHealth,
   getAuditLogs,
   testAdminEmail,
@@ -143,6 +144,7 @@ router.get('/dashboard', authorize('SUPER_ADMIN', 'ADMIN'), getDashboardMetrics)
 // User Management
 router.get('/users', authorize('SUPER_ADMIN', 'ADMIN'), getUsers);
 router.patch('/users/:id/role', authorize('SUPER_ADMIN'), updateUserRole);
+router.patch('/users/:id/status', authorize('SUPER_ADMIN'), updateUserStatus);
 router.patch('/users/:id/subscription', authorize('SUPER_ADMIN', 'ADMIN'), updateUserSubscriptionDirect);
 
 // System Health & Email Testing

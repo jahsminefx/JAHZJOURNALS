@@ -209,6 +209,6 @@ test('Personal Economic News Alerts Suite', async (t) => {
     assert.equal(formatLeadTimeString(15), '15 minutes');
     assert.equal(formatLeadTimeString(30), '30 minutes');
     assert.equal(formatLeadTimeString(60), '1 hour(s)');
-    assert.equal(formatLeadTimeString(1440), '1 hour(s)'); // 24 hours
+    assert.equal(formatLeadTimeString(1440), '24 hours');
   });
 });

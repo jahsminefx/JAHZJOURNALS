@@ -47,6 +47,31 @@ export const DEFAULT_BROKER_PROFILE = {
 };
 
 /**
+ * Normalizes a list of broker profiles, filtering invalid items and ensuring
+ * DEFAULT_BROKER_PROFILE is present.
+ */
+export const normalizeBrokerProfiles = (profiles) => {
+  const valid = Array.isArray(profiles)
+    ? profiles.filter((p) => p && typeof p === 'object' && typeof p.id === 'string' && p.id.trim() && typeof p.name === 'string' && p.name.trim())
+    : [];
+  const hasDefault = valid.some((p) => p.id === DEFAULT_BROKER_PROFILE.id);
+  return hasDefault ? valid : [DEFAULT_BROKER_PROFILE, ...valid];
+};
+
+/**
+ * Syncs normalized broker profiles to localStorage / fallback storage.
+ */
+export const setCachedBrokerProfiles = (profiles) => {
+  const normalized = normalizeBrokerProfiles(profiles);
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+    return normalized;
+  } catch (_) {
+    return normalized;
+  }
+};
+
+/**
  * Returns saved broker profiles
  */
 export const getSavedBrokerProfiles = () => {

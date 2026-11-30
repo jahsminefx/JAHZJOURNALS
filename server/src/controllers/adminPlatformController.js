@@ -1,6 +1,7 @@
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 const { logAudit } = require('../services/auditService');
+const { clearMaintenanceCache } = require('../middleware/maintenanceMiddleware');
 
 const _defaultConfigs = {
    LAUNCH_SETTINGS: {
@@ -34,9 +35,13 @@ const _defaultConfigs = {
    }
 };
 
+const ALLOWED_PLATFORM_CONFIG_KEYS = new Set(Object.keys(_defaultConfigs));
+
 const getPlatformConfig = async (req, res) => {
     try {
-        const configs = await prisma.systemConfig.findMany();
+        const configs = await prisma.systemConfig.findMany({
+           where: { key: { in: Array.from(ALLOWED_PLATFORM_CONFIG_KEYS) } }
+        });
         const configMap = {};
         
         configs.forEach(c => {
@@ -58,8 +63,14 @@ const getPlatformConfig = async (req, res) => {
 
 const updatePlatformConfig = async (req, res) => {
     try {
-        const { key, value } = req.body;
+        const { key, value } = req.body || {};
         if (!key || !value) return res.status(400).json({ message: 'Key and Value arrays required natively' });
+        if (!ALLOWED_PLATFORM_CONFIG_KEYS.has(key)) {
+            return res.status(400).json({ message: 'Invalid platform configuration key.' });
+        }
+        if (typeof value !== 'object' || Array.isArray(value)) {
+            return res.status(400).json({ message: 'Platform configuration value must be a JSON object.' });
+        }
 
         const oldNode = await prisma.systemConfig.findUnique({ where: { key } });
 
@@ -68,6 +79,10 @@ const updatePlatformConfig = async (req, res) => {
             update: { value, updatedBy: req.user.id },
             create: { key, value, updatedBy: req.user.id }
         });
+
+        if (key === 'LAUNCH_SETTINGS') {
+            clearMaintenanceCache();
+        }
 
         await logAudit({
             adminId: req.user.id,
@@ -117,7 +132,9 @@ const getPlatformDashboard = async (req, res) => {
 
 const exportConfig = async (req, res) => {
     try {
-        const configs = await prisma.systemConfig.findMany();
+        const configs = await prisma.systemConfig.findMany({
+           where: { key: { in: Array.from(ALLOWED_PLATFORM_CONFIG_KEYS) } }
+        });
         await logAudit({
             adminId: req.user.id,
             action: 'PLATFORM_EXPORT_CONFIG',
