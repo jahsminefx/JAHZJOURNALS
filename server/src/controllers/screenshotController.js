@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const { canAttachScreenshot } = require('../services/entitlementService');
 const cloudinary = require('../utils/cloudinary');
 const streamifier = require('streamifier');

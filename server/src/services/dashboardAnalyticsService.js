@@ -1,4 +1,3 @@
-const { PrismaClient } = require('@prisma/client');
 const currencyService = require('./fx/currencyService');
 const { isAccountTransactionsEnabled } = require('../config/featureFlags');
 const {
@@ -19,7 +18,7 @@ const {
   round,
 } = require('../utils/dashboardMath');
 
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 
 const sessionLabels = {
   LONDON: 'London',

@@ -1,7 +1,6 @@
 const jwt = require('jsonwebtoken');
-const { PrismaClient } = require('@prisma/client');
 const { isTokenRevoked } = require('../services/tokenRevocationService');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 
 const getJwtSecret = () => {
   if (!process.env.JWT_SECRET) {

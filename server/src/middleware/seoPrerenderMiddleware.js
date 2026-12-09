@@ -1,12 +1,11 @@
 const fs = require('fs');
 const path = require('path');
-const { PrismaClient } = require('@prisma/client');
 const { sanitizeEditorialHtml, escapeJsonLd } = require('../utils/htmlSanitizer');
 
 let prisma = null;
 function getPrismaClient() {
   if (!prisma) {
-    prisma = new PrismaClient();
+    prisma = require('../config/prisma');
   }
   return prisma;
 }

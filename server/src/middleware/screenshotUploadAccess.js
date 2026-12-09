@@ -1,10 +1,9 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
-const { PrismaClient } = require('@prisma/client');
 const { protect } = require('./authMiddleware');
 
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 
 const UPLOADS_ROOT = path.resolve(__dirname, '..', '..', 'uploads');
 const SCREENSHOTS_ROOT = path.resolve(UPLOADS_ROOT, 'screenshots');

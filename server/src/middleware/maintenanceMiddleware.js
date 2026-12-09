@@ -1,7 +1,6 @@
-const { PrismaClient } = require('@prisma/client');
 const jwt = require('jsonwebtoken');
 const { isTokenRevoked } = require('../services/tokenRevocationService');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 
 let cachedMaintenanceMode = false;
 let lastFetchTime = 0;

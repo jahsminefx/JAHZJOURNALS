@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const dailyReviewService = require('../services/dailyReviewService');
 const { enqueueAiJob } = require('../jobs/queues/aiQueue');
 const { checkAiAllowance } = require('../services/entitlementService');

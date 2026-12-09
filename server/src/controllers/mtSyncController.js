@@ -1,7 +1,6 @@
 const crypto = require('crypto');
 const { reconcileAccountBalance } = require('../services/accountBalanceService');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const { canCreateTrades } = require('../services/entitlementService');
 const { sendPushToUser } = require('../services/pushNotificationService');
 const { resolveTradePlannedRiskReward } = require('../utils/tradeCalculations');

@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../../config/prisma');
 
 const sanitizeCustomerContactMessage = (msg) => {
   if (!msg || typeof msg !== 'object') return msg;

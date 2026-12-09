@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const Redis = require('ioredis');
 const { Queue } = require('bullmq');
 const fs = require('fs');

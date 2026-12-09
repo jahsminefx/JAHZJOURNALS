@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 
 const CRAWLER_USER_AGENTS = /facebookexternalhit|twitterbot|whatsapp|telegrambot|linkedinbot|discordbot|slackbot|bingbot|googlebot/i;
 

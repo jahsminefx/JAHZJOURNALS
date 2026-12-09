@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const { getUtcWeekRange } = require('../utils/timezone');
 const { calculateSummary } = require('../services/analyticsService');
 const { resolveTradeRiskReward } = require('../utils/tradeCalculations');

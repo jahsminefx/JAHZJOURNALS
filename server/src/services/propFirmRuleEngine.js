@@ -3,8 +3,7 @@
  * Authoritative, deterministic calculation of drawdown, high-water marks,
  * daily reset boundaries, consistency, and rule compliance.
  */
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const { calculateAccountLedgerSummary, roundMoney } = require('../utils/accountLedgerMath');
 
 const COMPLIANCE_STATUS = {

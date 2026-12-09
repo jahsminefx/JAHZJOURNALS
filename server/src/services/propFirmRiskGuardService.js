@@ -1,5 +1,4 @@
-const propFirmRuleEngine = require('./propFirmRuleEngine');
-const prisma = propFirmRuleEngine.prisma || new (require('@prisma/client').PrismaClient)();
+const prisma = require('../config/prisma');
 
 /**
  * Standard pip sizes for basic monetary risk approximation when not provided directly

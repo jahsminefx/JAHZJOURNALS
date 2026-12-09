@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 
 // Bounded in-memory positive revocation cache so repeated checks avoid DB queries
 const revokedCache = new Map();

@@ -1,6 +1,5 @@
 const path = require('path');
 const fs = require('fs');
-const { PrismaClient } = require('@prisma/client');
 const cloudinary = require('../utils/cloudinary');
 const streamifier = require('streamifier');
 const { invalidateBlogCache } = require('../middleware/seoPrerenderMiddleware');
@@ -11,7 +10,7 @@ const {
   dispatchUnreadBlogPostReminders,
 } = require('../services/blogNotificationService');
 
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 
 const VALID_CTA_DESTINATIONS = new Set([
   '/risk-calculator',

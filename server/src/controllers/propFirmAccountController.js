@@ -203,8 +203,7 @@ const addProgressSnapshot = async (req, res) => {
 const { getPropFirmComplianceReport } = require('../services/propFirmRuleEngine');
 const propFirmRiskGuard = require('../services/propFirmRiskGuardService');
 const propFirmPayoutService = require('../services/propFirmPayoutService');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 
 const getCompliance = async (req, res) => {
   try {

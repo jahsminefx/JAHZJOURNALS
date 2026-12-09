@@ -1,7 +1,6 @@
 const crypto = require('crypto');
 const contactService = require('../services/communications/contactService');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const cleanString = (value, maxLength) => String(value || '').trim().slice(0, maxLength);

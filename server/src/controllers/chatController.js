@@ -4,8 +4,7 @@ const { checkAiAllowance } = require('../services/entitlementService');
 const { buildDashboardAnalytics } = require('../services/dashboardAnalyticsService');
 const { getPropFirmComplianceReport } = require('../services/propFirmRuleEngine');
 const { evaluateProposedTrade } = require('../services/propFirmRiskGuardService');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 
 let supportDocs = [];
 try { supportDocs = require('../utils/supportDocs.json').topics; } catch(e) {}

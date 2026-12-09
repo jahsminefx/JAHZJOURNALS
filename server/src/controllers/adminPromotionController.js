@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const { logAudit } = require('../services/auditService');
 const { dispatchPromotionNotifications } = require('../services/promotionService');
 const { sweepAndDowngradeExpiredPromotions } = require('../services/subscriptionCron');

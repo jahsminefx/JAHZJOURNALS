@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const { normalizeTradeResult, detectTradingSession, resolveTradeRiskReward, getTradingSessionLabel } = require('../utils/tradeCalculations');
 const { calculatePips } = require('../utils/pipCalculator');
 const currencyService = require('./fx/currencyService');

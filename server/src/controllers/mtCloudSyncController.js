@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const { encryptCredential, decryptCredential } = require('../utils/cryptoUtils');
 const { canCreateTrades, canConnectCloudSyncAccount, hasFeatureAccess } = require('../services/entitlementService');
 const { getEffectivePlanKey, buildLimitReachedPayload } = require('../config/plans');

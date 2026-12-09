@@ -1,11 +1,10 @@
-const { PrismaClient } = require('@prisma/client');
 const currencyService = require('../services/fx/currencyService');
 const { calculatePips } = require('../utils/pipCalculator');
 const { parseRiskRewardInput, resolveTradePlannedRiskReward } = require('../utils/tradeCalculations');
 const { classifyTrade } = require('../services/tradeClassificationService');
 const { buildAudienceSafeTradeSnapshot } = require('./cohortSharingController');
 
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 
 /**
  * Automatically syncs any CohortTradeShare records linked to a mentor's trade

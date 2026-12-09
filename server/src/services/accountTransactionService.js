@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const defaultPrisma = new PrismaClient();
+const defaultPrisma = require('../config/prisma');
 const currencyService = require('./fx/currencyService');
 const { reconcileAccountBalance } = require('./accountBalanceService');
 const { isClosedTrade } = require('../utils/dashboardMath');

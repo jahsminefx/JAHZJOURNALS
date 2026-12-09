@@ -1,7 +1,6 @@
 const csv = require('csv-parser');
 const streamifier = require('streamifier');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const { canCreateTrades } = require('../services/entitlementService');
 const {
   classifyTrade,

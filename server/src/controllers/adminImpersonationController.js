@@ -1,6 +1,5 @@
 const crypto = require('crypto');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const jwt = require('jsonwebtoken');
 const { getAuthCookieOptions, getClearCookieOptions } = require('../utils/cookieOptions');
 const { logAudit } = require('../services/auditService');
