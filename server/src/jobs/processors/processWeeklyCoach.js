@@ -116,6 +116,15 @@ ${behaviorPatterns.length > 0 ? behaviorPatterns.map(p => '- ' + p).join('\n') :
       data: { aiSummary: JSON.stringify(result.data) }
     });
 
+    if (userId) {
+      const { notifyAiWeeklyCoachCompleted } = require('../../services/aiNotificationService');
+      notifyAiWeeklyCoachCompleted({
+        userId,
+        requestId: aiRequestId,
+        weeklyReviewId,
+      }).catch((e) => console.warn('[AI WeeklyCoach] Notification warning:', e.message));
+    }
+
   } catch (error) {
     console.error('[Process Weekly Coach Error]', error);
     await prisma.aiRequest.update({

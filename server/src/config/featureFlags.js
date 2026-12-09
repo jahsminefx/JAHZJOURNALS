@@ -63,8 +63,109 @@ const requireAccountTransactionsEnabled = (req, res, next) => {
   return next();
 };
 
+const parseBooleanFlag = (value) => {
+  const normalized = normalizeFlagValue(value);
+  if (normalized === 'false' || normalized === '0') return false;
+  if (normalized === 'true' || normalized === '1') return true;
+  return undefined;
+};
+
+const isNotificationsV2Enabled = () => {
+  const parsed = parseBooleanFlag(process.env.NOTIFICATIONS_V2_ENABLED);
+  return parsed !== undefined ? parsed : true;
+};
+
+const isNotificationPushEnabled = () => {
+  const parsed = parseBooleanFlag(process.env.NOTIFICATION_PUSH_ENABLED);
+  return parsed !== undefined ? parsed : true;
+};
+
+const isNotificationPushDryRun = () => {
+  const parsed = parseBooleanFlag(process.env.NOTIFICATION_PUSH_DRY_RUN);
+  return parsed === true;
+};
+
+const isNotificationCategoryFeatureEnabled = (category) => {
+  if (!isNotificationsV2Enabled()) return false;
+  if (!category) return true;
+  const envKey = `NOTIF_CATEGORY_${String(category).toUpperCase()}_ENABLED`;
+  const parsed = parseBooleanFlag(process.env[envKey]);
+  return parsed !== undefined ? parsed : true;
+};
+
+const parseCohortDiscussionsAllowlist = () => String(process.env.COHORT_DISCUSSIONS_ALLOWLIST || '')
+  .split(',')
+  .map((item) => item.trim().toLowerCase())
+  .filter(Boolean);
+
+const getCohortDiscussionsFlagMode = () => {
+  const raw = normalizeFlagValue(process.env.COHORT_DISCUSSIONS_ENABLED);
+  if (raw === 'false' || raw === '0') return 'DISABLED';
+  if (raw === 'true' || raw === '1') return 'ENABLED';
+  if (raw === 'allowlist' || raw === 'canary') return 'ALLOWLIST';
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') return 'ALLOWLIST_DEFAULT';
+  return 'ENABLED_DEFAULT';
+};
+
+/**
+ * Reversible feature gate for Academy Cohort Discussions (v1).
+ * - COHORT_DISCUSSIONS_ENABLED=false/0 -> disabled globally
+ * - COHORT_DISCUSSIONS_ENABLED=true/1  -> enabled for cohorts unless group.discussionEnabled === false
+ * - COHORT_DISCUSSIONS_ENABLED=allowlist/canary (or unset in production) -> enabled only for cohort IDs listed in COHORT_DISCUSSIONS_ALLOWLIST
+ * - Unset in development/test -> enabled unless group.discussionEnabled === false
+ */
+const isCohortDiscussionsEnabled = (cohortId = null, groupRecord = null) => {
+  if (groupRecord && groupRecord.discussionEnabled === false) {
+    return false;
+  }
+
+  const raw = normalizeFlagValue(process.env.COHORT_DISCUSSIONS_ENABLED);
+  if (raw === 'false' || raw === '0') {
+    return false;
+  }
+  if (raw === 'true' || raw === '1') {
+    return true;
+  }
+
+  const isProduction = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+  if (raw === 'allowlist' || raw === 'canary' || isProduction) {
+    const allowlist = parseCohortDiscussionsAllowlist();
+    if (!cohortId) {
+      return allowlist.length > 0;
+    }
+    return allowlist.includes(String(cohortId).trim().toLowerCase());
+  }
+
+  return true;
+};
+
+const getCohortDiscussionsFlagStatus = (cohortId = null, groupRecord = null) => ({
+  mode: getCohortDiscussionsFlagMode(),
+  enabled: isCohortDiscussionsEnabled(cohortId, groupRecord),
+  allowlistCount: parseCohortDiscussionsAllowlist().length,
+});
+
+const requireCohortDiscussionsEnabled = (req, res, next) => {
+  const cohortId = req.params?.groupId || req.body?.mentorGroupId || null;
+  if (!isCohortDiscussionsEnabled(cohortId)) {
+    return res.status(503).json({
+      error: 'FEATURE_DISABLED',
+      message: 'Cohort Discussion is currently disabled for this cohort.',
+    });
+  }
+  return next();
+};
+
 module.exports = {
   getAccountTransactionsFlagMode,
   isAccountTransactionsEnabled,
   requireAccountTransactionsEnabled,
+  isNotificationsV2Enabled,
+  isNotificationPushEnabled,
+  isNotificationPushDryRun,
+  isNotificationCategoryFeatureEnabled,
+  getCohortDiscussionsFlagMode,
+  isCohortDiscussionsEnabled,
+  getCohortDiscussionsFlagStatus,
+  requireCohortDiscussionsEnabled,
 };

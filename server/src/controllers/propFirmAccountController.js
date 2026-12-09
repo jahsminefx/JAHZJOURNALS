@@ -187,6 +187,12 @@ const addProgressSnapshot = async (req, res) => {
       return res.status(404).json({ message: 'We couldn\'t find your prop-firm account.' });
     }
 
+    const { evaluateAndNotifyPropFirmRisk } = require('../services/propFirmNotificationService');
+    evaluateAndNotifyPropFirmRisk({
+      tradingAccountId: account.tradingAccountId,
+      userId: req.user.id,
+    }).catch((e) => console.warn('[PropFirmSnapshot] Alert warning:', e.message));
+
     res.status(201).json(snapshot);
   } catch (error) {
     console.error(error);
@@ -299,6 +305,14 @@ const advancePhase = async (req, res) => {
         },
       });
     });
+
+    const { notifyPropFirmPhaseMilestone } = require('../services/propFirmNotificationService');
+    notifyPropFirmPhaseMilestone({
+      userId: req.user.id,
+      tradingAccountId: id,
+      phaseNumber: nextPhase ? nextPhase.phaseNumber : currentPhase.phaseNumber,
+      newStatus: nextPhase ? 'PHASE_ADVANCED' : 'CHALLENGE_PASSED',
+    }).catch((e) => console.warn('[PropFirmAdvancePhase] Alert warning:', e.message));
 
     const updatedCompliance = await getPropFirmComplianceReport(req.user.id, id);
     return res.json({

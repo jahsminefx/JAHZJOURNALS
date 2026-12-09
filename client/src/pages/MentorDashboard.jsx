@@ -19,11 +19,14 @@ import { dialog } from '../components/common/dialog';
 import ImageModal from '../components/common/ImageModal';
 import ShareTradeToCohortModal from '../components/share/ShareTradeToCohortModal';
 import MentorStudentChatPanel from '../components/mentor/MentorStudentChatPanel';
+import CohortDiscussionPanel from '../components/mentor/CohortDiscussionPanel';
 
 const MentorDashboard = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const queryThreadId = searchParams.get('threadId') || null;
+  const querySubTab = searchParams.get('subTab') || 'feed';
 
   const resolveMentorTab = (tabParam) => {
     const raw = String(tabParam || '').toLowerCase();
@@ -33,6 +36,8 @@ const MentorDashboard = () => {
       shares: 'shares',
       trade_shares: 'shares',
       announcements: 'announcements',
+      discussion: 'discussion',
+      discussions: 'discussion',
       messages: 'messages',
       chat: 'messages',
     };
@@ -1477,6 +1482,19 @@ const MentorDashboard = () => {
 
                   <button
                     type="button"
+                    onClick={() => setCohortTab('discussion')}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition ${
+                      cohortTab === 'discussion'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
+                        : 'text-muted hover:text-foreground hover:bg-surface-muted border border-transparent'
+                    }`}
+                  >
+                    <MessageSquare size={14} />
+                    <span>Discussion</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => {
                       setCohortTab('messages');
                       fetchChatUnreadCount(activeGroupId);
@@ -2485,7 +2503,20 @@ const MentorDashboard = () => {
                   </div>
                 )}
 
-                {/* TAB 4: 1-ON-1 DIRECT COACHING CHAT */}
+                {/* TAB 4: COHORT DISCUSSION (MODERATED) */}
+                {cohortTab === 'discussion' && (
+                  <div className="space-y-3">
+                    <CohortDiscussionPanel
+                      cohortId={activeGroupId}
+                      cohortName={activeGroup.name}
+                      isMentorView={true}
+                      initialThreadId={queryThreadId}
+                      initialSubTab={querySubTab}
+                    />
+                  </div>
+                )}
+
+                {/* TAB 5: 1-ON-1 DIRECT COACHING CHAT */}
                 {cohortTab === 'messages' && (
                   <div className="space-y-3">
                     <MentorStudentChatPanel

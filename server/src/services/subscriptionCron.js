@@ -225,6 +225,49 @@ const sweepAndDowngradeExpiredPromotions = async (options = {}) => {
 };
 
 /**
+ * Sweeps active auto-renewing subscriptions expiring within 3 days and triggers idempotent renewal reminders.
+ */
+const sweepUpcomingSubscriptionRenewals = async (options = {}) => {
+  const now = options.now instanceof Date ? options.now : new Date();
+  const windowEnd = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+  let remindedCount = 0;
+
+  try {
+    const renewingSubs = await prisma.subscription.findMany({
+      where: {
+        status: 'ACTIVE',
+        autoRenew: true,
+        source: 'PAYMENT',
+        expiresAt: { gt: now, lte: windowEnd },
+      },
+      select: {
+        id: true,
+        userId: true,
+        plan: true,
+        expiresAt: true,
+      },
+    });
+
+    const { notifySubscriptionRenewalReminder } = require('./securityBillingNotificationService');
+    for (const sub of renewingSubs) {
+      const res = await notifySubscriptionRenewalReminder({
+        userId: sub.userId,
+        subscriptionId: sub.id,
+        renewalDate: sub.expiresAt,
+        planName: sub.plan,
+      });
+      if (res && !res.skipped && !res.deduplicated) {
+        remindedCount++;
+      }
+    }
+  } catch (err) {
+    console.warn('[SUBSCRIPTION-CRON] Renewal reminder sweep warning:', err?.message || err);
+  }
+
+  return { remindedCount };
+};
+
+/**
  * Starts automated cron job for subscription & promotion expiration checks.
  * Runs every 10 minutes to catch promotions the moment they expire.
  */
@@ -243,10 +286,20 @@ const startSubscriptionCron = () => {
     }
   });
 
+  // Daily upcoming renewal reminder check at 09:00 UTC
+  cron.schedule('0 9 * * *', async () => {
+    try {
+      await sweepUpcomingSubscriptionRenewals();
+    } catch (e) {
+      console.error('[SUBSCRIPTION-CRON] Error in upcoming renewal reminder sweep:', e);
+    }
+  });
+
   console.log('[SUBSCRIPTION-CRON] Recurring promotion expiry sweeper initialized (every 10m).');
 };
 
 module.exports = {
   startSubscriptionCron,
-  sweepAndDowngradeExpiredPromotions
+  sweepAndDowngradeExpiredPromotions,
+  sweepUpcomingSubscriptionRenewals,
 };

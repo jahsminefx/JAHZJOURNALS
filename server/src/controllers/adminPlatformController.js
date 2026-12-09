@@ -82,6 +82,19 @@ const updatePlatformConfig = async (req, res) => {
 
         if (key === 'LAUNCH_SETTINGS') {
             clearMaintenanceCache();
+            const prevMaint = Boolean(oldNode?.value?.maintenanceMode);
+            const nextMaint = Boolean(value.maintenanceMode);
+            if (prevMaint !== nextMaint) {
+                const { notifyServiceStatusAlert } = require('../services/securityBillingNotificationService');
+                notifyServiceStatusAlert({
+                    incidentKey: `maint_${Date.now()}`,
+                    title: nextMaint ? 'Scheduled Maintenance Active' : 'Platform Service Restored',
+                    message: nextMaint
+                        ? 'JAHZJOURNALS is currently undergoing scheduled maintenance. Live trading journal services will resume shortly.'
+                        : 'Scheduled maintenance is complete and all JAHZJOURNALS workspace features are back online.',
+                    isMaintenance: nextMaint,
+                }).catch((e) => console.warn('[PlatformConfig] Service status alert warning:', e.message));
+            }
         }
 
         await logAudit({

@@ -1,6 +1,14 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
-const notificationService = require('../services/communications/notificationService');
+const crypto = require('crypto');
+const prisma = require('../config/prisma');
+const { logAudit } = require('../services/auditService');
+const {
+  assertAuthorizedCohortMentor,
+  assertActiveStudentInCohort,
+  notifyCohortAnnouncementPublished,
+  notifyCohortResourceShared,
+  notifyCohortDirectMessage,
+  notifyMentorStudentTradeShared,
+} = require('../services/cohortNotificationService');
 const {
   createTradeShareSchema,
   updateTradeShareSchema,
@@ -188,34 +196,6 @@ const verifyMentorCohorts = async (userId, userRole, cohortIds) => {
   });
 
   return groups.length === uniqueIds.length;
-};
-
-/**
- * Helper to notify active students in target cohorts
- */
-const notifyCohortStudents = async (cohortIds, title, message, senderId, actionUrl = '/student-cohorts') => {
-  try {
-    const enrollments = await prisma.mentorStudent.findMany({
-      where: {
-        mentorGroupId: { in: cohortIds },
-        status: 'ACTIVE',
-      },
-      select: { studentId: true },
-    });
-    const studentIds = [...new Set(enrollments.map((e) => e.studentId))].filter((id) => id !== senderId);
-    if (studentIds.length > 0) {
-      await notificationService.sendManualNotification(
-        title,
-        message,
-        studentIds,
-        'MENTOR_UPDATE',
-        senderId,
-        actionUrl
-      );
-    }
-  } catch (err) {
-    console.warn('Cohort notification warning:', err?.message);
-  }
 };
 
 // ==========================================
@@ -435,13 +415,18 @@ const createTradeShare = async (req, res) => {
     });
 
     if (status === 'PUBLISHED') {
-      notifyCohortStudents(
-        targetCohortIds,
-        `New Mentor Trade Shared: ${tradeSnapshot.pair || 'Setup'}`,
-        `${req.user.name || 'Your mentor'} shared a ${tradeSnapshot.pair || ''} ${tradeSnapshot.direction || ''} breakdown with your academy cohort.`,
-        req.user.id,
-        `/student-cohorts?tab=trade_shares&shareId=${tradeShare.id}`
-      );
+      for (const cid of targetCohortIds) {
+        await notifyCohortResourceShared({
+          cohortId: cid,
+          actorId: req.user.id,
+          actorRole: req.user.role,
+          resourceType: 'TRADE_SHARE',
+          resourceId: tradeShare.id,
+          title: `New Mentor Trade Shared: ${tradeSnapshot.pair || 'Setup'}`,
+          pair: tradeSnapshot.pair || null,
+          status: 'PUBLISHED',
+        }).catch((e) => console.warn('Cohort trade share notification warning:', e?.message));
+      }
     }
 
     res.status(201).json({
@@ -683,6 +668,23 @@ const updateTradeShare = async (req, res) => {
       return item;
     });
 
+    const wasDraftShare = existing.status === 'DRAFT';
+    const nextShareTargets = (updated.targets || []).map((t) => t.mentorGroupId);
+    if (wasDraftShare && updated.status === 'PUBLISHED' && nextShareTargets.length > 0) {
+      for (const cid of nextShareTargets) {
+        await notifyCohortResourceShared({
+          cohortId: cid,
+          actorId: req.user.id,
+          actorRole: req.user.role,
+          resourceType: 'TRADE_SHARE',
+          resourceId: updated.id,
+          title: `New Mentor Trade Shared: ${updated.tradeSnapshot?.pair || 'Setup'}`,
+          pair: updated.tradeSnapshot?.pair || null,
+          status: 'PUBLISHED',
+        }).catch((e) => console.warn('Cohort trade share publish notice warning:', e?.message));
+      }
+    }
+
     res.json({ message: 'Trade share updated successfully.', tradeShare: updated });
   } catch (error) {
     console.error('updateTradeShare error:', error);
@@ -856,13 +858,15 @@ const createAnnouncement = async (req, res) => {
     );
 
     if ((status || 'PUBLISHED') === 'PUBLISHED') {
-      notifyCohortStudents(
-        cohortIds,
-        `Academy Announcement: ${title}`,
-        `${req.user.name || 'Your mentor'} posted a new ${category || 'GENERAL'} announcement.`,
-        req.user.id,
-        `/student-cohorts?tab=announcements&cohortId=${cohortIds[0]}`
-      );
+      for (const ann of createdAnnouncements) {
+        await notifyCohortAnnouncementPublished({
+          cohortId: ann.mentorGroupId,
+          actorId: req.user.id,
+          actorRole: req.user.role,
+          announcement: ann,
+          actorName: req.user.name,
+        }).catch((e) => console.warn('Cohort announcement notification warning:', e?.message));
+      }
     }
 
     res.status(201).json({
@@ -903,15 +907,32 @@ const updateAnnouncement = async (req, res) => {
       return res.status(404).json({ message: 'Announcement not found or unauthorized.' });
     }
 
+    const updatePayload = { ...parseResult.data };
+    if (existing.status === 'DRAFT' && updatePayload.status === 'PUBLISHED' && !existing.publishedAt) {
+      updatePayload.publishedAt = new Date();
+    } else if (updatePayload.status === 'ARCHIVED' && !existing.archivedAt) {
+      updatePayload.archivedAt = new Date();
+    }
+
     const updated = await prisma.cohortAnnouncement.update({
       where: { id },
-      data: parseResult.data,
+      data: updatePayload,
       include: {
         mentor: { select: { id: true, name: true, avatarUrl: true } },
         mentorGroup: { select: { id: true, name: true, academyName: true } },
         _count: { select: { readReceipts: true } },
       },
     });
+
+    if (existing.status === 'DRAFT' && updated.status === 'PUBLISHED') {
+      await notifyCohortAnnouncementPublished({
+        cohortId: updated.mentorGroupId,
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        announcement: updated,
+        actorName: req.user.name,
+      }).catch((e) => console.warn('Announcement publish notification warning:', e?.message));
+    }
 
     res.json({ message: 'Announcement updated.', announcement: updated });
   } catch (error) {
@@ -1537,7 +1558,7 @@ const getMyAcademiesOverview = async (req, res) => {
               select: { id: true, name: true, email: true, avatarUrl: true, tradingStyle: true },
             },
             assignments: {
-              where: { status: 'ACTIVE' },
+              where: { status: { in: ['ACTIVE', 'PUBLISHED'] } },
               include: {
                 submissions: { where: { studentId: userId } },
               },
@@ -1775,6 +1796,9 @@ const getDirectMessages = async (req, res) => {
       return res.status(404).json({ message: 'Cohort not found.' });
     }
 
+    const isMentorOwner = group.mentorId === userId;
+    const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+
     const enrollment = await prisma.mentorStudent.findFirst({
       where: {
         mentorGroupId: groupId,
@@ -1786,16 +1810,23 @@ const getDirectMessages = async (req, res) => {
       },
     });
 
+    if (!isMentorOwner && !isAdmin && (studentId !== userId || !enrollment)) {
+      return res.status(403).json({ message: 'Active cohort membership is required to access this conversation.' });
+    }
+
     if (!enrollment) {
       return res.status(404).json({ message: 'Active student enrollment not found in this cohort.' });
     }
 
-    const isMentorOwner = group.mentorId === userId;
-    const isEnrolledStudent = studentId === userId;
-    const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
-
-    if (!isMentorOwner && !isEnrolledStudent && !isAdmin) {
-      return res.status(403).json({ message: 'You are not authorized to access this private conversation.' });
+    if (!isMentorOwner && studentId !== userId && isAdmin) {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'COHORT_ADMIN_OVERRIDE_VIEW_DIRECT_MESSAGES',
+        resource: 'MentorGroup',
+        resourceId: groupId,
+        newValue: { studentId, role: req.user.role },
+        ipAddress: req.ip || null,
+      });
     }
 
     // Mark incoming unread messages as read
@@ -1885,6 +1916,17 @@ const sendDirectMessage = async (req, res) => {
       return res.status(403).json({ message: 'You are not authorized to send messages in this conversation.' });
     }
 
+    if (!isMentorOwner && !isEnrolledStudent && isAdmin) {
+      await logAudit({
+        adminId: userId,
+        action: 'COHORT_ADMIN_OVERRIDE_SEND_DIRECT_MESSAGE',
+        resource: 'MentorGroup',
+        resourceId: groupId,
+        newValue: { studentId, role: req.user.role },
+        ipAddress: req.ip || null,
+      });
+    }
+
     const directMessage = await prisma.mentorDirectMessage.create({
       data: {
         mentorGroupId: groupId,
@@ -1901,19 +1943,15 @@ const sendDirectMessage = async (req, res) => {
       },
     });
 
-    // Notify recipient
-    const recipientId = userId === group.mentorId ? studentId : group.mentorId;
-    const targetActionUrl = userId === group.mentorId
-      ? `/student-cohorts?tab=chat&cohortId=${groupId}`
-      : `/mentor-workspace?tab=messages&cohortId=${groupId}&studentId=${studentId}`;
-    notificationService.sendManualNotification(
-      `New Direct Message in ${group.name}`,
-      `${req.user.name || 'Academy Member'}: "${content.trim().slice(0, 90)}${content.length > 90 ? '...' : ''}"`,
-      [recipientId],
-      'MENTOR_UPDATE',
-      userId,
-      targetActionUrl
-    ).catch((err) => console.warn('Direct message notification warning:', err?.message));
+    // Notify recipient via permission-scoped cohort messenger
+    await notifyCohortDirectMessage({
+      cohortId: groupId,
+      actorId: userId,
+      actorRole: req.user.role,
+      studentId,
+      messageRecord: directMessage,
+      senderName: req.user.name,
+    }).catch((err) => console.warn('Direct message notification warning:', err?.message));
 
     res.status(201).json({
       message: 'Message sent!',
@@ -1925,6 +1963,348 @@ const sendDirectMessage = async (req, res) => {
   }
 };
 
+/**
+ * View single cohort announcement detail (blocked with 403 for removed/pending/unenrolled users)
+ * GET /api/mentors/cohort-announcements/:id
+ */
+const getAnnouncementDetail = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const announcement = await prisma.cohortAnnouncement.findUnique({
+      where: { id },
+      include: {
+        mentor: { select: { id: true, name: true, avatarUrl: true } },
+        mentorGroup: { select: { id: true, name: true, academyName: true, mentorId: true } },
+      },
+    });
+
+    if (!announcement) {
+      return res.status(404).json({ message: 'Announcement not found.' });
+    }
+
+    const isMentorAuthor = announcement.mentorId === req.user.id || announcement.mentorGroup?.mentorId === req.user.id;
+    const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+
+    if (!isMentorAuthor && !isAdmin) {
+      if (announcement.status !== 'PUBLISHED') {
+        return res.status(404).json({ message: 'Announcement not found.' });
+      }
+      const activeEnrollment = await prisma.mentorStudent.findFirst({
+        where: {
+          mentorGroupId: announcement.mentorGroupId,
+          studentId: req.user.id,
+          status: 'ACTIVE',
+        },
+        select: { id: true },
+      });
+      if (!activeEnrollment) {
+        return res.status(403).json({
+          message: 'Active cohort membership is required to view this announcement.',
+        });
+      }
+    }
+
+    return res.json({ announcement });
+  } catch (error) {
+    console.error('getAnnouncementDetail error:', error);
+    return res.status(500).json({ message: 'Failed to fetch announcement detail.' });
+  }
+};
+
+/**
+ * Active student shares a personal trade directly with an authorized cohort mentor
+ * POST /api/mentors/cohorts/:groupId/share-trade
+ */
+const shareStudentTradeWithCohort = async (req, res) => {
+  try {
+    const { groupId } = req.params;
+    const { tradeId, note = null } = req.body || {};
+    const studentId = req.user.id;
+
+    if (!tradeId) {
+      return res.status(400).json({ message: 'tradeId is required.' });
+    }
+
+    // Verify active enrollment in this exact cohort first
+    let membership;
+    try {
+      membership = await assertActiveStudentInCohort(groupId, studentId);
+    } catch (authErr) {
+      return res.status(authErr.statusCode || 403).json({ message: authErr.message });
+    }
+
+    // Verify student owns the trade
+    const trade = await prisma.trade.findFirst({
+      where: {
+        id: tradeId,
+        tradingAccount: { userId: studentId },
+      },
+      select: {
+        id: true,
+        pair: true,
+        direction: true,
+        result: true,
+        status: true,
+      },
+    });
+
+    if (!trade) {
+      return res.status(404).json({ message: 'Trade not found on your account.' });
+    }
+
+    const cleanNote = note !== null && note !== undefined ? String(note).trim() || null : null;
+    const existing = await prisma.studentTradeShare.findUnique({
+      where: {
+        mentorGroupId_tradeId: { mentorGroupId: groupId, tradeId },
+      },
+    });
+
+    let shareRecord;
+    let action = 'SHARED';
+
+    if (!existing) {
+      try {
+        shareRecord = await prisma.studentTradeShare.create({
+          data: {
+            mentorGroupId: groupId,
+            mentorId: membership.mentorGroup.mentorId,
+            studentId,
+            tradeId,
+            note: cleanNote,
+            status: 'SHARED',
+            sharedAt: new Date(),
+          },
+        });
+        action = 'SHARED';
+      } catch (err) {
+        if (err.code === 'P2002') {
+          shareRecord = await prisma.studentTradeShare.findUnique({
+            where: { mentorGroupId_tradeId: { mentorGroupId: groupId, tradeId } },
+          });
+          action = 'SHARED';
+        } else {
+          throw err;
+        }
+      }
+    } else if (existing.status === 'WITHDRAWN') {
+      shareRecord = await prisma.studentTradeShare.update({
+        where: { id: existing.id },
+        data: {
+          note: cleanNote,
+          status: 'SHARED',
+          sharedAt: new Date(),
+          withdrawnAt: null,
+        },
+      });
+      action = 'SHARED';
+    } else if (cleanNote !== (existing.note || null)) {
+      shareRecord = await prisma.studentTradeShare.update({
+        where: { id: existing.id },
+        data: { note: cleanNote },
+      });
+      action = 'UPDATED';
+    } else {
+      shareRecord = existing;
+      action = 'SHARED';
+    }
+
+    const revisionKey =
+      action === 'SHARED'
+        ? `shared_${shareRecord.sharedAt ? new Date(shareRecord.sharedAt).getTime() : 'init'}`
+        : crypto.createHash('sha1').update(JSON.stringify({ note: cleanNote })).digest('hex').slice(0, 16);
+
+    const notifRes = await notifyMentorStudentTradeShared({
+      cohortId: groupId,
+      studentId,
+      trade,
+      shareRecord,
+      action,
+      revisionKey,
+    }).catch((err) => {
+      console.warn('Student trade share notification warning:', err?.message);
+      return null;
+    });
+
+    return res.status(existing ? 200 : 201).json({
+      message: action === 'UPDATED' ? 'Shared trade updated.' : 'Trade shared with your mentor.',
+      share: shareRecord,
+      deduplicated: Boolean(notifRes?.deduplicated),
+    });
+  } catch (error) {
+    console.error('shareStudentTradeWithCohort error:', error);
+    return res.status(500).json({ message: 'Failed to share trade with cohort mentor.' });
+  }
+};
+
+/**
+ * Student updates note on a shared trade and notifies only their cohort mentor
+ * PUT /api/mentors/student-trade-shares/:id
+ */
+const updateStudentTradeShare = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { note } = req.body || {};
+
+    const existing = await prisma.studentTradeShare.findUnique({
+      where: { id },
+      include: {
+        trade: { select: { id: true, pair: true } },
+      },
+    });
+    if (!existing) {
+      return res.status(404).json({ message: 'Shared trade record not found.' });
+    }
+    if (existing.studentId !== req.user.id) {
+      return res.status(403).json({ message: 'Unauthorized to update another student share.' });
+    }
+
+    try {
+      await assertActiveStudentInCohort(existing.mentorGroupId, req.user.id);
+    } catch (authErr) {
+      return res.status(authErr.statusCode || 403).json({ message: authErr.message });
+    }
+
+    const cleanNote = note !== undefined ? String(note || '').trim() || null : existing.note;
+    if (cleanNote === existing.note) {
+      return res.json({ message: 'No changes detected.', share: existing });
+    }
+
+    const updated = await prisma.studentTradeShare.update({
+      where: { id },
+      data: { note: cleanNote },
+    });
+
+    const revisionKey = crypto
+      .createHash('sha1')
+      .update(JSON.stringify({ note: cleanNote }))
+      .digest('hex')
+      .slice(0, 16);
+
+    await notifyMentorStudentTradeShared({
+      cohortId: existing.mentorGroupId,
+      studentId: req.user.id,
+      trade: existing.trade,
+      shareRecord: updated,
+      action: 'UPDATED',
+      revisionKey,
+    }).catch((err) => console.warn('Update student share notification warning:', err?.message));
+
+    return res.json({ message: 'Shared trade note updated.', share: updated });
+  } catch (error) {
+    console.error('updateStudentTradeShare error:', error);
+    return res.status(500).json({ message: 'Failed to update shared trade.' });
+  }
+};
+
+/**
+ * Student withdraws a previously shared trade from mentor review
+ * DELETE /api/mentors/student-trade-shares/:id
+ */
+const withdrawStudentTradeShare = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const existing = await prisma.studentTradeShare.findUnique({
+      where: { id },
+      include: { trade: { select: { id: true, pair: true } } },
+    });
+
+    if (!existing) {
+      return res.status(404).json({ message: 'Shared trade record not found.' });
+    }
+    if (existing.studentId !== req.user.id && req.user.role !== 'ADMIN' && req.user.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ message: 'Unauthorized to withdraw another student share.' });
+    }
+
+    const withdrawnAt = existing.withdrawnAt || new Date();
+    const updated = await prisma.studentTradeShare.update({
+      where: { id },
+      data: {
+        status: 'WITHDRAWN',
+        withdrawnAt,
+      },
+    });
+
+    const revisionKey = `wd_${new Date(withdrawnAt).getTime()}`;
+    await notifyMentorStudentTradeShared({
+      cohortId: existing.mentorGroupId,
+      studentId: existing.studentId,
+      trade: existing.trade,
+      shareRecord: updated,
+      action: 'WITHDRAWN',
+      revisionKey,
+    }).catch(() => {});
+
+    return res.json({ message: 'Shared trade withdrawn.', share: updated });
+  } catch (error) {
+    console.error('withdrawStudentTradeShare error:', error);
+    return res.status(500).json({ message: 'Failed to withdraw shared trade.' });
+  }
+};
+
+/**
+ * Lists student-shared trades in a cohort:
+ * - Authorized Mentor/Admin sees all SHARED student submissions in the cohort
+ * - Active Student sees ONLY their own shared trades (NEVER another student's shared trades)
+ * - Removed, pending, or unenrolled users receive 403
+ * GET /api/mentors/cohorts/:groupId/student-trade-shares
+ */
+const getCohortStudentTradeShares = async (req, res) => {
+  try {
+    const { groupId } = req.params;
+    const userId = req.user.id;
+    const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+
+    const group = await prisma.mentorGroup.findUnique({
+      where: { id: groupId },
+      select: { id: true, mentorId: true },
+    });
+    if (!group) {
+      return res.status(404).json({ message: 'Cohort not found.' });
+    }
+
+    const isCohortMentor = group.mentorId === userId;
+    if (!isCohortMentor && !isAdmin) {
+      const activeEnrollment = await prisma.mentorStudent.findFirst({
+        where: { mentorGroupId: groupId, studentId: userId, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      if (!activeEnrollment) {
+        return res.status(403).json({
+          message: 'Active cohort membership is required to view shared trades.',
+        });
+      }
+    }
+
+    const shares = await prisma.studentTradeShare.findMany({
+      where: {
+        mentorGroupId: groupId,
+        status: 'SHARED',
+        ...(isCohortMentor || isAdmin ? {} : { studentId: userId }),
+      },
+      include: {
+        student: { select: { id: true, name: true, avatarUrl: true } },
+        trade: {
+          select: {
+            id: true,
+            pair: true,
+            direction: true,
+            result: true,
+            status: true,
+            entryTime: true,
+            exitTime: true,
+          },
+        },
+      },
+      orderBy: { sharedAt: 'desc' },
+    });
+
+    return res.json({ shares });
+  } catch (error) {
+    console.error('getCohortStudentTradeShares error:', error);
+    return res.status(500).json({ message: 'Failed to load shared cohort trades.' });
+  }
+};
+
 module.exports = {
   createTradeShare,
   updateTradeShare,
@@ -1932,8 +2312,13 @@ module.exports = {
   getMentorTradeShares,
   createAnnouncement,
   getMentorAnnouncements,
+  getAnnouncementDetail,
   updateAnnouncement,
   deleteAnnouncement,
+  shareStudentTradeWithCohort,
+  updateStudentTradeShare,
+  withdrawStudentTradeShare,
+  getCohortStudentTradeShares,
   getStudentFeed,
   getTradeShareDetail,
   logSharedTradeToStudentJournal,

@@ -897,6 +897,7 @@ const syncMetaTraderBalanceDeals = async (
     const isPropFirm = Boolean(account.isPropFirmAccount || account.accountCategory === 'PROP_FIRM');
     const propFirmPayouts = account.propFirmAccount?.payouts || [];
     let importedCount = 0;
+    let needsReviewCount = 0;
 
     for (const deal of dealsToImport) {
       const idempotencyKey = `mt_balance:${account.id}:${deal.dealId}`;
@@ -945,6 +946,7 @@ const syncMetaTraderBalanceDeals = async (
         } else {
           type = 'WITHDRAWAL';
           payoutClassificationStatus = 'REQUIRES_USER_CONFIRMATION';
+          needsReviewCount += 1;
         }
       }
 
@@ -987,7 +989,7 @@ const syncMetaTraderBalanceDeals = async (
       await reconcileAccountBalance(account.id, tx, { force: true });
     }
 
-    return { importedCount, skippedCount };
+    return { importedCount, skippedCount, needsReviewCount };
   });
 };
 

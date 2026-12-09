@@ -32,16 +32,28 @@ const DashboardTopBar = ({ onOpenDrawer }) => {
     let isMounted = true;
     const checkUnread = async () => {
       try {
-        const res = await api.get('/notifications');
+        const res = await api.get('/notifications/unread-count');
         if (isMounted) {
-          setUnreadCount(res.data.unreadCount || 0);
+          setUnreadCount(res.data?.unreadCount || 0);
         }
       } catch (err) {
         // Silent catch for top bar
       }
     };
+    const handleSyncEvent = (event) => {
+      if (!isMounted) return;
+      if (typeof event?.detail?.unreadCount === 'number') {
+        setUnreadCount(event.detail.unreadCount);
+      } else {
+        checkUnread();
+      }
+    };
     if (user) checkUnread();
-    return () => { isMounted = false; };
+    window.addEventListener('jahzjournal:notifications-updated', handleSyncEvent);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('jahzjournal:notifications-updated', handleSyncEvent);
+    };
   }, [user, location.pathname]);
 
   const getPageTitle = () => {

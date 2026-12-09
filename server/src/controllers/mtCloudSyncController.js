@@ -25,17 +25,29 @@ const getNum = (val) => {
 
 const runPostSyncBalanceImport = async ({ account, balanceDeals, liveBalance }) => {
   if (!isAccountTransactionsEnabled({ id: account.userId }) || !Array.isArray(balanceDeals) || balanceDeals.length === 0) {
-    return { importedCount: 0, skippedCount: 0 };
+    return { importedCount: 0, skippedCount: 0, needsReviewCount: 0 };
   }
   try {
-    return await syncMetaTraderBalanceDeals({
+    const res = await syncMetaTraderBalanceDeals({
       accountId: account.id,
       balanceDeals,
       liveBalance,
     });
+    if (res && (res.importedCount > 0 || res.needsReviewCount > 0)) {
+      const { notifyBrokerCashflowImport } = require('../services/accountNotificationService');
+      const batchKey = `${account.id}_${balanceDeals[0]?.ticket || balanceDeals[0]?.id || res.importedCount}`;
+      notifyBrokerCashflowImport({
+        userId: account.userId,
+        accountId: account.id,
+        importedCount: res.importedCount || 0,
+        needsReviewCount: res.needsReviewCount || 0,
+        syncBatchKey: batchKey,
+      }).catch((e) => console.warn('[MT Cloud Sync] Cashflow notification warning:', e.message));
+    }
+    return res;
   } catch (err) {
     console.error('[MT Cloud Sync] Error importing DEAL_TYPE_BALANCE entries:', err);
-    return { importedCount: 0, skippedCount: 0 };
+    return { importedCount: 0, skippedCount: 0, needsReviewCount: 0 };
   }
 };
 
@@ -133,6 +145,13 @@ const syncAccountTrades = async (accountId, { isCronJob = false } = {}) => {
           cloudError: 'Broker rejected login or terminal is disconnected. Please verify your investor password and reconnect.',
         },
       });
+      const { notifyAccountSyncIssue } = require('../services/accountNotificationService');
+      notifyAccountSyncIssue({
+        userId: account.userId,
+        accountId: account.id,
+        accountName: account.name || 'Trading Account',
+        status: 'DISCONNECTED',
+      }).catch((e) => console.warn('[MT Cloud Sync] Disconnect alert warning:', e.message));
       return {
         success: false,
         importedCount: 0,
@@ -525,37 +544,32 @@ const syncAccountTrades = async (accountId, { isCronJob = false } = {}) => {
 
   if (pendingNewTrades.length > 0 || tradesToEnrich.length > 0) {
     try {
-      const { sendPushToUser } = require('../services/pushNotificationService');
+      const { notifyBrokerTradeSync } = require('../services/accountNotificationService');
+      const { evaluateAndNotifyPropFirmRisk } = require('../services/propFirmNotificationService');
       const newCount = pendingNewTrades.length;
       const enrichedCount = tradesToEnrich.length;
-      let pushMsg = `${newCount} new trade(s) automatically logged from MetaTrader.`;
+      let syncMsg = `${newCount} new trade(s) automatically logged from MetaTrader.`;
       if (newCount > 0 && enrichedCount > 0) {
-        pushMsg = `${newCount} new trade(s) logged & ${enrichedCount} trade(s) updated from MetaTrader.`;
+        syncMsg = `${newCount} new trade(s) logged & ${enrichedCount} trade(s) updated from MetaTrader.`;
       } else if (newCount === 0 && enrichedCount > 0) {
-        pushMsg = `${enrichedCount} trade(s) updated from MetaTrader.`;
+        syncMsg = `${enrichedCount} trade(s) updated from MetaTrader.`;
       }
 
-      sendPushToUser(account.userId, {
-        title: `⚡ MetaTrader Cloud Sync`,
-        message: pushMsg,
-        url: `/trades`,
-        category: 'TRADE_SYNC',
-        timestamp: new Date().toISOString(),
-      }).catch((err) => console.error('Cloud MT sync push error:', err));
+      notifyBrokerTradeSync({
+        userId: account.userId,
+        accountId: account.id,
+        newCount,
+        updatedCount: enrichedCount,
+        title: 'MetaTrader Cloud Sync',
+        message: syncMsg,
+      }).catch((err) => console.error('Cloud MT sync notification error:', err));
 
-      prisma.notification.create({
-        data: {
-          userId: account.userId,
-          type: 'TRADE_SYNC',
-          category: 'TRADE',
-          title: `⚡ MetaTrader Cloud Sync`,
-          message: pushMsg,
-          actionUrl: `/trades`,
-          isGlobal: false,
-        },
-      }).catch((err) => console.error('Failed to create in-app notification for cloud sync:', err));
+      evaluateAndNotifyPropFirmRisk({
+        tradingAccountId: account.id,
+        userId: account.userId,
+      }).catch((err) => console.warn('Cloud MT prop-firm risk alert warning:', err.message));
     } catch (pushErr) {
-      console.error('Failed sending cloud sync push notification:', pushErr);
+      console.error('Failed sending cloud sync notification:', pushErr);
     }
   }
 
@@ -971,6 +985,14 @@ const syncAllCloudAccounts = async () => {
           where: { id: account.id },
           data: { cloudError: `Auto-sync failed: ${accountError.message}` },
         }).catch(() => {}); // Don't let meta-error crash the loop
+
+        const { notifyAccountSyncIssue } = require('../services/accountNotificationService');
+        notifyAccountSyncIssue({
+          userId: account.userId,
+          accountId: account.id,
+          accountName: account.name || 'Trading Account',
+          status: 'FAILING',
+        }).catch(() => {});
       }
     }
 

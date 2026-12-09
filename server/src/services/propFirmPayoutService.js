@@ -139,6 +139,15 @@ async function requestPayout(tradingAccountId, userId, payload) {
     },
   });
 
+  const { notifyPropFirmPayoutEvent } = require('./propFirmNotificationService');
+  notifyPropFirmPayoutEvent({
+    userId,
+    tradingAccountId,
+    payoutId: payout.id,
+    status: 'REQUESTED',
+    isManualRequest: true,
+  }).catch((e) => console.warn('[PropFirmPayout] Request alert warning:', e.message));
+
   return payout;
 }
 
@@ -146,7 +155,8 @@ async function requestPayout(tradingAccountId, userId, payload) {
  * Update payout status (e.g. approve, mark paid, reject, or upload certificate)
  */
 async function updatePayout(payoutId, userId, payload) {
-  return prisma.$transaction(async (tx) => {
+  let metaForNotification = null;
+  const updated = await prisma.$transaction(async (tx) => {
     const existing = await tx.propFirmPayout.findFirst({
       where: {
         id: payoutId,
@@ -273,8 +283,26 @@ async function updatePayout(payoutId, userId, payload) {
       }
     }
 
+    if (payload.status && nextStatus !== existing.status) {
+      metaForNotification = {
+        userId,
+        tradingAccountId: tradingAccount?.id || null,
+        payoutId: updated.id,
+        status: nextStatus,
+      };
+    }
+
     return updated;
   });
+
+  if (metaForNotification) {
+    const { notifyPropFirmPayoutEvent } = require('./propFirmNotificationService');
+    notifyPropFirmPayoutEvent(metaForNotification).catch((e) =>
+      console.warn('[PropFirmPayout] Status alert warning:', e.message)
+    );
+  }
+
+  return updated;
 }
 
 module.exports = {

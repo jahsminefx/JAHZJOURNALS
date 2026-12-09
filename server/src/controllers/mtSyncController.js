@@ -218,33 +218,29 @@ const handleMtSyncWebhook = async (req, res) => {
           });
         }
 
-        const notifTitle = isClosed ? `🏁 MT Trade Logged: ${pair} (${classification.result})` : `📈 MT Trade Synced: ${pair} ${direction}`;
+        const notifTitle = isClosed
+          ? `MT Trade Logged: ${pair} (${classification.result})`
+          : `MT Trade Synced: ${pair} ${direction}`;
         const notifMsg = isClosed
-          ? `${pair} ${direction} ${lotSize ? lotSize + ' lots' : ''} closed on ${account.name}. P&L: ${netProfit >= 0 ? '+' : ''}$${netProfit.toFixed(2)}`
-          : `${pair} ${direction} ${lotSize ? lotSize + ' lots' : ''} logged on ${account.name} @ ${entryPrice || 'market'}.`;
-        const notifUrl = `/trades/${newTrade.id}`;
+          ? `${pair} ${direction} closed on ${account.name}. Open JAHZJOURNALS to review execution details.`
+          : `${pair} ${direction} synced on ${account.name}. Open JAHZJOURNALS to add notes or review.`;
 
-        // Send instant Push Notification for synced trade
-        sendPushToUser(account.userId, {
+        const { notifyBrokerTradeSync } = require('../services/accountNotificationService');
+        const { evaluateAndNotifyPropFirmRisk } = require('../services/propFirmNotificationService');
+        notifyBrokerTradeSync({
+          userId: account.userId,
+          accountId: account.id,
+          newCount: 1,
+          tradeId: newTrade.id,
           title: notifTitle,
           message: notifMsg,
-          url: notifUrl,
-          category: 'TRADE_SYNC',
-          timestamp: now.toISOString()
-        }).catch(err => console.error('MT sync push error:', err));
+          syncKey: `mt_sync_new_${newTrade.id}`,
+        }).catch((err) => console.error('MT sync notification error:', err));
 
-        // Create in-app notification
-        prisma.notification.create({
-          data: {
-            userId: account.userId,
-            type: 'TRADE_SYNC',
-            category: 'TRADE',
-            title: notifTitle,
-            message: notifMsg,
-            actionUrl: notifUrl,
-            isGlobal: false
-          }
-        }).catch(err => console.error('Failed to create in-app notification for MT trade:', err));
+        evaluateAndNotifyPropFirmRisk({
+          tradingAccountId: account.id,
+          userId: account.userId,
+        }).catch((err) => console.warn('MT sync prop-firm risk alert warning:', err.message));
 
         processedCount++;
       } else {
@@ -386,29 +382,25 @@ const handleMtSyncWebhook = async (req, res) => {
 
         // Notify user if trade closed in this sync update
         if (nowClosing) {
-          const closeTitle = `🏁 MT Trade Closed: ${existingTrade.pair} (${classification.result})`;
-          const closeMsg = `${existingTrade.pair} ${existingTrade.direction} closed on ${account.name}. P&L: ${netProfit >= 0 ? '+' : ''}$${netProfit.toFixed(2)}`;
-          const closeUrl = `/trades/${existingTrade.id}`;
+          const closeTitle = `MT Trade Closed: ${existingTrade.pair} (${classification.result})`;
+          const closeMsg = `${existingTrade.pair} ${existingTrade.direction} closed on ${account.name}. Open JAHZJOURNALS to review outcome and compliance.`;
 
-          sendPushToUser(account.userId, {
+          const { notifyBrokerTradeSync } = require('../services/accountNotificationService');
+          const { evaluateAndNotifyPropFirmRisk } = require('../services/propFirmNotificationService');
+          notifyBrokerTradeSync({
+            userId: account.userId,
+            accountId: account.id,
+            updatedCount: 1,
+            tradeId: existingTrade.id,
             title: closeTitle,
             message: closeMsg,
-            url: closeUrl,
-            category: 'TRADE_SYNC',
-            timestamp: now.toISOString(),
-          }).catch(err => console.error('MT close push error:', err));
+            syncKey: `mt_sync_close_${existingTrade.id}_${now.toISOString().slice(0, 13)}`,
+          }).catch((err) => console.error('MT close notification error:', err));
 
-          prisma.notification.create({
-            data: {
-              userId: account.userId,
-              type: 'TRADE_SYNC',
-              category: 'TRADE',
-              title: closeTitle,
-              message: closeMsg,
-              actionUrl: closeUrl,
-              isGlobal: false,
-            },
-          }).catch(err => console.error('Failed to log closed trade notification to DB:', err));
+          evaluateAndNotifyPropFirmRisk({
+            tradingAccountId: account.id,
+            userId: account.userId,
+          }).catch((err) => console.warn('MT close prop-firm risk alert warning:', err.message));
         }
 
         updatedCount++;

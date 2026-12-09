@@ -39,6 +39,13 @@ const processEdgeFinder = async ({ aiRequestId, userId }) => {
           completedAt: new Date()
         }
       });
+      if (userId) {
+        const { notifyAiEdgeFinderNeedsTrades } = require('../../services/aiNotificationService');
+        notifyAiEdgeFinderNeedsTrades({
+          userId,
+          closedTradeCount: Array.isArray(trades) ? trades.filter((t) => t.status === 'CLOSED').length : 0,
+        }).catch(() => {});
+      }
       return;
     }
 
@@ -85,6 +92,14 @@ ${candidates.map((edge, i) => `Edge ${i+1}: [ ${edge.combination} ]
         outputTokens: result.usage?.completion_tokens,
       }
     });
+
+    if (userId) {
+      const { notifyAiEdgeFinderCompleted } = require('../../services/aiNotificationService');
+      notifyAiEdgeFinderCompleted({
+        userId,
+        requestId: aiRequestId,
+      }).catch((e) => console.warn('[AI EdgeFinder] Notification warning:', e.message));
+    }
 
   } catch (error) {
     console.error('[Process Edge Finder Error]', error);

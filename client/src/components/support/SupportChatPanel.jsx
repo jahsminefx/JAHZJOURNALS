@@ -114,15 +114,24 @@ export default function SupportChatPanel({
 
   // Check push notification permission state
   useEffect(() => {
+    let mounted = true;
     if (isPushNotificationSupported()) {
-      setPushState(getPushPermissionState());
+      Promise.resolve(getPushPermissionState())
+        .then((state) => {
+          if (mounted) setPushState(state);
+        })
+        .catch(() => {});
     }
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const handleEnablePush = async () => {
     try {
       await enablePushNotifications();
-      setPushState(getPushPermissionState());
+      const nextState = await getPushPermissionState();
+      setPushState(nextState);
       toast.success('Instant browser push alerts activated!');
     } catch (err) {
       toast.error('Failed to enable push notifications: ' + (err.message || 'Permission denied'));

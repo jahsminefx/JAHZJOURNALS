@@ -1,17 +1,28 @@
 const announcementService = require('../services/communications/announcementService');
 
-// GET /api/announcements - Get active published announcements for current user
-const getUserAnnouncements = async (req, res) => {
+exports.getUserAnnouncements = async (req, res) => {
   try {
-    const userId = req.user?.id || null;
-    const announcements = await announcementService.getActiveAnnouncementsForUser(userId);
-    res.json(announcements);
+    const location = req.query?.location ? String(req.query.location) : null;
+    const announcements = await announcementService.getActiveAnnouncementsForUser(req.user || null, {
+      location,
+    });
+    return res.json({ announcements });
   } catch (error) {
-    console.error('Error fetching user announcements:', error);
-    res.status(500).json({ message: 'Failed to fetch announcements' });
+    console.error('getUserAnnouncements error:', error);
+    return res.status(500).json({ message: 'Failed to load announcements' });
   }
 };
 
-module.exports = {
-  getUserAnnouncements,
+exports.dismissUserAnnouncement = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await announcementService.dismissAnnouncementForUser(id, req.user.id);
+    if (!result) {
+      return res.status(404).json({ message: 'Announcement not found' });
+    }
+    return res.json({ success: true, dismissal: result });
+  } catch (error) {
+    console.error('dismissUserAnnouncement error:', error);
+    return res.status(500).json({ message: 'Failed to dismiss announcement' });
+  }
 };

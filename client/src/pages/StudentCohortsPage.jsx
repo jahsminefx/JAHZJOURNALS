@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import Button from '../components/Button';
 import { useAuth } from '../context/useAuth';
 import MentorStudentChatPanel from '../components/mentor/MentorStudentChatPanel';
+import CohortDiscussionPanel from '../components/mentor/CohortDiscussionPanel';
 
 const SECONDARY_TABS = [
   { id: 'risk_guard', label: 'Risk Guard', icon: ShieldAlert },
@@ -32,6 +33,8 @@ const StudentCohortsPage = () => {
       shares: 'trade_shares',
       trades: 'trade_shares',
       announcements: 'announcements',
+      discussion: 'discussion',
+      discussions: 'discussion',
       chat: 'chat',
       messages: 'chat',
       my_reviews: 'my_reviews',
@@ -604,6 +607,19 @@ const StudentCohortsPage = () => {
 
               <button
                 type="button"
+                onClick={() => setActiveTab('discussion')}
+                className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border ${
+                  activeTab === 'discussion'
+                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 shadow-2xs'
+                    : 'border-transparent text-muted hover:text-foreground hover:bg-surface-muted'
+                }`}
+              >
+                <MessageSquare size={14} />
+                <span>Discussion</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setActiveTab('my_reviews')}
                 className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border ${
                   activeTab === 'my_reviews'
@@ -691,6 +707,27 @@ const StudentCohortsPage = () => {
               )}
             </div>
           </div>
+
+          {/* TAB: COHORT DISCUSSION */}
+          {activeTab === 'discussion' && (
+            <div className="space-y-3">
+              <CohortDiscussionPanel
+                cohortId={
+                  activeCohort?.id ||
+                  (selectedCohortFilter !== 'ALL'
+                    ? selectedCohortFilter
+                    : memberships[0]?.mentorGroup?.id)
+                }
+                cohortName={
+                  activeCohort?.name ||
+                  memberships[0]?.mentorGroup?.name ||
+                  'Academy Cohort'
+                }
+                isMentorView={false}
+                initialThreadId={searchParams.get('threadId') || null}
+              />
+            </div>
+          )}
 
           {/* TAB: 1-ON-1 MENTOR CHAT */}
           {activeTab === 'chat' && (

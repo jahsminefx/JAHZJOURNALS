@@ -215,6 +215,13 @@ const handleChatTradeCapture = async (req, res) => {
             validCandidates[idx].duplicateReasonInBatch = crossCheck.duplicateReason;
           });
 
+          const { notifyAiTradeCaptureCompleted } = require('../services/aiNotificationService');
+          notifyAiTradeCaptureCompleted({
+            userId,
+            requestId: `cap_batch_${Date.now()}_${validCandidates.length}`,
+            importedCount: validCandidates.length,
+          }).catch(() => {});
+
           return res.json({
             success: true,
             isBatch: true,
@@ -224,6 +231,13 @@ const handleChatTradeCapture = async (req, res) => {
             assistantReply: `I found ${validCandidates.length} trades in your screenshot. Review each card below before saving.`,
           });
         }
+
+        const { notifyAiTradeCaptureCompleted } = require('../services/aiNotificationService');
+        notifyAiTradeCaptureCompleted({
+          userId,
+          requestId: `cap_single_${Date.now()}`,
+          importedCount: 1,
+        }).catch(() => {});
 
         return res.json({
           success: true,
@@ -253,6 +267,15 @@ const handleChatTradeCapture = async (req, res) => {
       });
 
       const validCount = batchResults.filter((b) => b.candidateTrade !== null).length;
+
+      if (validCount > 0) {
+        const { notifyAiTradeCaptureCompleted } = require('../services/aiNotificationService');
+        notifyAiTradeCaptureCompleted({
+          userId,
+          requestId: `cap_multi_${Date.now()}_${validCount}`,
+          importedCount: validCount,
+        }).catch(() => {});
+      }
 
       return res.json({
         success: true,
@@ -284,6 +307,13 @@ const handleChatTradeCapture = async (req, res) => {
       });
     }
 
+    const { notifyAiTradeCaptureCompleted } = require('../services/aiNotificationService');
+    notifyAiTradeCaptureCompleted({
+      userId,
+      requestId: `cap_text_${Date.now()}`,
+      importedCount: 1,
+    }).catch(() => {});
+
     return res.json({
       success: true,
       isBatch: false,
@@ -294,6 +324,13 @@ const handleChatTradeCapture = async (req, res) => {
     });
   } catch (error) {
     const correlationId = 'ai_err_' + Date.now() + '_' + Math.random().toString(36).substring(7);
+    if (req.user?.id) {
+      const { notifyAiTradeCaptureFailed } = require('../services/aiNotificationService');
+      notifyAiTradeCaptureFailed({
+        userId: req.user.id,
+        requestId: correlationId,
+      }).catch(() => {});
+    }
     console.error('[AI Trade Capture Error] [' + correlationId + ']:', {
       userId: req.user?.id,
       message: error.message,

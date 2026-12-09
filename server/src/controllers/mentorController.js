@@ -1,15 +1,27 @@
 const crypto = require('crypto');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../config/prisma');
 const { getProvider } = require('../ai/providers/providerFactory');
 const { validateStructuredOutput } = require('../ai/utils/validateStructuredOutput');
 const { z } = require('zod');
 const cloudinary = require('../utils/cloudinary');
 const streamifier = require('streamifier');
 const { getEffectivePlanKey, getMentorTierConfig, buildLimitReachedPayload } = require('../config/plans');
-const notificationService = require('../services/communications/notificationService');
+const {
+  COHORT_NOTIFICATION_EVENTS,
+  notifyCohortAssignmentPublished,
+  notifyCohortAssignmentUpdated,
+  notifyStudentTradeFeedback,
+  notifyStudentAssignmentFeedback,
+  notifyCohortResourceShared,
+  notifyCohortScheduleUpdated,
+  notifyStudentRemovedFromCohort,
+  notifyMentorAssignmentSubmitted,
+  notifyMentorFeedbackReply,
+  notifyMentorRosterEvent,
+} = require('../services/cohortNotificationService');
 const { sendEmail } = require('../services/emailService');
 const { getPaystackSecret, resolveClientUrl } = require('./subscriptionController');
+const { logAudit } = require('../services/auditService');
 
 const streamUpload = (file, options) => new Promise((resolve, reject) => {
   const stream = cloudinary.uploader.upload_stream(options, (error, result) => {
@@ -29,7 +41,7 @@ const createGroup = async (req, res) => {
     const { 
       name, description, logoUrl, academyName, benefits, targetMarkets, 
       skillLevel, duration, telegramLink, discordLink, customBadge, 
-      isPaid, price, currency, billingCycle,
+      isPaid, price, currency, billingCycle, sessionSchedule,
       enforceRiskGuard, maxRiskPerTradePercent, maxDailyLossPercent,
       maxDailyTrades, allowedPairs, requireStopLoss
     } = req.body;
@@ -82,6 +94,7 @@ const createGroup = async (req, res) => {
         telegramLink: telegramLink?.trim() || null,
         discordLink: discordLink?.trim() || null,
         customBadge: customBadge?.trim() || null,
+        sessionSchedule: sessionSchedule !== undefined ? sessionSchedule?.trim() || null : null,
         isPaid: Boolean(isPaid),
         price: isPaid ? Math.max(0, parseFloat(price) || 0) : 0,
         currency: currency || 'NGN',
@@ -108,7 +121,7 @@ const updateGroup = async (req, res) => {
     const { groupId } = req.params;
     const { 
       name, description, logoUrl, academyName, benefits, targetMarkets, 
-      skillLevel, duration, telegramLink, discordLink, customBadge, 
+      skillLevel, duration, telegramLink, discordLink, customBadge, sessionSchedule,
       isPaid, price, currency, billingCycle,
       enforceRiskGuard, maxRiskPerTradePercent, maxDailyLossPercent,
       maxDailyTrades, allowedPairs, requireStopLoss
@@ -134,6 +147,8 @@ const updateGroup = async (req, res) => {
           : [])
       : group.allowedPairs;
 
+    const nextSchedule = sessionSchedule !== undefined ? sessionSchedule?.trim() || null : group.sessionSchedule;
+
     const updated = await prisma.mentorGroup.update({
       where: { id: groupId },
       data: {
@@ -148,6 +163,7 @@ const updateGroup = async (req, res) => {
         telegramLink: telegramLink !== undefined ? telegramLink?.trim() || null : group.telegramLink,
         discordLink: discordLink !== undefined ? discordLink?.trim() || null : group.discordLink,
         customBadge: customBadge !== undefined ? customBadge?.trim() || null : group.customBadge,
+        sessionSchedule: nextSchedule,
         isPaid: isPaid !== undefined ? Boolean(isPaid) : group.isPaid,
         price: price !== undefined ? (isPaid ? Math.max(0, parseFloat(price) || 0) : 0) : group.price,
         currency: currency !== undefined ? currency : group.currency,
@@ -160,6 +176,21 @@ const updateGroup = async (req, res) => {
         requireStopLoss: requireStopLoss !== undefined ? Boolean(requireStopLoss) : group.requireStopLoss,
       }
     });
+
+    if (
+      sessionSchedule !== undefined &&
+      nextSchedule &&
+      nextSchedule !== (group.sessionSchedule || null)
+    ) {
+      const revisionKey = crypto.createHash('sha1').update(nextSchedule).digest('hex').slice(0, 12);
+      notifyCohortScheduleUpdated({
+        cohortId: groupId,
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        newSchedule: nextSchedule,
+        revisionKey,
+      }).catch((e) => console.warn('Schedule notification warning:', e?.message));
+    }
 
     res.json(updated);
   } catch (error) {
@@ -294,19 +325,29 @@ const removeStudent = async (req, res) => {
       return res.status(404).json({ message: 'Cohort not found or unauthorized.' });
     }
 
-    await prisma.mentorStudent.deleteMany({
+    const deletedResult = await prisma.mentorStudent.deleteMany({
       where: { mentorGroupId: groupId, studentId }
     });
 
-    // Notify student that they were removed
-    notificationService.sendManualNotification(
-      'Academy Membership Update',
-      `You have been removed from the cohort "${group.name}". Your personal trading journal and records remain completely intact.`,
-      [studentId],
-      'MENTOR_UPDATE',
-      req.user.id,
-      '/student-cohorts'
-    ).catch(err => console.warn('Notification warning:', err?.message));
+    if (deletedResult.count > 0) {
+      notifyStudentRemovedFromCohort({
+        cohortId: groupId,
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        studentId,
+        cohortName: group.name,
+      }).catch(err => console.warn('Notification warning:', err?.message));
+
+      if (req.user.id !== group.mentorId) {
+        notifyMentorRosterEvent({
+          cohortId: groupId,
+          actorId: req.user.id,
+          studentId,
+          eventType: COHORT_NOTIFICATION_EVENTS.COHORT_STUDENT_REMOVED_BY_ADMIN,
+          cohortGroup: group,
+        }).catch(err => console.warn('Mentor roster removal notice warning:', err?.message));
+      }
+    }
 
     res.json({ message: 'Student removed from cohort successfully.' });
   } catch (error) {
@@ -330,7 +371,7 @@ const getStudentEnrolledCohorts = async (req, res) => {
               select: { id: true, name: true, email: true, avatarUrl: true, tradingStyle: true }
             },
             assignments: {
-              where: { status: 'ACTIVE' },
+              where: { status: { in: ['ACTIVE', 'PUBLISHED'] } },
               include: {
                 submissions: {
                   where: { studentId: req.user.id }
@@ -428,15 +469,16 @@ const leaveCohort = async (req, res) => {
       where: { id: membership.id }
     });
 
-    // Notify mentor that student left
-    notificationService.sendManualNotification(
-      'Student Left Cohort',
-      `Student ${req.user.name || req.user.email} has left the cohort "${membership.mentorGroup.name}".`,
-      [membership.mentorGroup.mentorId],
-      'MENTOR_UPDATE',
-      req.user.id,
-      `/mentor-workspace?tab=roster&cohortId=${membership.mentorGroupId}`
-    ).catch(err => console.warn('Leave notification warning:', err?.message));
+    if (membership.status === 'ACTIVE') {
+      notifyMentorRosterEvent({
+        cohortId: membership.mentorGroupId,
+        actorId: req.user.id,
+        studentId: req.user.id,
+        studentName: req.user.name,
+        eventType: COHORT_NOTIFICATION_EVENTS.COHORT_STUDENT_LEFT,
+        cohortGroup: membership.mentorGroup,
+      }).catch(err => console.warn('Leave notification warning:', err?.message));
+    }
 
     res.json({
       success: true,
@@ -798,14 +840,15 @@ const acceptInvitation = async (req, res) => {
     });
 
     // Notify mentor
-    notificationService.sendManualNotification(
-      'New Student Accepted Invitation',
-      `${req.user.name || req.user.email} has accepted your invitation and joined ${group.name}!`,
-      [group.mentorId],
-      'MENTOR_UPDATE',
-      req.user.id,
-      `/mentor-workspace?tab=roster&cohortId=${group.id}`
-    ).catch(err => console.warn('Accept notification warning:', err?.message));
+    notifyMentorRosterEvent({
+      cohortId: group.id,
+      actorId: req.user.id,
+      studentId: req.user.id,
+      studentName: req.user.name,
+      eventType: COHORT_NOTIFICATION_EVENTS.COHORT_STUDENT_JOINED,
+      eventKey: `join_inv_${group.id}_${req.user.id}_${invitation.id}`,
+      cohortGroup: group,
+    }).catch(err => console.warn('Accept notification warning:', err?.message));
 
     res.json({
       success: true,
@@ -894,14 +937,15 @@ const joinGroup = async (req, res) => {
       }
     });
 
-    notificationService.sendManualNotification(
-      'New Student Enrolled',
-      `${req.user.name || req.user.email} joined your free cohort "${group.name}".`,
-      [group.mentorId],
-      'MENTOR_UPDATE',
-      req.user.id,
-      `/mentor-workspace?tab=roster&cohortId=${groupId}`
-    ).catch(err => console.warn('Enrollment notification warning:', err?.message));
+    notifyMentorRosterEvent({
+      cohortId: groupId,
+      actorId: req.user.id,
+      studentId: req.user.id,
+      studentName: req.user.name,
+      eventType: COHORT_NOTIFICATION_EVENTS.COHORT_STUDENT_JOINED,
+      eventKey: `join_free_${groupId}_${req.user.id}`,
+      cohortGroup: group,
+    }).catch(err => console.warn('Enrollment notification warning:', err?.message));
 
     res.status(201).json({ message: `Successfully enrolled in ${group.name}!`, group, membership });
   } catch (error) {
@@ -1206,14 +1250,15 @@ const verifyCohortEnrollment = async (req, res) => {
     });
 
     // Notify mentor of paid enrollment
-    notificationService.sendManualNotification(
-      'Student Enrolled (Paid)',
-      `${req.user.name || req.user.email} paid ₦${paidAmount.toLocaleString()} and joined ${group.name}!`,
-      [group.mentorId],
-      'PAYMENT',
-      req.user.id,
-      `/mentor-workspace?tab=roster&cohortId=${groupId}`
-    ).catch(err => console.warn('Payment notification warning:', err?.message));
+    notifyMentorRosterEvent({
+      cohortId: groupId,
+      actorId: req.user.id,
+      studentId: req.user.id,
+      studentName: req.user.name,
+      eventType: COHORT_NOTIFICATION_EVENTS.COHORT_STUDENT_JOINED,
+      eventKey: `join_paid_${groupId}_${req.user.id}_${reference}`,
+      cohortGroup: group,
+    }).catch(err => console.warn('Payment notification warning:', err?.message));
 
     res.json({
       success: true,
@@ -1263,6 +1308,17 @@ const getStudentTrades = async (req, res) => {
 
     if (!membership && req.user.role !== 'ADMIN' && req.user.role !== 'SUPER_ADMIN') {
       return res.status(403).json({ message: 'You are not authorized to view this student\'s journal.' });
+    }
+
+    if (!membership && (req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN')) {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'COHORT_ADMIN_OVERRIDE_VIEW_STUDENT_TRADES',
+        resource: 'User',
+        resourceId: studentId,
+        newValue: { role: req.user.role },
+        ipAddress: req.ip || null,
+      });
     }
 
     const studentSettings = membership?.student?.userSettings;
@@ -1474,15 +1530,15 @@ const addTradeFeedback = async (req, res) => {
       }
     });
 
-    // Notify student of new feedback
-    notificationService.sendManualNotification(
-      isViolationWarning ? '⚠️ Mentor Risk Warning on Trade' : '📝 New Feedback on Your Trade',
-      `Your mentor ${req.user.name} reviewed your trade on ${trade.pair}: "${feedbackText.slice(0, 100)}${feedbackText.length > 100 ? '...' : ''}"`,
-      [studentId],
-      isViolationWarning ? 'RISK_WARNING' : 'MENTOR_FEEDBACK',
-      req.user.id,
-      '/student-cohorts?tab=my_reviews'
-    ).catch(err => console.warn('Feedback notification warning:', err?.message));
+    // Notify student of new feedback (only target student; never other students)
+    notifyStudentTradeFeedback({
+      cohortId: isMentor?.mentorGroupId || null,
+      actorId: req.user.id,
+      actorRole: req.user.role,
+      studentId,
+      trade,
+      feedback: mentorFeedback,
+    }).catch(err => console.warn('Feedback notification warning:', err?.message));
 
     res.status(201).json(mentorFeedback);
   } catch (error) {
@@ -1518,6 +1574,21 @@ const replyToTradeFeedback = async (req, res) => {
       return res.status(403).json({ message: 'Only the student who logged this trade can reply.' });
     }
 
+    const activeMembership = await prisma.mentorStudent.findFirst({
+      where: {
+        studentId,
+        mentorGroup: { mentorId: feedback.mentorId },
+        status: 'ACTIVE',
+      },
+      select: { id: true, mentorGroupId: true },
+    });
+
+    if (!activeMembership && req.user.role !== 'ADMIN' && req.user.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({
+        message: 'Active cohort membership with this mentor is required to reply to feedback.',
+      });
+    }
+
     const updated = await prisma.mentorFeedback.update({
       where: { id: feedbackId },
       data: {
@@ -1530,14 +1601,14 @@ const replyToTradeFeedback = async (req, res) => {
     });
 
     // Notify mentor of student's reply
-    notificationService.sendManualNotification(
-      'Student Replied to Feedback',
-      `${req.user.name || 'Your student'} replied to your feedback on ${feedback.trade.pair}: "${reply.slice(0, 100)}"`,
-      [feedback.mentorId],
-      'STUDENT_REPLY',
-      req.user.id,
-      '/mentor-workspace?tab=roster'
-    ).catch(err => console.warn('Reply notification warning:', err?.message));
+    if (activeMembership?.mentorGroupId) {
+      notifyMentorFeedbackReply({
+        cohortId: activeMembership.mentorGroupId,
+        studentId,
+        trade: feedback.trade,
+        feedback: updated,
+      }).catch(err => console.warn('Reply notification warning:', err?.message));
+    }
 
     res.json(updated);
   } catch (error) {
@@ -1602,7 +1673,15 @@ const deleteTradeFeedback = async (req, res) => {
 const createAssignment = async (req, res) => {
   try {
     const { groupId } = req.params;
-    const { title, instructions, targetStudentId, dueDate } = req.body;
+    const {
+      title,
+      instructions,
+      targetStudentId,
+      dueDate,
+      attachments,
+      status,
+      notifyPushOnUpdate,
+    } = req.body;
 
     if (!title || !title.trim()) {
       return res.status(400).json({ message: 'Assignment title is required.' });
@@ -1612,37 +1691,55 @@ const createAssignment = async (req, res) => {
     }
 
     const group = await prisma.mentorGroup.findFirst({
-      where: req.user.role === 'SUPER_ADMIN' ? { id: groupId } : { id: groupId, mentorId: req.user.id },
-      include: { students: { where: { status: 'ACTIVE' }, select: { studentId: true } } }
+      where: req.user.role === 'SUPER_ADMIN' || req.user.role === 'ADMIN'
+        ? { id: groupId }
+        : { id: groupId, mentorId: req.user.id },
     });
 
     if (!group) {
       return res.status(404).json({ message: 'Cohort not found or unauthorized.' });
     }
 
+    if (targetStudentId) {
+      const targetActive = await prisma.mentorStudent.findFirst({
+        where: { mentorGroupId: groupId, studentId: targetStudentId, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      if (!targetActive) {
+        return res.status(400).json({
+          message: 'Target student does not have an active enrollment in this cohort.',
+        });
+      }
+    }
+
+    const rawStatus = String(status || 'ACTIVE').trim().toUpperCase();
+    const resolvedStatus = ['DRAFT', 'ACTIVE', 'PUBLISHED'].includes(rawStatus)
+      ? rawStatus
+      : 'ACTIVE';
+    const cleanAttachments = Array.isArray(attachments) ? attachments : null;
+
     const assignment = await prisma.mentorAssignment.create({
       data: {
         mentorGroupId: groupId,
-        mentorId: req.user.id,
+        mentorId: group.mentorId,
         title: title.trim(),
         instructions: instructions.trim(),
         targetStudentId: targetStudentId || null,
         dueDate: dueDate ? new Date(dueDate) : null,
-        status: 'ACTIVE'
+        attachments: cleanAttachments,
+        status: resolvedStatus,
+        publishedAt: resolvedStatus === 'DRAFT' ? null : new Date(),
+        notifyPushOnUpdate: Boolean(notifyPushOnUpdate),
       }
     });
 
-    // Notify cohort students
-    const targetRecipients = targetStudentId ? [targetStudentId] : group.students.map(s => s.studentId);
-    if (targetRecipients.length > 0) {
-      notificationService.sendManualNotification(
-        'New Assignment Assigned',
-        `New trading task in ${group.name}: "${title.trim()}". Check instructions and submit your review.`,
-        targetRecipients,
-        'ASSIGNMENT',
-        req.user.id,
-        `/student-cohorts?tab=assignments&cohortId=${groupId}`
-      ).catch(err => console.warn('Assignment notification warning:', err?.message));
+    if (resolvedStatus !== 'DRAFT') {
+      notifyCohortAssignmentPublished({
+        cohortId: groupId,
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        assignment,
+      }).catch(err => console.warn('Assignment notification warning:', err?.message));
     }
 
     res.status(201).json(assignment);
@@ -1652,11 +1749,129 @@ const createAssignment = async (req, res) => {
   }
 };
 
+const updateAssignment = async (req, res) => {
+  try {
+    const { assignmentId } = req.params;
+    const {
+      title,
+      instructions,
+      dueDate,
+      attachments,
+      status,
+      notifyPushOnUpdate,
+      notifyStudentsPush,
+    } = req.body || {};
+
+    const existing = await prisma.mentorAssignment.findUnique({
+      where: { id: assignmentId },
+    });
+    if (!existing) {
+      return res.status(404).json({ message: 'Assignment not found.' });
+    }
+
+    const isOwner = existing.mentorId === req.user.id;
+    const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ message: 'Unauthorized to update this assignment.' });
+    }
+
+    const nextTitle = title !== undefined ? String(title).trim() : existing.title;
+    const nextInstructions =
+      instructions !== undefined ? String(instructions).trim() : existing.instructions;
+    if (!nextTitle || !nextInstructions) {
+      return res.status(400).json({ message: 'Assignment title and instructions cannot be empty.' });
+    }
+
+    const nextDueDate =
+      dueDate !== undefined ? (dueDate ? new Date(dueDate) : null) : existing.dueDate;
+    const nextAttachments =
+      attachments !== undefined
+        ? (Array.isArray(attachments) ? attachments : [])
+        : existing.attachments;
+    const rawStatus = status !== undefined ? String(status).trim().toUpperCase() : existing.status;
+    const nextStatus = ['DRAFT', 'ACTIVE', 'PUBLISHED', 'CLOSED', 'ARCHIVED'].includes(rawStatus)
+      ? rawStatus
+      : existing.status;
+    const nextNotifyPushOnUpdate =
+      notifyPushOnUpdate !== undefined
+        ? Boolean(notifyPushOnUpdate)
+        : Boolean(existing.notifyPushOnUpdate);
+
+    const changedFields = [];
+    if (nextTitle !== existing.title) changedFields.push('title');
+    if (nextInstructions !== existing.instructions) changedFields.push('instructions');
+    const oldDueMs = existing.dueDate ? new Date(existing.dueDate).getTime() : null;
+    const newDueMs = nextDueDate ? new Date(nextDueDate).getTime() : null;
+    if (oldDueMs !== newDueMs) changedFields.push('dueDate');
+    if (
+      JSON.stringify(existing.attachments || []) !== JSON.stringify(nextAttachments || [])
+    ) {
+      changedFields.push('attachments');
+    }
+
+    const wasDraft = String(existing.status || '').toUpperCase() === 'DRAFT';
+    const isPublishingNow = wasDraft && nextStatus !== 'DRAFT' && nextStatus !== 'ARCHIVED';
+
+    const updated = await prisma.mentorAssignment.update({
+      where: { id: assignmentId },
+      data: {
+        title: nextTitle,
+        instructions: nextInstructions,
+        dueDate: nextDueDate,
+        attachments: nextAttachments,
+        status: nextStatus,
+        notifyPushOnUpdate: nextNotifyPushOnUpdate,
+        ...(isPublishingNow && !existing.publishedAt ? { publishedAt: new Date() } : {}),
+      },
+    });
+
+    if (nextStatus !== 'DRAFT') {
+      if (isPublishingNow) {
+        await notifyCohortAssignmentPublished({
+          cohortId: updated.mentorGroupId,
+          actorId: req.user.id,
+          actorRole: req.user.role,
+          assignment: updated,
+        }).catch(err => console.warn('Assignment publish notification warning:', err?.message));
+      } else if (changedFields.length > 0 && ['ACTIVE', 'PUBLISHED'].includes(nextStatus)) {
+        const revisionKey = crypto
+          .createHash('sha1')
+          .update(
+            JSON.stringify({
+              title: nextTitle,
+              instructions: nextInstructions,
+              dueDate: newDueMs,
+              attachments: nextAttachments || [],
+            })
+          )
+          .digest('hex')
+          .slice(0, 16);
+
+        await notifyCohortAssignmentUpdated({
+          cohortId: updated.mentorGroupId,
+          actorId: req.user.id,
+          actorRole: req.user.role,
+          assignment: updated,
+          changedFields,
+          revisionKey,
+          notifyStudentsPush:
+            notifyStudentsPush !== undefined ? Boolean(notifyStudentsPush) : nextNotifyPushOnUpdate,
+        }).catch(err => console.warn('Assignment update notification warning:', err?.message));
+      }
+    }
+
+    return res.json(updated);
+  } catch (error) {
+    console.error('updateAssignment error:', error);
+    return res.status(500).json({ message: 'Failed to update assignment.' });
+  }
+};
+
 const getGroupAssignments = async (req, res) => {
   try {
     const { groupId } = req.params;
 
-    // Check authorization: mentor of group OR enrolled student
+    // Check authorization: mentor of group OR enrolled active student
     const isMentor = await prisma.mentorGroup.findFirst({
       where: { id: groupId, mentorId: req.user.id }
     });
@@ -1669,10 +1884,15 @@ const getGroupAssignments = async (req, res) => {
       return res.status(403).json({ message: 'Unauthorized to view assignments for this cohort.' });
     }
 
+    const isStudentOnly = Boolean(
+      isStudent && !isMentor && req.user.role !== 'ADMIN' && req.user.role !== 'SUPER_ADMIN'
+    );
+
     const assignments = await prisma.mentorAssignment.findMany({
       where: {
         mentorGroupId: groupId,
-        ...(isStudent && !isMentor ? {
+        ...(isStudentOnly ? {
+          status: { in: ['ACTIVE', 'PUBLISHED', 'CLOSED'] },
           OR: [
             { targetStudentId: null },
             { targetStudentId: req.user.id }
@@ -1681,7 +1901,7 @@ const getGroupAssignments = async (req, res) => {
       },
       include: {
         submissions: {
-          ...(isStudent && !isMentor && req.user.role !== 'ADMIN' && req.user.role !== 'SUPER_ADMIN'
+          ...(isStudentOnly
             ? { where: { studentId: req.user.id } }
             : {}),
           include: {
@@ -1714,6 +1934,12 @@ const submitAssignment = async (req, res) => {
     });
 
     if (!assignment) return res.status(404).json({ message: 'Assignment not found.' });
+    if (String(assignment.status || '').toUpperCase() === 'DRAFT') {
+      return res.status(403).json({ message: 'This assignment has not been published yet.' });
+    }
+    if (assignment.targetStudentId && assignment.targetStudentId !== req.user.id) {
+      return res.status(403).json({ message: 'This assignment is scoped to a different student.' });
+    }
 
     // Verify student is enrolled in the cohort
     const enrolled = await prisma.mentorStudent.findFirst({
@@ -1737,6 +1963,16 @@ const submitAssignment = async (req, res) => {
       }
     }
 
+    const prevSub = await prisma.mentorAssignmentSubmission.findUnique({
+      where: {
+        assignmentId_studentId: {
+          assignmentId,
+          studentId: req.user.id,
+        },
+      },
+      select: { id: true, status: true },
+    });
+
     const submission = await prisma.mentorAssignmentSubmission.upsert({
       where: {
         assignmentId_studentId: {
@@ -1748,7 +1984,8 @@ const submitAssignment = async (req, res) => {
         content: content.trim(),
         tradeIds: cleanTradeIds,
         status: 'SUBMITTED',
-        submittedAt: new Date()
+        submittedAt: new Date(),
+        withdrawnAt: null,
       },
       create: {
         assignmentId,
@@ -1759,20 +1996,80 @@ const submitAssignment = async (req, res) => {
       }
     });
 
-    // Notify mentor
-    notificationService.sendManualNotification(
-      'Assignment Submitted',
-      `${req.user.name || 'Student'} submitted their work for "${assignment.title}".`,
-      [assignment.mentorId],
-      'SUBMISSION',
-      req.user.id,
-      `/mentor-workspace?tab=roster&cohortId=${assignment.mentorGroupId}`
-    ).catch(err => console.warn('Submission notification warning:', err?.message));
+    const revisionKey = crypto
+      .createHash('sha1')
+      .update(JSON.stringify({ content: content.trim(), tradeIds: cleanTradeIds }))
+      .digest('hex')
+      .slice(0, 16);
+    const action = prevSub && prevSub.status !== 'WITHDRAWN' ? 'UPDATED' : 'SUBMITTED';
+
+    // Notify mentor (groups rapid submissions across students + deduplicates identical double-clicks)
+    await notifyMentorAssignmentSubmitted({
+      cohortId: assignment.mentorGroupId,
+      studentId: req.user.id,
+      assignment,
+      submission,
+      action,
+      revisionKey,
+    }).catch(err => console.warn('Submission notification warning:', err?.message));
 
     res.status(201).json(submission);
   } catch (error) {
     console.error('submitAssignment error:', error);
     res.status(500).json({ message: 'Failed to submit assignment.' });
+  }
+};
+
+const withdrawAssignmentSubmission = async (req, res) => {
+  try {
+    const { assignmentId } = req.params;
+    const assignment = await prisma.mentorAssignment.findUnique({
+      where: { id: assignmentId },
+    });
+    if (!assignment) {
+      return res.status(404).json({ message: 'Assignment not found.' });
+    }
+
+    const enrolled = await prisma.mentorStudent.findFirst({
+      where: { mentorGroupId: assignment.mentorGroupId, studentId: req.user.id, status: 'ACTIVE' },
+    });
+    if (!enrolled) {
+      return res.status(403).json({ message: 'You are not actively enrolled in this cohort.' });
+    }
+
+    const existing = await prisma.mentorAssignmentSubmission.findUnique({
+      where: {
+        assignmentId_studentId: {
+          assignmentId,
+          studentId: req.user.id,
+        },
+      },
+    });
+    if (!existing) {
+      return res.status(404).json({ message: 'No submission found to withdraw.' });
+    }
+
+    const updated = await prisma.mentorAssignmentSubmission.update({
+      where: { id: existing.id },
+      data: {
+        status: 'WITHDRAWN',
+        withdrawnAt: new Date(),
+      },
+    });
+
+    await notifyMentorAssignmentSubmitted({
+      cohortId: assignment.mentorGroupId,
+      studentId: req.user.id,
+      assignment,
+      submission: updated,
+      action: 'WITHDRAWN',
+      revisionKey: `wd_${updated.id}_${existing.status}`,
+    }).catch((err) => console.warn('Withdraw submission notification warning:', err?.message));
+
+    return res.json({ message: 'Submission withdrawn.', submission: updated });
+  } catch (error) {
+    console.error('withdrawAssignmentSubmission error:', error);
+    return res.status(500).json({ message: 'Failed to withdraw submission.' });
   }
 };
 
@@ -1795,6 +2092,17 @@ const reviewAssignmentSubmission = async (req, res) => {
       return res.status(403).json({ message: 'Unauthorized to review this submission.' });
     }
 
+    if (submission.assignment.mentorId !== req.user.id && req.user.role === 'SUPER_ADMIN') {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'COHORT_ADMIN_OVERRIDE_REVIEW_SUBMISSION',
+        resource: 'MentorAssignmentSubmission',
+        resourceId: submissionId,
+        newValue: { mentorGroupId: submission.assignment.mentorGroupId, status: status || 'REVIEWED' },
+        ipAddress: req.ip || null,
+      });
+    }
+
     const updated = await prisma.mentorAssignmentSubmission.update({
       where: { id: submissionId },
       data: {
@@ -1805,15 +2113,15 @@ const reviewAssignmentSubmission = async (req, res) => {
       }
     });
 
-    // Notify student
-    notificationService.sendManualNotification(
-      'Assignment Reviewed',
-      `Your submission for "${submission.assignment.title}" has been reviewed by your mentor.${grade ? ` Grade: ${grade}` : ''}`,
-      [submission.studentId],
-      'ASSIGNMENT_REVIEW',
-      req.user.id,
-      '/student-cohorts?tab=assignments'
-    ).catch(err => console.warn('Review notification warning:', err?.message));
+    // Notify only the submitting active student
+    notifyStudentAssignmentFeedback({
+      cohortId: submission.assignment.mentorGroupId,
+      actorId: req.user.id,
+      actorRole: req.user.role,
+      studentId: submission.studentId,
+      assignment: submission.assignment,
+      submission: updated,
+    }).catch(err => console.warn('Review notification warning:', err?.message));
 
     res.json(updated);
   } catch (error) {
@@ -1846,6 +2154,17 @@ const draftMentorSummary = async (req, res) => {
 
     if (!membership && req.user.role !== 'ADMIN' && req.user.role !== 'SUPER_ADMIN') {
       return res.status(403).json({ message: 'Not authorized to mentor this student.' });
+    }
+
+    if (!membership && (req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN')) {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'COHORT_ADMIN_OVERRIDE_DRAFT_SUMMARY',
+        resource: 'User',
+        resourceId: studentId,
+        newValue: { role: req.user.role },
+        ipAddress: req.ip || null,
+      });
     }
 
     if (membership && membership.student.userSettings?.shareTradesWithMentor === false && !['ADMIN', 'SUPER_ADMIN'].includes(req.user.role)) {
@@ -1950,6 +2269,27 @@ const sendMentorSummary = async (req, res) => {
       return res.status(403).json({ message: 'Not authorized to mentor this student.' });
     }
 
+    if (!membership && (req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN')) {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'COHORT_ADMIN_OVERRIDE_SEND_SUMMARY',
+        resource: 'User',
+        resourceId: studentId,
+        newValue: { groupId: groupId || null, role: req.user.role },
+        ipAddress: req.ip || null,
+      });
+    }
+
+    if (groupId && req.user.role !== 'ADMIN' && req.user.role !== 'SUPER_ADMIN') {
+      const ownedGroup = await prisma.mentorGroup.findFirst({
+        where: { id: groupId, mentorId: req.user.id },
+        select: { id: true },
+      });
+      if (!ownedGroup) {
+        return res.status(403).json({ message: 'You are not authorized to send a summary for this cohort.' });
+      }
+    }
+
     // Save as an independent MentorCoachingSummary record
     const coachingSummary = await prisma.mentorCoachingSummary.create({
       data: {
@@ -1967,15 +2307,20 @@ const sendMentorSummary = async (req, res) => {
       }
     });
 
-    // Notify student
-    notificationService.sendManualNotification(
-      'New Mentor Coaching Summary',
-      `Your mentor ${req.user.name} delivered a new coaching evaluation summary to your dashboard.`,
-      [studentId],
-      'COACHING_SUMMARY',
-      req.user.id,
-      '/student-cohorts?tab=my_reviews'
-    ).catch(err => console.warn('Summary notification warning:', err?.message));
+    // Notify student cleanly if linked to an active cohort
+    const targetCohortId = groupId || membership?.mentorGroupId || null;
+    if (targetCohortId) {
+      notifyCohortResourceShared({
+        cohortId: targetCohortId,
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        resourceType: 'COACHING_SUMMARY',
+        resourceId: coachingSummary.id,
+        title: coachingSummary.title,
+        status: 'PUBLISHED',
+        targetStudentId: studentId,
+      }).catch(err => console.warn('Summary notification warning:', err?.message));
+    }
 
     res.status(201).json({
       message: 'Coaching summary delivered to student successfully!',
@@ -2058,6 +2403,17 @@ const getCohortAnalytics = async (req, res) => {
 
     if (!group) {
       return res.status(404).json({ message: 'Cohort not found or unauthorized.' });
+    }
+
+    if (group.mentorId !== req.user.id && req.user.role === 'SUPER_ADMIN') {
+      await logAudit({
+        adminId: req.user.id,
+        action: 'COHORT_ADMIN_OVERRIDE_VIEW_ANALYTICS',
+        resource: 'MentorGroup',
+        resourceId: groupId,
+        newValue: { role: req.user.role },
+        ipAddress: req.ip || null,
+      });
     }
 
     // Collect all shared account IDs from active students who haven't disabled sharing
@@ -2437,8 +2793,10 @@ module.exports = {
   toggleFeedbackResolved,
   deleteTradeFeedback,
   createAssignment,
+  updateAssignment,
   getGroupAssignments,
   submitAssignment,
+  withdrawAssignmentSubmission,
   reviewAssignmentSubmission,
   draftMentorSummary,
   sendMentorSummary,

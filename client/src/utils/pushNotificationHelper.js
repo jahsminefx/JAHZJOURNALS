@@ -44,10 +44,30 @@ export async function getDeviceSubscription() {
 export async function getPushBackendStatus() {
   try {
     const res = await api.get('/push-notifications/status');
-    return res.data; // { subscribed: boolean, deviceCount: number, devices: [] }
+    const data = res.data || {};
+    const subs = Array.isArray(data.subscriptions) ? data.subscriptions : (data.devices || []);
+    return {
+      subscribed: Boolean(data.subscribed),
+      count: data.count ?? data.deviceCount ?? subs.length,
+      deviceCount: data.count ?? data.deviceCount ?? subs.length,
+      vapidConfigured: Boolean(data.vapidConfigured),
+      subscriptions: subs,
+      devices: subs,
+    };
   } catch (err) {
-    return { subscribed: false, deviceCount: 0, devices: [] };
+    return { subscribed: false, count: 0, deviceCount: 0, subscriptions: [], devices: [] };
   }
+}
+
+export async function getPushSubscriptions() {
+  const status = await getPushBackendStatus();
+  return status.subscriptions || [];
+}
+
+export async function removePushDevice(subscriptionId) {
+  if (!subscriptionId) throw new Error('Subscription ID is required');
+  const res = await api.delete(`/push-notifications/subscriptions/${encodeURIComponent(subscriptionId)}`);
+  return res.data;
 }
 
 /**
@@ -98,7 +118,9 @@ export async function syncPushSubscription(forceResubscribe = false) {
 
     if (subscription) {
       // Post subscription to backend API to upsert in database
-      await api.post('/push-notifications/subscribe', subscription.toJSON());
+      await api.post('/push-notifications/subscribe', {
+        subscription: subscription.toJSON(),
+      });
     }
 
     return subscription;
@@ -151,6 +173,6 @@ export async function disablePushNotifications() {
 export async function sendTestPushNotification() {
   // Sync first to ensure device is registered with active key
   await syncPushSubscription();
-  const res = await api.post('/push-notifications/send-test');
+  const res = await api.post('/push-notifications/test');
   return res.data;
 }

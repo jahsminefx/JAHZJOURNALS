@@ -1,21 +1,22 @@
 import React from 'react';
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
+import { resolveSafeRedirectPath } from '../utils/safeRedirect';
 import SEO from './SEO';
 
 const ProtectedRoute = () => {
   const { user, isAuthLoading } = useAuth();
+  const location = useLocation();
 
   if (isAuthLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-surface text-muted">
-        Preparing your space...
-      </div>
-    );
+    return null;
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    const currentPath = `${location.pathname || ''}${location.search || ''}${location.hash || ''}`;
+    const safeTarget = resolveSafeRedirectPath(currentPath, '');
+    const loginDest = safeTarget ? `/login?redirect=${encodeURIComponent(safeTarget)}` : '/login';
+    return <Navigate to={loginDest} replace />;
   }
 
   return (

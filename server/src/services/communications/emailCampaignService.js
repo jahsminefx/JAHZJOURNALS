@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../../config/prisma');
 const { sendBrevoEmail } = require('../brevoClient');
 
 const emailCampaignService = {
@@ -25,11 +24,21 @@ const emailCampaignService = {
   buildCampaignRecipientWhere(segment) {
     const andConditions = [
       {
+        emailVerified: true,
         OR: [
-          { userSettings: { productUpdates: true } },
-          { userSettings: { is: null } }
-        ]
-      }
+          {
+            notificationPreference: {
+              is: { marketingUpdatesEnabled: true },
+            },
+          },
+          {
+            notificationPreference: { is: null },
+            userSettings: {
+              is: { productUpdates: true },
+            },
+          },
+        ],
+      },
     ];
     const whereUser = {
       isDisabled: false,
@@ -74,9 +83,32 @@ const emailCampaignService = {
     // Fetch target recipients based on segment and marketing consent
     const whereUser = this.buildCampaignRecipientWhere(campaign.segment);
 
-    const recipients = await prisma.user.findMany({
+    const rawRecipients = await prisma.user.findMany({
       where: whereUser,
-      select: { email: true, name: true }
+      select: {
+        email: true,
+        name: true,
+        notificationPreference: {
+          select: {
+            marketingUpdatesEnabled: true,
+            categoryPreferences: true,
+          },
+        },
+        userSettings: {
+          select: {
+            productUpdates: true,
+          },
+        },
+      },
+    });
+
+    const recipients = rawRecipients.filter((r) => {
+      const pref = r.notificationPreference;
+      if (pref) {
+        if (!pref.marketingUpdatesEnabled) return false;
+        return pref.categoryPreferences?.marketing_updates?.email !== false;
+      }
+      return Boolean(r.userSettings?.productUpdates);
     });
 
     // Mark status as SENDING

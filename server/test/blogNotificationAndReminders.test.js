@@ -59,6 +59,18 @@ describe('Blog Notifications & Unread Reminders Suite', () => {
       },
     });
 
+    // Opt testUser into marketing/product updates (strict opt-in policy)
+    await prisma.notificationPreference.create({
+      data: {
+        userId: testUser.id,
+        marketingUpdatesEnabled: true,
+        marketingOptedInAt: new Date(),
+        categoryPreferences: {
+          marketing_updates: { inApp: true, push: true, email: true },
+        },
+      },
+    });
+
     // Create test push subscription for test user
     testSubscription = await prisma.pushSubscription.create({
       data: {

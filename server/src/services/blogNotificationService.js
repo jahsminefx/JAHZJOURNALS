@@ -1,72 +1,52 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
-const { sendPushToAll, sendPushToUser } = require('./pushNotificationService');
+const prisma = require('../config/prisma');
+const { dispatchBroadcast } = require('./notificationOrchestratorService');
+const {
+  NOTIFICATION_CATEGORIES,
+  resolveEffectiveChannelPolicy,
+} = require('./notificationPreferenceService');
+const { deliverPushToUserSubscriptions } = require('./pushNotificationService');
 
 /**
- * Dispatches notification when a blog post is published.
- * 1. Creates an in-app Notification record.
- * 2. Attaches NotificationRecipient records for all registered users (status: UNREAD).
- * 3. Sends Web Push notification to all active devices.
- * 4. Marks notificationSent = true on the BlogPost.
+ * Dispatches notification when a blog post is published (strictly opt-in marketing category).
  */
 async function sendNewBlogPostNotification(article) {
   if (!article || !article.id || !article.slug) return null;
 
   try {
-    const title = `📖 New Trading Guide: ${article.title}`;
-    const message = article.summary || article.excerpt || `A new guide "${article.title}" is now available in the trading sanctuary.`;
+    const title = `New Trading Guide: ${article.title}`;
+    const message =
+      article.summary ||
+      article.excerpt ||
+      `A new guide "${article.title}" is now available in JAHZJOURNALS.`;
     const actionUrl = `/blog/${article.slug}`;
 
-    // 1. Create DB Notification
-    const notification = await prisma.notification.create({
-      data: {
-        type: 'BLOG_POST',
-        category: 'BLOG',
-        title,
-        message,
-        actionUrl,
-        isGlobal: true,
-        senderId: article.createdBy || null,
+    const broadcast = await dispatchBroadcast({
+      senderId: article.createdBy || null,
+      type: 'BLOG_POST',
+      preferenceCategory: NOTIFICATION_CATEGORIES.MARKETING_UPDATES,
+      category: 'BLOG',
+      title,
+      message,
+      pushTitle: 'New Trading Guide Published',
+      pushPreview: 'A new guide is available to read in JAHZJOURNALS.',
+      actionUrl,
+      isGlobal: true,
+      idempotencyKey: `blog_post_${article.id}`,
+      sendPush: true,
+      metadata: {
+        blogPostId: article.id,
+        slug: article.slug,
       },
     });
 
-    // 2. Attach all users as UNREAD recipients
-    const allUsers = await prisma.user.findMany({
-      where: { isDisabled: false },
-      select: { id: true },
-    });
+    await prisma.blogPost
+      .updateMany({
+        where: { id: article.id },
+        data: { notificationSent: true },
+      })
+      .catch(() => {});
 
-    if (allUsers.length > 0) {
-      await prisma.notificationRecipient.createMany({
-        data: allUsers.map((u) => ({
-          notificationId: notification.id,
-          userId: u.id,
-          status: 'UNREAD',
-        })),
-        skipDuplicates: true,
-      });
-    }
-
-    // 3. Mark notificationSent on BlogPost
-    await prisma.blogPost.updateMany({
-      where: { id: article.id },
-      data: { notificationSent: true },
-    }).catch(() => {});
-
-    // 4. Send Web Push to all devices asynchronously
-    sendPushToAll({
-      title,
-      message,
-      url: actionUrl,
-      category: 'BLOG_POST',
-      timestamp: new Date().toISOString(),
-    }).then((res) => {
-      console.log(`[Blog Notification] Push broadcast delivered to ${res.sent} devices for "${article.title}".`);
-    }).catch((err) => {
-      console.error('[Blog Notification] Web Push dispatch error:', err.message);
-    });
-
-    return notification;
+    return broadcast.notification;
   } catch (err) {
     console.error('[Blog Notification] Error creating new blog notification:', err);
     return null;
@@ -74,9 +54,7 @@ async function sendNewBlogPostNotification(article) {
 }
 
 /**
- * Marks a blog post as read for a specific user.
- * 1. Upserts BlogPostRead record.
- * 2. Marks any unread in-app NotificationRecipient records for this post as READ.
+ * Marks a blog post as read for a specific user and updates matching unread NotificationRecipient rows.
  */
 async function markBlogPostRead(userId, slug) {
   if (!userId || !slug) return { success: false, message: 'Missing userId or slug' };
@@ -91,7 +69,6 @@ async function markBlogPostRead(userId, slug) {
       return { success: false, message: 'Post not found' };
     }
 
-    // Upsert user's BlogPostRead record
     const readRecord = await prisma.blogPostRead.upsert({
       where: {
         userId_blogPostId: {
@@ -109,7 +86,6 @@ async function markBlogPostRead(userId, slug) {
       },
     });
 
-    // Mark matching NotificationRecipient records as READ
     await prisma.notificationRecipient.updateMany({
       where: {
         userId,
@@ -134,14 +110,13 @@ async function markBlogPostRead(userId, slug) {
 }
 
 /**
- * Dispatches unread reminders to users who have NOT read published blog posts.
- * "it should keep coming until the post is read"
+ * Dispatches unread blog reminders ONLY to users who explicitly opted into marketing updates
+ * and still permit marketing push alerts, honoring quiet hours and reminder spacing.
  */
 async function dispatchUnreadBlogPostReminders(options = {}) {
   const { force = false, minHoursBetweenReminders = 18 } = options;
 
   try {
-    // 1. Fetch published blog posts
     const publishedPosts = await prisma.blogPost.findMany({
       where: { status: 'PUBLISHED' },
       orderBy: { publishedAt: 'desc' },
@@ -149,29 +124,43 @@ async function dispatchUnreadBlogPostReminders(options = {}) {
         id: true,
         slug: true,
         title: true,
-        summary: true,
-        excerpt: true,
-        category: true,
         publishedAt: true,
       },
       take: 20,
     });
 
     if (publishedPosts.length === 0) {
-      return { success: true, usersReminded: 0, notificationsSent: 0, message: 'No published posts to remind.' };
+      return {
+        success: true,
+        usersReminded: 0,
+        notificationsSent: 0,
+        message: 'No published posts to remind.',
+      };
     }
 
-    // 2. Fetch distinct users who have active push subscriptions
-    const subscriptions = await prisma.pushSubscription.findMany({
+    const optedInSubscriptions = await prisma.pushSubscription.findMany({
+      where: {
+        user: {
+          isDisabled: false,
+          notificationPreference: {
+            is: { marketingUpdatesEnabled: true },
+          },
+        },
+      },
       select: { userId: true },
       distinct: ['userId'],
     });
 
-    if (subscriptions.length === 0) {
-      return { success: true, usersReminded: 0, notificationsSent: 0, message: 'No active push subscriptions found.' };
+    if (optedInSubscriptions.length === 0) {
+      return {
+        success: true,
+        usersReminded: 0,
+        notificationsSent: 0,
+        message: 'No opted-in push subscriptions found.',
+      };
     }
 
-    const userIds = subscriptions.map((s) => s.userId);
+    const userIds = optedInSubscriptions.map((s) => s.userId);
     const now = new Date();
     const cutoffTime = new Date(now.getTime() - minHoursBetweenReminders * 60 * 60 * 1000);
 
@@ -179,25 +168,16 @@ async function dispatchUnreadBlogPostReminders(options = {}) {
     let notificationsSent = 0;
 
     for (const uid of userIds) {
-      // Find what this user has already read
       const reads = await prisma.blogPostRead.findMany({
         where: { userId: uid },
         select: { blogPostId: true },
       });
       const readPostIds = new Set(reads.map((r) => r.blogPostId));
-
-      // Unread posts for this user
       const unreadPosts = publishedPosts.filter((p) => !readPostIds.has(p.id));
+      if (unreadPosts.length === 0) continue;
 
-      if (unreadPosts.length === 0) {
-        // User has read all published posts!
-        continue;
-      }
-
-      // Latest unread post
       const targetPost = unreadPosts[0];
 
-      // Check if user was reminded recently for this post (unless force=true)
       if (!force) {
         const recentReminder = await prisma.blogPostReminderLog.findFirst({
           where: {
@@ -206,50 +186,56 @@ async function dispatchUnreadBlogPostReminders(options = {}) {
             sentAt: { gte: cutoffTime },
           },
         });
-
-        if (recentReminder) {
-          continue;
-        }
+        if (recentReminder) continue;
       }
 
-      // Compose reminder message
+      const policy = await resolveEffectiveChannelPolicy({
+        userId: uid,
+        category: NOTIFICATION_CATEGORIES.MARKETING_UPDATES,
+        requestedChannels: ['PUSH'],
+        now,
+      });
+
+      if (!policy.allowPush) continue;
+
       const unreadCount = unreadPosts.length;
-      let title = `📖 Unread Guide: ${targetPost.title}`;
-      let message = `You haven't read "${targetPost.title}" yet. Tap to read now and elevate your edge.`;
+      const pushTitle =
+        unreadCount > 1
+          ? `${unreadCount} Unread Guides on JAHZJOURNALS`
+          : `Unread Guide: ${targetPost.title}`;
+      const pushPreview =
+        unreadCount > 1
+          ? `Continue reading "${targetPost.title}" and ${unreadCount - 1} more guide(s).`
+          : `Tap to read "${targetPost.title}" when you are ready.`;
 
-      if (unreadCount > 1) {
-        title = `📖 ${unreadCount} Unread Guides on JahzJournal`;
-        message = `Catch up on "${targetPost.title}" and ${unreadCount - 1} other unread playbook${unreadCount > 2 ? 's' : ''}. Tap to read!`;
-      }
-
-      const pushResult = await sendPushToUser(uid, {
-        title,
-        message,
+      const pushResult = await deliverPushToUserSubscriptions(uid, {
+        title: pushTitle,
+        pushPreview,
         url: `/blog/${targetPost.slug}`,
         category: 'BLOG_REMINDER',
-        timestamp: now.toISOString(),
       });
 
       if (pushResult && pushResult.sent > 0) {
         usersReminded++;
         notificationsSent += pushResult.sent;
 
-        await prisma.blogPostReminderLog.create({
-          data: {
-            userId: uid,
-            blogPostId: targetPost.id,
-            sentAt: now,
-          },
-        }).catch((e) => console.warn('[Blog Reminder] Log insert warning:', e.message));
+        await prisma.blogPostReminderLog
+          .create({
+            data: {
+              userId: uid,
+              blogPostId: targetPost.id,
+              sentAt: now,
+            },
+          })
+          .catch((e) => console.warn('[Blog Reminder] Log insert warning:', e.message));
       }
     }
 
-    console.log(`[Blog Reminder] Dispatched unread reminders to ${usersReminded} users (${notificationsSent} devices).`);
     return {
       success: true,
       usersReminded,
       notificationsSent,
-      message: `Dispatched unread reminders to ${usersReminded} trader(s).`,
+      message: `Dispatched unread reminders to ${usersReminded} opted-in trader(s).`,
     };
   } catch (err) {
     console.error('[Blog Reminder] Error dispatching unread blog reminders:', err);

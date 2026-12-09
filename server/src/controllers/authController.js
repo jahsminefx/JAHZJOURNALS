@@ -117,6 +117,11 @@ const registerUser = async (req, res) => {
         console.warn('Welcome email dispatch warning:', err?.message || err);
       });
 
+      const { notifyAdminNewUserSignup } = require('../services/adminAlertNotificationService');
+      await notifyAdminNewUserSignup({ user }).catch((err) => {
+        console.warn('Admin signup alert warning:', err?.message || err);
+      });
+
       generateToken(res, user.id);
       res.status(201).json(user);
     } else {
@@ -180,6 +185,14 @@ const loginUser = async (req, res) => {
 
     if (user && isMatch) {
       generateToken(res, user.id, user.tokenVersion);
+      const { notifySecurityNewLogin } = require('../services/securityBillingNotificationService');
+      const { deriveDeviceLabel } = require('../services/pushNotificationService');
+      notifySecurityNewLogin({
+        userId: user.id,
+        sessionKey: `${user.id}_${Date.now()}`,
+        userAgentLabel: deriveDeviceLabel(req.headers?.['user-agent'] || ''),
+      }).catch((e) => console.warn('[Auth] Login security alert warning:', e.message));
+
       const profile = await prisma.user.findUnique({
         where: { id: user.id },
         select: userProfileSelect,
@@ -350,6 +363,12 @@ const resetPassword = async (req, res) => {
       return res.status(400).json({ message: 'This reset code is invalid or has expired.' });
     }
 
+    const { notifyPasswordReset } = require('../services/securityBillingNotificationService');
+    notifyPasswordReset({
+      userId: user.id,
+      eventKey: `${user.id}_${Date.now()}`,
+    }).catch((e) => console.warn('[Auth] Password reset security alert warning:', e.message));
+
     res.json({ message: 'Your password has been securely reset.' });
   } catch (error) {
     console.error(error);
@@ -474,6 +493,12 @@ const changePassword = async (req, res) => {
 
     // Re-issue token with new version to keep this device logged in
     generateToken(res, user.id, user.tokenVersion + 1);
+
+    const { notifyPasswordChanged } = require('../services/securityBillingNotificationService');
+    notifyPasswordChanged({
+      userId: user.id,
+      eventKey: `${user.id}_${Date.now()}`,
+    }).catch((e) => console.warn('[Auth] Password change security alert warning:', e.message));
 
     res.json({ message: 'Your password has been changed securely and other devices have been logged out.' });
   } catch (error) {

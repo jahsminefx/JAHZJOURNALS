@@ -88,6 +88,17 @@ const postAccountTransaction = async (req, res) => {
       idempotencyKey,
     });
 
+    if (!result?.idempotentReplay && result?.transaction) {
+      const { notifyManualTransactionRecorded } = require('../services/accountNotificationService');
+      notifyManualTransactionRecorded({
+        userId: req.user.id,
+        accountId: req.params.accountId,
+        transactionId: result.transaction.id,
+        transactionType: result.transaction.type,
+        accountName: result.account?.name || result.transaction.accountName || 'Trading Account',
+      }).catch((e) => console.warn('[AccountTx] Notification warning:', e.message));
+    }
+
     return res.status(result.idempotentReplay ? 200 : 201).json(result);
   } catch (error) {
     return sendSafeError(res, error, 'We couldn\'t save that account transaction right now.');

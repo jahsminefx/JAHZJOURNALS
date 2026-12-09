@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Bell, BellRing, X, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
+import api from '../utils/api';
 import { 
   isPushNotificationSupported, 
   getPushPermissionState, 
@@ -24,10 +25,23 @@ export default function PushNotificationBanner() {
           syncPushSubscription().catch((err) => console.warn('Banner silent sync error:', err));
         }
 
-        // If user already dismissed banner this session, don't show
+        // Respect both persistent server dismissal timestamp and local/session dismissal
         const sessionDismissed = sessionStorage.getItem('jahzjournal_push_banner_dismissed');
-        if (sessionDismissed === 'true') {
+        const localDismissed = localStorage.getItem('jahzjournal_push_banner_dismissed');
+        if (sessionDismissed === 'true' || localDismissed === 'true') {
           setDismissed(true);
+          return;
+        }
+
+        try {
+          const prefRes = await api.get('/notifications/preferences');
+          if (prefRes?.data?.preferences?.pushPromptDismissedAt) {
+            setDismissed(true);
+            localStorage.setItem('jahzjournal_push_banner_dismissed', 'true');
+            return;
+          }
+        } catch {
+          // ignore if preference check unavailable
         }
       } else {
         setPermissionState('unsupported');
@@ -49,9 +63,17 @@ export default function PushNotificationBanner() {
     }
   };
 
-  const handleDismiss = () => {
+  const handleDismiss = async () => {
     setDismissed(true);
-    sessionStorage.setItem('jahzjournal_push_banner_dismissed', 'true');
+    try {
+      sessionStorage.setItem('jahzjournal_push_banner_dismissed', 'true');
+      localStorage.setItem('jahzjournal_push_banner_dismissed', 'true');
+      await api.put('/notifications/preferences', {
+        pushPromptDismissedAt: new Date().toISOString(),
+      });
+    } catch {
+      // keep UI dismissed even if background save fails
+    }
   };
 
   // Only display if push is supported, not dismissed, and permission is 'default' (not yet asked)

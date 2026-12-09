@@ -23,7 +23,7 @@ const cleanupStalledAiRequests = async (userId = null, maxAgeMs = 60000) => {
 
     const stalledRequests = await prisma.aiRequest.findMany({
       where: whereClause,
-      select: { id: true, tradeId: true, weeklyReviewId: true, featureType: true }
+      select: { id: true, userId: true, tradeId: true, weeklyReviewId: true, featureType: true }
     });
 
     if (stalledRequests.length > 0) {
@@ -43,6 +43,10 @@ const cleanupStalledAiRequests = async (userId = null, maxAgeMs = 60000) => {
             where: { tradeId: req.tradeId, reviewStatus: 'PROCESSING' },
             data: { reviewStatus: 'FAILED', errorMessage: 'AI request timed out.' }
           }).catch(() => {});
+        }
+        if (req.userId) {
+          const { notifyAiStalledOrFailed } = require('../services/aiNotificationService');
+          notifyAiStalledOrFailed({ userId: req.userId, aiRequest: req }).catch(() => {});
         }
       }
     }
@@ -251,6 +255,13 @@ const generateEdgeFinder = async (req, res) => {
     });
 
     if (closedTradeCount < 10) {
+      const { notifyAiEdgeFinderNeedsTrades } = require('../services/aiNotificationService');
+      notifyAiEdgeFinderNeedsTrades({
+        userId: req.user.id,
+        closedTradeCount,
+        requiredCount: 10,
+      }).catch(() => {});
+
       return res.status(400).json({ 
         message: `Not enough trading data yet to identify a reliable edge. (You currently have ${closedTradeCount} closed trade${closedTradeCount === 1 ? '' : 's'}; 10 required).` 
       });

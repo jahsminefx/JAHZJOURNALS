@@ -174,39 +174,27 @@ const contactService = {
 
     // Notify admins / support staff about new inquiry
     try {
-      const supportStaff = await prisma.user.findMany({
-        where: { role: { in: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] } },
-        select: { id: true }
+      const { dispatchBroadcast } = require('../notificationOrchestratorService');
+      const { NOTIFICATION_CATEGORIES } = require('../notificationPreferenceService');
+      const admins = await prisma.user.findMany({
+        where: { role: { in: ['ADMIN', 'SUPER_ADMIN', 'SUPPORT'] }, isDisabled: false },
+        select: { id: true },
       });
-
-      if (supportStaff.length > 0) {
-        const staffIds = supportStaff.map(s => s.id);
-        const notif = await prisma.notification.create({
-          data: {
-            type: 'SUPPORT_NEW',
-            category: 'INFO',
-            title: `New Support Inquiry: ${subject}`,
-            message: `From ${name} (${email}): "${message.substring(0, 100)}..."`,
-            actionUrl: `/support?threadId=${contact.id}`,
-          }
-        });
-
-        await prisma.notificationRecipient.createMany({
-          data: staffIds.map(uid => ({
-            notificationId: notif.id,
-            userId: uid,
-            status: 'UNREAD'
-          })),
-          skipDuplicates: true
-        });
-
-        const { sendPushToAll } = require('../pushNotificationService');
-        sendPushToAll({
-          title: `💬 New Support Inquiry: ${name}`,
-          message: message.length > 150 ? message.substring(0, 150) + '...' : message,
-          url: `/support?threadId=${contact.id}`,
-          category: 'SUPPORT_NEW'
-        }, staffIds).catch(err => console.error('Admin support push error:', err));
+      if (admins.length > 0) {
+        dispatchBroadcast({
+          senderId: contact.userId || null,
+          type: 'SUPPORT_NEW',
+          preferenceCategory: NOTIFICATION_CATEGORIES.SECURITY_BILLING_SUPPORT,
+          category: 'SUPPORT',
+          title: `New Support Inquiry: ${subject || 'General'}`,
+          message: `From ${name || 'Member'}: "${String(message || '').substring(0, 100)}"`,
+          pushTitle: 'New Support Inquiry',
+          pushPreview: 'A new support inquiry arrived in the Communications Hub.',
+          actionUrl: `/support?threadId=${contact.id}`,
+          targetUsers: admins.map((a) => a.id),
+          isGlobal: false,
+          idempotencyKey: `contact_new_${contact.id}`,
+        }).catch((e) => console.error('Contact admin alert error:', e));
       }
     } catch (err) {
       console.error('Error dispatching new support thread notification:', err);
@@ -279,33 +267,22 @@ const contactService = {
       }
 
       if (targetUserId) {
-        const notif = await prisma.notification.create({
-          data: {
-            type: 'SUPPORT_REPLY',
-            category: 'INFO',
-            title: `Support Reply: ${contact.subject || 'Support Chat'}`,
-            message: message.length > 150 ? message.substring(0, 150) + '...' : message,
-            actionUrl: `/support?threadId=${contactMessageId}`,
-            senderId: adminId,
-          }
-        });
-
-        await prisma.notificationRecipient.create({
-          data: {
-            notificationId: notif.id,
-            userId: targetUserId,
-            status: 'UNREAD',
-          }
-        });
-
-        // Trigger Web Push Notification
-        const { sendPushToUser } = require('../pushNotificationService');
-        sendPushToUser(targetUserId, {
-          title: `💬 JAHZ Support Reply`,
-          message: message.length > 150 ? message.substring(0, 150) + '...' : message,
-          url: `/support?threadId=${contactMessageId}`,
-          category: 'SUPPORT_REPLY'
-        }).catch(err => console.error('Support reply push error:', err));
+        const { dispatchToUser } = require('../notificationOrchestratorService');
+        const { NOTIFICATION_CATEGORIES } = require('../notificationPreferenceService');
+        dispatchToUser({
+          userId: targetUserId,
+          senderId: adminId,
+          type: 'SUPPORT_REPLY',
+          preferenceCategory: NOTIFICATION_CATEGORIES.SECURITY_BILLING_SUPPORT,
+          category: 'SUPPORT',
+          title: `Support Reply: ${contact.subject || 'Support Chat'}`,
+          message: message.length > 150 ? `${message.substring(0, 150)}...` : message,
+          pushTitle: 'JAHZJOURNALS Support',
+          pushPreview: 'You have a new reply from JAHZJOURNALS Support.',
+          actionUrl: `/support?threadId=${contactMessageId}`,
+          channels: ['IN_APP', 'PUSH'],
+          idempotencyKey: `contact_reply_${thread.id}`,
+        }).catch((err) => console.error('Support reply notification error:', err));
       }
     } catch (notifErr) {
       console.error('Error generating notification for contact reply:', notifErr);
@@ -358,41 +335,28 @@ const contactService = {
 
     // Notify admins / support staff about user reply
     try {
-      const supportStaff = await prisma.user.findMany({
-        where: { role: { in: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] } },
-        select: { id: true }
+      const { dispatchBroadcast } = require('../notificationOrchestratorService');
+      const { NOTIFICATION_CATEGORIES } = require('../notificationPreferenceService');
+      const admins = await prisma.user.findMany({
+        where: { role: { in: ['ADMIN', 'SUPER_ADMIN', 'SUPPORT'] }, isDisabled: false },
+        select: { id: true },
       });
-
-      if (supportStaff.length > 0) {
-        const staffIds = supportStaff.map(s => s.id);
+      if (admins.length > 0) {
         const senderDisplayName = user?.name || contact.name || 'Trader';
-        const notif = await prisma.notification.create({
-          data: {
-            type: 'SUPPORT_NEW',
-            category: 'INFO',
-            title: `Support Message from ${senderDisplayName}`,
-            message: message.length > 150 ? message.substring(0, 150) + '...' : message,
-            actionUrl: `/support?threadId=${contactMessageId}`,
-            senderId: userId,
-          }
-        });
-
-        await prisma.notificationRecipient.createMany({
-          data: staffIds.map(uid => ({
-            notificationId: notif.id,
-            userId: uid,
-            status: 'UNREAD'
-          })),
-          skipDuplicates: true
-        });
-
-        const { sendPushToAll } = require('../pushNotificationService');
-        sendPushToAll({
-          title: `💬 Support Message: ${senderDisplayName}`,
-          message: message.length > 150 ? message.substring(0, 150) + '...' : message,
-          url: `/support?threadId=${contactMessageId}`,
-          category: 'SUPPORT_NEW'
-        }, staffIds).catch(err => console.error('Admin push error on user reply:', err));
+        dispatchBroadcast({
+          senderId: userId,
+          type: 'SUPPORT_NEW',
+          preferenceCategory: NOTIFICATION_CATEGORIES.SECURITY_BILLING_SUPPORT,
+          category: 'SUPPORT',
+          title: `Support Reply from ${senderDisplayName}`,
+          message: message.length > 150 ? `${message.substring(0, 150)}...` : message,
+          pushTitle: 'Support Thread Updated',
+          pushPreview: 'A member replied on an open support thread.',
+          actionUrl: `/support?threadId=${contactMessageId}`,
+          targetUsers: admins.map((a) => a.id),
+          isGlobal: false,
+          idempotencyKey: `contact_user_reply_${thread.id}`,
+        }).catch((e) => console.error('Admin push error on user reply:', e));
       }
     } catch (notifErr) {
       console.error('Error dispatching admin notification for user reply:', notifErr);

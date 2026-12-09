@@ -177,6 +177,15 @@ TRADER'S REFLECTIONS & JOURNAL NOTES:
         status: review.status === 'DRAFT' ? 'COMPLETED' : review.status,
       },
     });
+
+    if (userId) {
+      const { notifyAiDailyReviewCompleted } = require('../../services/aiNotificationService');
+      notifyAiDailyReviewCompleted({
+        userId,
+        requestId: aiRequestId,
+        dailyReviewId,
+      }).catch((e) => console.warn('[AI DailyReview] Notification warning:', e.message));
+    }
   } catch (error) {
     console.error('[Process Daily Review Error]', error);
     const isTimeout = error.message === 'AI_REQUEST_TIMEOUT' || error.isTimeout;

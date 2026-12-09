@@ -1,108 +1,103 @@
 const cron = require('node-cron');
-const { sendPushToAll } = require('./pushNotificationService');
+const prisma = require('../config/prisma');
+const { dispatchBroadcast } = require('./notificationOrchestratorService');
+const { NOTIFICATION_CATEGORIES } = require('./notificationPreferenceService');
 const { dispatchUnreadBlogPostReminders } = require('./blogNotificationService');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const { dispatchScheduledReviewReminders } = require('./reviewReminderNotificationService');
+
+let scheduledTask = null;
 
 /**
- * Dispatches daily push notification reminders to all traders with active browser push subscriptions.
- * Enforces database idempotency so it only executes once per calendar day.
+ * Triggers daily journal & review reminders.
+ * Automated cron runs check per-user local schedule + skip users who already logged trades/reviews today.
  */
-async function triggerDailyRemindersNow(customTitle, customMessage) {
-    try {
-        const todayStart = new Date();
-        todayStart.setUTCHours(0, 0, 0, 0);
-        const todayEnd = new Date();
-        todayEnd.setUTCHours(23, 59, 59, 999);
-
-        // For automated runs, skip if daily reminder was already dispatched today
-        if (!customTitle && !customMessage) {
-            const alreadySentToday = await prisma.notification.findFirst({
-                where: {
-                    type: 'DAILY_REMINDER',
-                    createdAt: {
-                        gte: todayStart,
-                        lte: todayEnd,
-                    },
-                },
-            });
-
-            if (alreadySentToday) {
-                console.log('[Daily Reminder Scheduler] Daily reminder already dispatched today. Skipping.');
-                return { count: 0, sent: 0, skipped: true };
-            }
-        }
-
-        const title = customTitle || '📈 Daily Trading Sanctuary Check-in';
-        const message = customMessage || 'Good morning, Trader! Plan your trades, execute with discipline, and log your setups on JahzJournal today.';
-        const url = '/daily-review';
-
-        console.log('[Daily Reminder Scheduler] Dispatching daily trading discipline push reminders...');
-        const result = await sendPushToAll({
-            title,
-            message,
-            url,
-            category: 'DAILY_REMINDER',
-            timestamp: new Date().toISOString()
-        });
-
-        // Record reminder broadcast as an in-app notification in DB
-        try {
-            const notif = await prisma.notification.create({
-                data: {
-                    type: 'DAILY_REMINDER',
-                    category: 'REMINDER',
-                    title,
-                    message,
-                    actionUrl: url,
-                    isGlobal: true
-                }
-            });
-            console.log(`[Daily Reminder Scheduler] Created DB notification #${notif.id}`);
-        } catch (e) {
-            console.error('Failed logging daily reminder to DB:', e);
-        }
-
-        console.log(`[Daily Reminder Scheduler] Dispatched to ${result.sent} active device subscriptions.`);
-        return result;
-    } catch (err) {
-        console.error('[Daily Reminder Scheduler Error]:', err);
-        return { count: 0, sent: 0, error: err.message };
+async function triggerDailyRemindersNow(customTitleOrOptions = null, customMessage = null) {
+  try {
+    if (customTitleOrOptions && typeof customTitleOrOptions === 'object') {
+      return await dispatchScheduledReviewReminders({
+        force: Boolean(customTitleOrOptions.force),
+        now: customTitleOrOptions.now instanceof Date ? customTitleOrOptions.now : new Date(),
+        userIds: Array.isArray(customTitleOrOptions.userIds) ? customTitleOrOptions.userIds : null,
+        customTitle: customTitleOrOptions.customTitle || null,
+        customMessage: customTitleOrOptions.customMessage || null,
+      });
     }
+
+    const customTitle = typeof customTitleOrOptions === 'string' ? customTitleOrOptions : null;
+    if (customTitle || customMessage) {
+      return await dispatchScheduledReviewReminders({
+        force: true,
+        customTitle: customTitle || null,
+        customMessage: customMessage || null,
+      });
+    }
+
+    return await dispatchScheduledReviewReminders({ force: false });
+  } catch (err) {
+    console.error('[Daily Reminder Scheduler] Error triggering daily reminders:', err);
+    return {
+      evaluated: 0,
+      dailySent: 0,
+      sundayPlanningSent: 0,
+      weeklySent: 0,
+      incompleteSent: 0,
+      error: err.message,
+    };
+  }
 }
 
 /**
- * Initializes the automated background cron job (Runs once daily at 08:00 AM UTC)
+ * Runs every 15 minutes to dispatch timezone-aware trading-day, weekly-planning, weekly review,
+ * and incomplete-trade reminders without double-sending or delaying quiet-hours catch-up.
+ * Guarded as a singleton so duplicate init calls never register multiple cron workers.
  */
 function initDailyReminderScheduler() {
-    console.log('Initializing Daily Trading Reminder Scheduler (Cron: 0 8 * * * - Daily at 08:00 AM)...');
+  if (scheduledTask) {
+    return scheduledTask;
+  }
 
-    // Cron schedule at 08:00 AM UTC
-    cron.schedule('0 8 * * *', async () => {
-        await triggerDailyRemindersNow();
-    });
+  console.log('Initializing Timezone-Aware Trading-Day Reminder Scheduler (Cron: */15 * * * *)...');
+
+  scheduledTask = cron.schedule('*/15 * * * *', async () => {
+    await triggerDailyRemindersNow({ force: false });
+  });
+
+  return scheduledTask;
+}
+
+function isDailyReminderSchedulerRunning() {
+  return Boolean(scheduledTask);
+}
+
+function stopDailyReminderScheduler() {
+  if (scheduledTask && typeof scheduledTask.stop === 'function') {
+    scheduledTask.stop();
+  }
+  scheduledTask = null;
 }
 
 /**
- * Initializes the automated unread blog post reminder scheduler.
- * Runs daily at 14:00 UTC (2 PM UTC) to remind traders who haven't read published blog posts.
+ * Initializes the automated unread blog post reminder scheduler (strictly opt-in).
+ * Runs daily at 14:00 UTC.
  */
 function initBlogReminderScheduler() {
-    console.log('Initializing Unread Blog Post Reminder Scheduler (Cron: 0 14 * * * - Daily at 02:00 PM UTC)...');
+  console.log('Initializing Unread Blog Post Reminder Scheduler (Cron: 0 14 * * * - Daily at 02:00 PM UTC)...');
 
-    cron.schedule('0 14 * * *', async () => {
-        try {
-            console.log('[Blog Reminder Scheduler] Running automated daily unread blog post check...');
-            await dispatchUnreadBlogPostReminders();
-        } catch (e) {
-            console.error('[Blog Reminder Scheduler Error]:', e);
-        }
-    });
+  cron.schedule('0 14 * * *', async () => {
+    try {
+      await dispatchUnreadBlogPostReminders();
+    } catch (e) {
+      console.error('[Blog Reminder Scheduler Error]:', e);
+    }
+  });
 }
 
 module.exports = {
-    triggerDailyRemindersNow,
-    initDailyReminderScheduler,
-    initBlogReminderScheduler,
-    dispatchUnreadBlogPostReminders
+  triggerDailyRemindersNow,
+  initDailyReminderScheduler,
+  isDailyReminderSchedulerRunning,
+  stopDailyReminderScheduler,
+  initBlogReminderScheduler,
+  dispatchUnreadBlogPostReminders,
+  prisma,
 };

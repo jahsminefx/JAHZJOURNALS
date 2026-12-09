@@ -81,7 +81,11 @@ const {
 
 const {
   getAdminNotifications,
-  sendNotification
+  sendNotification,
+  updateNotification,
+  cancelNotification,
+  retryNotification,
+  deleteNotification
 } = require('../controllers/communications/adminNotificationController');
 
 const {
@@ -136,7 +140,7 @@ router.patch('/blog/articles/:id/featured', authorize('SUPER_ADMIN', 'ADMIN'), t
 router.delete('/blog/articles/:id', authorize('SUPER_ADMIN'), deleteArticle);
 router.post('/blog/upload-image', authorize('SUPER_ADMIN', 'ADMIN'), upload.single('image'), uploadCoverImage);
 router.get('/blog/preview/:id', authorize('SUPER_ADMIN', 'ADMIN'), previewDraft);
-router.post('/blog/remind-unread', authorize('SUPER_ADMIN', 'ADMIN'), remindUnreadArticles);
+router.post('/blog/remind-unread', authorize('SUPER_ADMIN'), remindUnreadArticles);
 
 // Analytics & Dashboard
 router.get('/dashboard', authorize('SUPER_ADMIN', 'ADMIN'), getDashboardMetrics);
@@ -277,6 +281,10 @@ router.delete('/communications/announcements/:id', authorize('SUPER_ADMIN'), del
 // Notifications
 router.get('/communications/notifications', authorize('SUPER_ADMIN', 'ADMIN'), getAdminNotifications);
 router.post('/communications/notifications', authorize('SUPER_ADMIN', 'ADMIN'), sendNotification);
+router.put('/communications/notifications/:id', authorize('SUPER_ADMIN'), updateNotification);
+router.post('/communications/notifications/:id/cancel', authorize('SUPER_ADMIN'), cancelNotification);
+router.post('/communications/notifications/:id/retry', authorize('SUPER_ADMIN'), retryNotification);
+router.delete('/communications/notifications/:id', authorize('SUPER_ADMIN'), deleteNotification);
 
 // Abstraction & Security Gates
 const { impersonateUser } = require('../controllers/adminImpersonationController');

@@ -24,6 +24,10 @@ const {
 } = require('../config/pricingCatalogue');
 const { resolveRegionalPricing } = require('../services/regionalPricingResolver');
 const paymentGatewayFactory = require('../services/billing/paymentGatewayFactory');
+const {
+  notifyAdminSubscriptionPaid,
+  notifyAdminPaymentFailed,
+} = require('../services/adminAlertNotificationService');
 
 const getPaystackSecret = () => (process.env.PAYSTACK_SECRET_KEY || '').trim();
 
@@ -660,6 +664,20 @@ const verifySubscription = async (req, res) => {
         sendSubscriptionConfirmationEmail(result.user, result.plan).catch((err) => {
           console.warn('Subscription confirmation email warning:', err?.message || err);
         });
+        const { notifyBillingPaymentStatus } = require('../services/securityBillingNotificationService');
+        const paidReference = result.payment?.reference || verificationResult.reference;
+        notifyBillingPaymentStatus({
+          userId: result.user.id,
+          reference: paidReference,
+          status: 'SUCCEEDED',
+          planName: result.plan,
+        }).catch((e) => console.warn('Billing notification warning:', e.message));
+        await notifyAdminSubscriptionPaid({
+          user: result.user,
+          planName: result.plan,
+          reference: paidReference,
+          provider: providerKey,
+        }).catch((e) => console.warn('Admin subscription paid alert warning:', e?.message));
       }
 
       return res.json({
@@ -873,9 +891,47 @@ const handlePaystackWebhook = async (req, res) => {
             sendSubscriptionConfirmationEmail(result.user, result.plan).catch((err) => {
               console.warn('Subscription webhook confirmation email warning:', err?.message || err);
             });
+            const { notifyBillingPaymentStatus } = require('../services/securityBillingNotificationService');
+            const paystackRef = result.payment?.reference || event.data?.reference || eventId;
+            notifyBillingPaymentStatus({
+              userId: result.user.id,
+              reference: paystackRef,
+              status: 'SUCCEEDED',
+              planName: result.plan,
+            }).catch((e) => console.warn('Paystack billing notification warning:', e.message));
+            await notifyAdminSubscriptionPaid({
+              user: result.user,
+              planName: result.plan,
+              reference: paystackRef,
+              provider: 'PAYSTACK',
+            }).catch((e) => console.warn('Admin Paystack paid alert warning:', e?.message));
           }
         }
       }
+    } else if (event.event === 'invoice.payment_failed' || event.event === 'charge.failed') {
+      const metadata = event.data?.metadata || {};
+      const customerEmail = event.data?.customer?.email ? String(event.data.customer.email).toLowerCase() : null;
+      let targetUserId = metadata.userId || null;
+      if (!targetUserId && customerEmail) {
+        const u = await prisma.user.findUnique({ where: { email: customerEmail }, select: { id: true } });
+        targetUserId = u?.id || null;
+      }
+      const failRef = event.data?.reference || eventId;
+      if (targetUserId) {
+        const { notifyBillingPaymentStatus } = require('../services/securityBillingNotificationService');
+        notifyBillingPaymentStatus({
+          userId: targetUserId,
+          reference: failRef,
+          status: 'FAILED',
+          planName: metadata.plan || 'Subscription',
+        }).catch((e) => console.warn('Paystack failed payment notification warning:', e.message));
+      }
+      await notifyAdminPaymentFailed({
+        userId: targetUserId,
+        planName: metadata.plan || 'Subscription',
+        reference: failRef,
+        provider: 'PAYSTACK',
+      }).catch((e) => console.warn('Admin Paystack failure alert warning:', e?.message));
     }
 
     await prisma.webhookEvent.update({
@@ -946,11 +1002,58 @@ const handleStripeWebhook = async (req, res) => {
     }).catch(() => {});
 
     if (parsed.eventType === 'checkout.session.completed' || parsed.eventType === 'invoice.payment_succeeded') {
-      await fulfillSubscriptionPayment(parsed.rawData, {
+      const result = await fulfillSubscriptionPayment(parsed.rawData, {
         provider: 'STRIPE',
         providerSubscriptionId: parsed.providerSubscriptionId,
         providerCustomerId: parsed.providerCustomerId,
       });
+      if (result?.fulfilled && !result.wasAlreadySuccess && result.user) {
+        const { notifyBillingPaymentStatus } = require('../services/securityBillingNotificationService');
+        const stripePaidRef = result.payment?.reference || parsed.reference || parsed.eventId;
+        notifyBillingPaymentStatus({
+          userId: result.user.id,
+          reference: stripePaidRef,
+          status: 'SUCCEEDED',
+          planName: result.plan,
+        }).catch((e) => console.warn('Stripe billing notification warning:', e.message));
+        await notifyAdminSubscriptionPaid({
+          user: result.user,
+          planName: result.plan,
+          reference: stripePaidRef,
+          provider: 'STRIPE',
+        }).catch((e) => console.warn('Admin Stripe paid alert warning:', e?.message));
+      }
+    } else if (parsed.eventType === 'invoice.payment_failed' || parsed.eventType === 'invoice.payment_action_required') {
+      const sub = parsed.providerSubscriptionId
+        ? await prisma.subscription.findFirst({
+            where: { providerSubscriptionId: parsed.providerSubscriptionId },
+            select: { userId: true, plan: true },
+          })
+        : null;
+      let targetUserId = sub?.userId || parsed.rawData?.metadata?.userId || null;
+      if (!targetUserId && parsed.rawData?.customer_email) {
+        const u = await prisma.user.findUnique({
+          where: { email: String(parsed.rawData.customer_email).toLowerCase() },
+          select: { id: true },
+        });
+        targetUserId = u?.id || null;
+      }
+      const stripeFailRef = parsed.reference || parsed.eventId;
+      if (targetUserId) {
+        const { notifyBillingPaymentStatus } = require('../services/securityBillingNotificationService');
+        notifyBillingPaymentStatus({
+          userId: targetUserId,
+          reference: stripeFailRef,
+          status: parsed.eventType === 'invoice.payment_action_required' ? 'ACTION_REQUIRED' : 'FAILED',
+          planName: sub?.plan || 'Subscription',
+        }).catch((e) => console.warn('Stripe failed billing notification warning:', e.message));
+      }
+      await notifyAdminPaymentFailed({
+        userId: targetUserId,
+        planName: sub?.plan || 'Subscription',
+        reference: stripeFailRef,
+        provider: 'STRIPE',
+      }).catch((e) => console.warn('Admin Stripe failure alert warning:', e?.message));
     } else if (parsed.eventType === 'customer.subscription.deleted') {
       const subId = parsed.providerSubscriptionId || parsed.reference;
       if (subId) {

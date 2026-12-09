@@ -12,6 +12,7 @@ import BrandLogo from './BrandLogo';
 import UpgradeCard from './dashboard/UpgradeCard';
 import FoundingTraderBadge from './FoundingTraderBadge';
 import AiTradeCaptureModal from './trades/AiTradeCaptureModal';
+import api from '../utils/api';
 import { canLogTradesWithAi } from '../utils/planHelpers';
 
 const LOCAL_STORAGE_COLLAPSED_KEY = 'jahzjournals-sidebar-collapsed';
@@ -21,6 +22,33 @@ const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const [isAiCaptureOpen, setIsAiCaptureOpen] = useState(false);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+
+  useEffect(() => {
+    let mounted = true;
+    const fetchCount = async () => {
+      try {
+        const res = await api.get('/notifications/unread-count');
+        if (mounted) setUnreadNotificationsCount(res.data?.unreadCount || 0);
+      } catch {
+        // silent fail in sidebar
+      }
+    };
+    const onNotifUpdate = (event) => {
+      if (!mounted) return;
+      if (typeof event?.detail?.unreadCount === 'number') {
+        setUnreadNotificationsCount(event.detail.unreadCount);
+      } else {
+        fetchCount();
+      }
+    };
+    if (user) fetchCount();
+    window.addEventListener('jahzjournal:notifications-updated', onNotifUpdate);
+    return () => {
+      mounted = false;
+      window.removeEventListener('jahzjournal:notifications-updated', onNotifUpdate);
+    };
+  }, [user, location.pathname]);
 
   // Persistent collapsed state for desktop/tablet
   const [isCollapsed, setIsCollapsed] = useState(() => {
@@ -259,11 +287,15 @@ const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
               {!collapsed && (
                 <span className="flex-1 flex items-center justify-between min-w-0">
                   <span className="text-sm truncate">{item.name}</span>
-                  {item.badge && (
+                  {item.path === '/notifications' && unreadNotificationsCount > 0 ? (
+                    <span className="ml-1.5 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-emerald-600 text-white">
+                      {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                    </span>
+                  ) : item.badge ? (
                     <span className="ml-1.5 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                       {item.badge}
                     </span>
-                  )}
+                  ) : null}
                 </span>
               )}
             </NavLink>

@@ -225,6 +225,23 @@ const evaluateAndRecordTradeRules = async (tradeId, userId) => {
       }
     }
 
+    const {
+      evaluateAndNotifyPropFirmRisk,
+      notifyPropFirmRuleViolation,
+    } = require('./propFirmNotificationService');
+    if (allViolations.length > 0) {
+      notifyPropFirmRuleViolation({
+        userId,
+        tradingAccountId: trade.tradingAccountId,
+        ruleTitle: allViolations[0]?.title || allViolations[0]?.ruleType || 'Risk Guard Rule',
+        violationId: `${trade.id}_${allViolations[0]?.ruleType || 'violation'}`,
+      }).catch((e) => console.warn('[riskGuardService] Violation alert warning:', e.message));
+    }
+    evaluateAndNotifyPropFirmRisk({
+      tradingAccountId: trade.tradingAccountId,
+      userId,
+    }).catch((e) => console.warn('[riskGuardService] Compliance alert warning:', e.message));
+
     return allViolations;
   } catch (error) {
     console.error('[riskGuardService] evaluateAndRecordTradeRules error:', error);

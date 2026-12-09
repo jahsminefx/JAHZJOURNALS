@@ -1,19 +1,24 @@
 const express = require('express');
 const router = express.Router();
-const pushNotificationController = require('../controllers/pushNotificationController');
+const pushController = require('../controllers/pushNotificationController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
 
-// Public route to fetch VAPID public key
-router.get('/public-key', pushNotificationController.getPublicKey);
+// Public endpoint so clients can obtain the VAPID public key cleanly
+router.get('/public-key', pushController.getPublicKey);
 
-// Protected routes for logged-in traders
-router.get('/status', protect, pushNotificationController.getStatus);
-router.post('/subscribe', protect, pushNotificationController.subscribe);
-router.post('/unsubscribe', protect, pushNotificationController.unsubscribe);
-router.post('/send-test', protect, pushNotificationController.sendTest);
-
-// Admin-only route to manually trigger daily reminder broadcast
-router.post('/trigger-daily-reminders', protect, authorize('SUPER_ADMIN', 'ADMIN'), pushNotificationController.triggerDailyReminders);
+// Protected subscription management endpoints
+router.get('/status', protect, pushController.getStatus);
+router.get('/subscriptions', protect, pushController.listSubscriptions);
+router.post('/subscribe', protect, pushController.subscribe);
+router.post('/unsubscribe', protect, pushController.unsubscribe);
+router.delete('/subscriptions/:id', protect, pushController.deleteSubscriptionById);
+router.post('/test', protect, pushController.sendTest);
+router.post(
+  '/trigger-daily-reminders',
+  protect,
+  authorize('SUPER_ADMIN'),
+  pushController.triggerDailyReminders
+);
 
 module.exports = router;

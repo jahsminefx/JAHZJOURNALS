@@ -318,10 +318,22 @@ model User {
   mentorDirectMessages        MentorDirectMessage[]        @relation("MentorDirectMessages")
   studentDirectMessages       MentorDirectMessage[]        @relation("StudentDirectMessages")
   sentMentorDirectMessages    MentorDirectMessage[]        @relation("SentMentorDirectMessages")
+  studentTradeSharesReceived  StudentTradeShare[]          @relation("MentorStudentTradeShares")
+  studentTradeSharesSent      StudentTradeShare[]          @relation("StudentTradeSharesSent")
+  discussionThreadsAuthored   CohortDiscussionThread[]     @relation("DiscussionThreadAuthor")
+  discussionRepliesAuthored   CohortDiscussionReply[]      @relation("DiscussionReplyAuthor")
+  discussionReportsFiled      CohortDiscussionReport[]     @relation("DiscussionReportReporter")
+  discussionReportsResolved   CohortDiscussionReport[]     @relation("DiscussionReportResolver")
+  discussionModActionsTaken   CohortDiscussionModerationAction[] @relation("DiscussionModerationActor")
+  discussionModActionsTarget  CohortDiscussionModerationAction[] @relation("DiscussionModerationTargetUser")
+  discussionMutesReceived     CohortDiscussionMute[]       @relation("DiscussionMuteStudent")
+  discussionMutesIssued       CohortDiscussionMute[]       @relation("DiscussionMuteActor")
   aiRequests                  AiRequest[]
   userSettings                UserSettings?
   strategies                  Strategy[]
   notificationRecipients      NotificationRecipient[]
+  notificationPreference      NotificationPreference?
+  announcementDismissals      AnnouncementDismissal[]
   pushSubscriptions           PushSubscription[]
   blogReads                   BlogPostRead[]
   authoredContactNotes        ContactInternalNote[]        @relation("ContactNoteAuthor")
@@ -332,10 +344,10 @@ model User {
   updatedAt             DateTime              @updatedAt
   subscriptionHistories SubscriptionHistory[]
   userBadges            UserBadge[]
-  dailyReviews                DailyReview[]
-  sharedTrades                SharedTrade[]
-  sharedDailyReviews          SharedDailyReview[]
-  accountTransactions         AccountTransaction[]
+  dailyReviews          DailyReview[]
+  sharedTrades          SharedTrade[]
+  sharedDailyReviews    SharedDailyReview[]
+  accountTransactions   AccountTransaction[]
 
   @@index([timezone])
 }
@@ -623,35 +635,35 @@ model PropFirmPayout {
   certificateUrl         String?
   accountTransaction     AccountTransaction?
 
-  createdAt              DateTime             @default(now())
-  updatedAt              DateTime             @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([propFirmAccountId, requestDate])
   @@index([status])
 }
 
 model AccountTransaction {
-  id                   String                      @id @default(uuid())
-  user                 User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId               String
-  tradingAccount       TradingAccount              @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
-  tradingAccountId     String
-  type                 AccountTransactionType
-  direction            AccountTransactionDirection
-  amount               Decimal                     @db.Decimal(18, 2)
-  signedAmount         Decimal                     @db.Decimal(18, 2)
-  currency             String                      @default("USD")
-  occurredAt           DateTime
-  note                 String?
-  idempotencyKey       String?
-  transferGroupId      String?
-  linkedPropFirmPayout PropFirmPayout?             @relation(fields: [linkedPropFirmPayoutId], references: [id], onDelete: SetNull)
-  linkedPropFirmPayoutId String?                   @unique
-  archivedAt           DateTime?
-  archivedByUserId     String?
-  archiveReason        String?
-  editedAt             DateTime?
-  editHistory          Json?
+  id                     String                      @id @default(uuid())
+  user                   User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                 String
+  tradingAccount         TradingAccount              @relation(fields: [tradingAccountId], references: [id], onDelete: Cascade)
+  tradingAccountId       String
+  type                   AccountTransactionType
+  direction              AccountTransactionDirection
+  amount                 Decimal                     @db.Decimal(18, 2)
+  signedAmount           Decimal                     @db.Decimal(18, 2)
+  currency               String                      @default("USD")
+  occurredAt             DateTime
+  note                   String?
+  idempotencyKey         String?
+  transferGroupId        String?
+  linkedPropFirmPayout   PropFirmPayout?             @relation(fields: [linkedPropFirmPayoutId], references: [id], onDelete: SetNull)
+  linkedPropFirmPayoutId String?                     @unique
+  archivedAt             DateTime?
+  archivedByUserId       String?
+  archiveReason          String?
+  editedAt               DateTime?
+  editHistory            Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -755,6 +767,7 @@ model Trade {
   worstInWeeklyReviews WeeklyReview[]           @relation("WeeklyReviewWorstTrade")
   sharedTrades         SharedTrade[]
   cohortTradeShares    CohortTradeShare[]
+  studentTradeShares   StudentTradeShare[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1109,17 +1122,201 @@ model MentorGroup {
   maxDailyTrades         Int?     @default(5)
   allowedPairs           String[] @default([])
   requireStopLoss        Boolean  @default(true)
+  sessionSchedule        String?
 
-  students           MentorStudent[]
-  invitations        MentorInvitation[]
-  assignments        MentorAssignment[]
-  coachingSummaries  MentorCoachingSummary[]
-  cohortTradeTargets CohortTradeShareTarget[]
-  announcements      CohortAnnouncement[]
-  directMessages     MentorDirectMessage[]
+  // Academy Cohort Discussions (v1)
+  discussionEnabled         Boolean @default(true)
+  discussionMode            String  @default("MENTOR_LED_DISCUSSION")
+  discussionRequireApproval Boolean @default(true)
+
+  students                    MentorStudent[]
+  invitations                 MentorInvitation[]
+  assignments                 MentorAssignment[]
+  coachingSummaries           MentorCoachingSummary[]
+  cohortTradeTargets          CohortTradeShareTarget[]
+  announcements               CohortAnnouncement[]
+  directMessages              MentorDirectMessage[]
+  studentTradeShares          StudentTradeShare[]
+  discussionThreads           CohortDiscussionThread[]
+  discussionReplies           CohortDiscussionReply[]
+  discussionReports           CohortDiscussionReport[]
+  discussionModerationActions CohortDiscussionModerationAction[]
+  discussionMutes             CohortDiscussionMute[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model CohortDiscussionThread {
+  id            String      @id @default(uuid())
+  mentorGroup   MentorGroup @relation(fields: [mentorGroupId], references: [id], onDelete: Cascade)
+  mentorGroupId String
+  author        User        @relation("DiscussionThreadAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  authorId      String
+  authorRole    String
+  postKind      String      @default("DISCUSSION")
+  title         String
+  body          String
+  status        String      @default("PUBLISHED")
+
+  repliesEnabled Boolean   @default(true)
+  isPinned       Boolean   @default(false)
+  pinnedAt       DateTime?
+  pinnedById     String?
+  isLocked       Boolean   @default(false)
+  lockedAt       DateTime?
+  lockedById     String?
+
+  publishedAt  DateTime?
+  hiddenAt     DateTime?
+  hiddenById   String?
+  hiddenReason String?
+  deletedAt    DateTime?
+  deletedById  String?
+  deleteReason String?
+  reviewedAt   DateTime?
+  reviewedById String?
+  editedAt     DateTime?
+
+  immutableContext Json?
+
+  replies CohortDiscussionReply[]
+  reports CohortDiscussionReport[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([mentorGroupId, status, isPinned, publishedAt])
+  @@index([mentorGroupId, status, createdAt])
+  @@index([authorId])
+}
+
+model CohortDiscussionReply {
+  id            String                 @id @default(uuid())
+  mentorGroup   MentorGroup            @relation(fields: [mentorGroupId], references: [id], onDelete: Cascade)
+  mentorGroupId String
+  thread        CohortDiscussionThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  threadId      String
+  parentReply   CohortDiscussionReply? @relation("ReplyToReply", fields: [parentReplyId], references: [id], onDelete: SetNull)
+  parentReplyId String?
+  childReplies  CohortDiscussionReply[] @relation("ReplyToReply")
+  author        User                   @relation("DiscussionReplyAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  authorId      String
+  authorRole    String
+  body          String
+  status        String                 @default("PUBLISHED")
+
+  hiddenAt     DateTime?
+  hiddenById   String?
+  hiddenReason String?
+  deletedAt    DateTime?
+  deletedById  String?
+  deleteReason String?
+  editedAt     DateTime?
+
+  immutableContext Json?
+
+  reports CohortDiscussionReport[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([threadId, status, createdAt])
+  @@index([mentorGroupId, status])
+  @@index([authorId])
+}
+
+model CohortDiscussionReport {
+  id             String                  @id @default(uuid())
+  mentorGroup    MentorGroup             @relation(fields: [mentorGroupId], references: [id], onDelete: Cascade)
+  mentorGroupId  String
+  reporter       User                    @relation("DiscussionReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reporterId     String
+  targetType     String
+  thread         CohortDiscussionThread? @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  threadId       String?
+  reply          CohortDiscussionReply?  @relation(fields: [replyId], references: [id], onDelete: Cascade)
+  replyId        String?
+  reason         String
+  details        String?
+  status         String                  @default("OPEN")
+  resolvedBy     User?                   @relation("DiscussionReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolvedById   String?
+  resolvedAt     DateTime?
+  resolutionNote String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([mentorGroupId, status, createdAt])
+  @@index([reporterId])
+  @@index([threadId])
+  @@index([replyId])
+}
+
+model CohortDiscussionModerationAction {
+  id            String      @id @default(uuid())
+  mentorGroup   MentorGroup @relation(fields: [mentorGroupId], references: [id], onDelete: Cascade)
+  mentorGroupId String
+  actor         User        @relation("DiscussionModerationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  actorId       String
+  actorRole     String
+  actionType    String
+  targetType    String
+  targetId      String
+  targetUser    User?       @relation("DiscussionModerationTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetUserId  String?
+  reason        String?
+  metadata      Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([mentorGroupId, createdAt])
+  @@index([actorId])
+  @@index([targetUserId])
+}
+
+model CohortDiscussionMute {
+  id            String      @id @default(uuid())
+  mentorGroup   MentorGroup @relation(fields: [mentorGroupId], references: [id], onDelete: Cascade)
+  mentorGroupId String
+  student       User        @relation("DiscussionMuteStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  studentId     String
+  mutedBy       User        @relation("DiscussionMuteActor", fields: [mutedById], references: [id], onDelete: Cascade)
+  mutedById     String
+  reason        String
+  expiresAt     DateTime?
+  isActive      Boolean     @default(true)
+  unmutedAt     DateTime?
+  unmutedById   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([mentorGroupId, studentId])
+  @@index([mentorGroupId, isActive, expiresAt])
+}
+
+model StudentTradeShare {
+  id            String      @id @default(uuid())
+  mentorGroup   MentorGroup @relation(fields: [mentorGroupId], references: [id], onDelete: Cascade)
+  mentorGroupId String
+  mentor        User        @relation("MentorStudentTradeShares", fields: [mentorId], references: [id], onDelete: Cascade)
+  mentorId      String
+  student       User        @relation("StudentTradeSharesSent", fields: [studentId], references: [id], onDelete: Cascade)
+  studentId     String
+  trade         Trade       @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  tradeId       String
+  note          String?
+  status        String      @default("SHARED") // SHARED, WITHDRAWN
+  sharedAt      DateTime    @default(now())
+  withdrawnAt   DateTime?
+  updatedAt     DateTime    @updatedAt
+
+  @@unique([mentorGroupId, tradeId])
+  @@index([mentorGroupId, status])
+  @@index([mentorId, status])
+  @@index([studentId])
 }
 
 model MentorStudent {
@@ -1189,18 +1386,21 @@ model MentorInvitation {
 }
 
 model MentorAssignment {
-  id              String      @id @default(uuid())
-  mentorGroup     MentorGroup @relation(fields: [mentorGroupId], references: [id], onDelete: Cascade)
-  mentorGroupId   String
-  mentor          User        @relation("MentorAssignmentsCreated", fields: [mentorId], references: [id], onDelete: Cascade)
-  mentorId        String
-  title           String
-  instructions    String
-  targetStudentId String?
-  dueDate         DateTime?
-  status          String      @default("ACTIVE") // ACTIVE, CLOSED, ARCHIVED
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  id                 String      @id @default(uuid())
+  mentorGroup        MentorGroup @relation(fields: [mentorGroupId], references: [id], onDelete: Cascade)
+  mentorGroupId      String
+  mentor             User        @relation("MentorAssignmentsCreated", fields: [mentorId], references: [id], onDelete: Cascade)
+  mentorId           String
+  title              String
+  instructions       String
+  targetStudentId    String?
+  dueDate            DateTime?
+  attachments        Json?
+  status             String      @default("ACTIVE") // DRAFT, ACTIVE, PUBLISHED, CLOSED, ARCHIVED
+  publishedAt        DateTime?
+  notifyPushOnUpdate Boolean     @default(false)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
 
   submissions MentorAssignmentSubmission[]
 
@@ -1218,9 +1418,10 @@ model MentorAssignmentSubmission {
   tradeIds       String[]         @default([])
   mentorFeedback String?
   grade          String?
-  status         String           @default("SUBMITTED") // SUBMITTED, REVIEWED, REVISION_REQUESTED
+  status         String           @default("SUBMITTED") // SUBMITTED, REVIEWED, REVISION_REQUESTED, WITHDRAWN
   submittedAt    DateTime         @default(now())
   reviewedAt     DateTime?
+  withdrawnAt    DateTime?
   updatedAt      DateTime         @updatedAt
 
   @@unique([assignmentId, studentId])
@@ -1375,9 +1576,9 @@ model Subscription {
   paymentReference String?
 
   priceId                String?
-  currency               String?            @default("NGN")
-  billingInterval        String?            @default("MONTHLY")
-  provider               String?            @default("PAYSTACK")
+  currency               String? @default("NGN")
+  billingInterval        String? @default("MONTHLY")
+  provider               String? @default("PAYSTACK")
   providerSubscriptionId String?
   providerCustomerId     String?
 
@@ -1663,37 +1864,114 @@ model InternalNote {
 }
 
 model Notification {
-  id          String    @id @default(uuid())
-  type        String    @default("SYSTEM")
-  category    String    @default("INFO")
-  title       String
-  message     String
-  actionUrl   String?
-  targetUsers String[]
-  targetRoles String[]
-  isGlobal    Boolean   @default(false)
-  senderId    String?
-  expiresAt   DateTime?
+  id             String    @id @default(uuid())
+  type           String    @default("SYSTEM")
+  category       String    @default("INFO")
+  title          String
+  message        String
+  actionUrl      String?
+  targetUsers    String[]
+  targetRoles    String[]
+  isGlobal       Boolean   @default(false)
+  senderId       String?
+  cohortId       String?
+  actorId        String?
+  eventType      String?
+  targetRecordId String?
+  expiresAt      DateTime?
+  idempotencyKey String?   @unique
+  pushTitle      String?
+  pushPreview    String?
+  metadata       Json?
+  status         String    @default("SENT") // SENT, CANCELLED
+  cancelledAt    DateTime?
+  cancelledBy    String?
+  updatedAt      DateTime  @default(now()) @updatedAt
 
   recipients NotificationRecipient[]
+  deliveries NotificationDeliveryAttempt[]
 
   createdAt DateTime @default(now())
+
+  @@index([type, createdAt])
+  @@index([isGlobal, createdAt])
+  @@index([status])
+  @@index([cohortId, eventType, createdAt])
 }
 
 model NotificationRecipient {
-  id             String       @id @default(uuid())
-  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
-  notificationId String
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId         String
-  status         String       @default("UNREAD")
-  readAt         DateTime?
+  id                String       @id @default(uuid())
+  notification      Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  notificationId    String
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  status            String       @default("UNREAD") // UNREAD, READ, DISMISSED, ARCHIVED
+  readAt            DateTime?
+  dismissedAt       DateTime?
+  archivedAt        DateTime?
+  deliveryState     String       @default("DELIVERED") // DELIVERED, PARTIAL, FAILED, SKIPPED
+  deliveredChannels String[]     @default(["IN_APP"])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([notificationId, userId])
   @@index([userId, status])
+  @@index([userId, createdAt])
+  @@index([userId, status, createdAt])
+}
+
+model NotificationDeliveryAttempt {
+  id             String       @id @default(uuid())
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  notificationId String
+  userId         String
+  channel        String // IN_APP, PUSH, EMAIL
+  subscriptionId String?
+  idempotencyKey String?
+  attemptNumber  Int          @default(1)
+  status         String // PENDING, DELIVERED, SKIPPED, FAILED, PERMANENT_FAILURE, DRY_RUN
+  providerStatus Int?
+  errorCode      String?
+  errorMessage   String?
+  metadata       Json?
+  deliveredAt    DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([notificationId, userId, channel])
+  @@index([userId, channel, createdAt])
+  @@index([status, createdAt])
+  @@index([idempotencyKey])
+}
+
+model NotificationPreference {
+  id                      String    @id @default(uuid())
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                  String    @unique
+  schemaVersion           Int       @default(2)
+  timezone                String?
+  quietHoursEnabled       Boolean   @default(false)
+  quietHoursStart         String    @default("22:00")
+  quietHoursEnd           String    @default("07:00")
+  digestFrequency               String    @default("IMMEDIATE") // IMMEDIATE, DAILY_DIGEST, WEEKLY_DIGEST
+  dailyReminderEnabled          Boolean   @default(true)
+  dailyReminderTime             String    @default("08:00")
+  dailyReminderDays             Int[]     @default([1, 2, 3, 4, 5])
+  sundayPlanningReminderEnabled Boolean   @default(false)
+  sundayPlanningReminderTime    String    @default("18:00")
+  weeklyReviewDay               Int       @default(5) // 0=Sunday .. 6=Saturday
+  weeklyReviewTime              String    @default("18:00")
+  maxDailyPushCount       Int       @default(12)
+  categoryPreferences     Json      @default("{}")
+  calendarAlertsEnabled   Boolean   @default(true)
+  calendarLeadTimeMinutes Int       @default(15)
+  marketingUpdatesEnabled Boolean   @default(false)
+  marketingOptedInAt      DateTime?
+  pushPromptDismissedAt   DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([userId])
 }
 
 model Announcement {
@@ -1710,11 +1988,25 @@ model Announcement {
   views            Int       @default(0)
   clicks           Int       @default(0)
 
+  dismissals AnnouncementDismissal[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([status])
   @@index([startsAt, endsAt])
+}
+
+model AnnouncementDismissal {
+  id             String       @id @default(uuid())
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  announcementId String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  dismissedAt    DateTime     @default(now())
+
+  @@unique([announcementId, userId])
+  @@index([userId, dismissedAt])
 }
 
 model ContactMessage {
@@ -1828,15 +2120,19 @@ model CommunicationSetting {
 }
 
 model PushSubscription {
-  id        String   @id @default(uuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  endpoint  String   @unique
-  p256dh    String
-  auth      String
-  userAgent String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String    @id @default(uuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  userAgent     String?
+  deviceLabel   String?
+  lastSuccessAt DateTime?
+  lastFailureAt DateTime?
+  failureCount  Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   @@index([userId])
 }
@@ -1900,7 +2196,7 @@ model BlogPostReminderLog {
 
 model WebhookEvent {
   id          String    @id @default(uuid())
-  provider    String    // 'PAYSTACK' | 'STRIPE'
+  provider    String // 'PAYSTACK' | 'STRIPE'
   eventId     String    @unique
   eventType   String
   status      String    @default("PROCESSING") // 'PROCESSING' | 'PROCESSED' | 'FAILED'
@@ -1925,6 +2221,8 @@ model EconomicNewsAlertPreference {
   leadTimesMinutes    Int[]    @default([30])
   categories          String[] @default([])
   calendarPreferences Json?
+  notifyOnRelease     Boolean  @default(false)
+  notifyOnRevision    Boolean  @default(true)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -1937,7 +2235,7 @@ model EconomicNewsAlertLog {
   userId            String
   eventId           String
   leadMinutes       Int
-  channel           String   // 'IN_APP', 'PUSH', 'EMAIL'
+  channel           String // 'IN_APP', 'PUSH', 'EMAIL'
   pair              String
   matchedCurrencies String[] @default([])
   matchedPairs      String[] @default([])

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
 const { requireMentorPlan, checkTradeLimit } = require('../middleware/subscriptionGate');
+const { requireCohortDiscussionsEnabled } = require('../config/featureFlags');
 const upload = require('../middleware/uploadMiddleware');
 const {
   createGroup,
@@ -27,8 +28,10 @@ const {
   toggleFeedbackResolved,
   deleteTradeFeedback,
   createAssignment,
+  updateAssignment,
   getGroupAssignments,
   submitAssignment,
+  withdrawAssignmentSubmission,
   reviewAssignmentSubmission,
   draftMentorSummary,
   sendMentorSummary,
@@ -77,8 +80,10 @@ router.delete('/trades/:tradeId/feedback/:feedbackId', protect, requireMentorPla
 
 // --- Assignments & Tasks ---
 router.post('/groups/:groupId/assignments', protect, requireMentorPlan, createAssignment);
+router.put('/assignments/:assignmentId', protect, requireMentorPlan, updateAssignment);
 router.get('/groups/:groupId/assignments', protect, getGroupAssignments);
 router.post('/assignments/:assignmentId/submit', protect, submitAssignment);
+router.delete('/assignments/:assignmentId/submission', protect, withdrawAssignmentSubmission);
 router.post('/assignments/submissions/:submissionId/review', protect, requireMentorPlan, reviewAssignmentSubmission);
 
 // --- Independent Coaching Summaries ---
@@ -93,8 +98,13 @@ const {
   getMentorTradeShares,
   createAnnouncement,
   getMentorAnnouncements,
+  getAnnouncementDetail,
   updateAnnouncement,
   deleteAnnouncement,
+  shareStudentTradeWithCohort,
+  updateStudentTradeShare,
+  withdrawStudentTradeShare,
+  getCohortStudentTradeShares,
   getStudentFeed,
   getTradeShareDetail,
   logSharedTradeToStudentJournal,
@@ -119,8 +129,15 @@ router.delete('/cohort-trade-shares/:id', protect, requireMentorPlan, deleteTrad
 
 router.post('/cohort-announcements', protect, requireMentorPlan, createAnnouncement);
 router.get('/cohort-announcements', protect, requireMentorPlan, getMentorAnnouncements);
+router.get('/cohort-announcements/:id', protect, getAnnouncementDetail);
 router.put('/cohort-announcements/:id', protect, requireMentorPlan, updateAnnouncement);
 router.delete('/cohort-announcements/:id', protect, requireMentorPlan, deleteAnnouncement);
+
+// --- Student-to-Mentor Cohort Trade Sharing ---
+router.post('/cohorts/:groupId/share-trade', protect, shareStudentTradeWithCohort);
+router.get('/cohorts/:groupId/student-trade-shares', protect, getCohortStudentTradeShares);
+router.put('/student-trade-shares/:id', protect, updateStudentTradeShare);
+router.delete('/student-trade-shares/:id', protect, withdrawStudentTradeShare);
 
 // --- Student Academy Hub & Centralized Feeds ---
 router.get('/student-feed', protect, getStudentFeed);
@@ -134,5 +151,48 @@ router.get('/my-academies-overview', protect, getMyAcademiesOverview);
 router.get('/chat/threads', protect, getDirectChatThreads);
 router.get('/groups/:groupId/students/:studentId/messages', protect, getDirectMessages);
 router.post('/groups/:groupId/students/:studentId/messages', protect, sendDirectMessage);
+
+// --- Academy Cohort Discussions (v1, feature-flagged & moderated) ---
+const {
+  discussionWriteLimiter,
+  discussionReportLimiter,
+  getDiscussionWorkspace,
+  updateDiscussionSettings,
+  getThreadDetail,
+  createThread,
+  updateThread,
+  moderateThread,
+  deleteOwnThread,
+  createReply,
+  updateReply,
+  moderateReply,
+  deleteOwnReply,
+  createReport,
+  listReports,
+  resolveReport,
+  listMutes,
+  muteStudent,
+  unmuteStudent,
+  listModerationLogs,
+} = require('../controllers/cohortDiscussionController');
+
+router.get('/cohorts/:groupId/discussions', protect, requireCohortDiscussionsEnabled, getDiscussionWorkspace);
+router.put('/cohorts/:groupId/discussions/settings', protect, requireCohortDiscussionsEnabled, updateDiscussionSettings);
+router.get('/cohorts/:groupId/discussions/threads/:threadId', protect, requireCohortDiscussionsEnabled, getThreadDetail);
+router.post('/cohorts/:groupId/discussions/threads', protect, requireCohortDiscussionsEnabled, discussionWriteLimiter, createThread);
+router.put('/cohorts/:groupId/discussions/threads/:threadId', protect, requireCohortDiscussionsEnabled, discussionWriteLimiter, updateThread);
+router.post('/cohorts/:groupId/discussions/threads/:threadId/moderate', protect, requireCohortDiscussionsEnabled, moderateThread);
+router.delete('/cohorts/:groupId/discussions/threads/:threadId', protect, requireCohortDiscussionsEnabled, deleteOwnThread);
+router.post('/cohorts/:groupId/discussions/threads/:threadId/replies', protect, requireCohortDiscussionsEnabled, discussionWriteLimiter, createReply);
+router.put('/cohorts/:groupId/discussions/replies/:replyId', protect, requireCohortDiscussionsEnabled, discussionWriteLimiter, updateReply);
+router.post('/cohorts/:groupId/discussions/replies/:replyId/moderate', protect, requireCohortDiscussionsEnabled, moderateReply);
+router.delete('/cohorts/:groupId/discussions/replies/:replyId', protect, requireCohortDiscussionsEnabled, deleteOwnReply);
+router.post('/cohorts/:groupId/discussions/reports', protect, requireCohortDiscussionsEnabled, discussionReportLimiter, createReport);
+router.get('/cohorts/:groupId/discussions/reports', protect, requireCohortDiscussionsEnabled, listReports);
+router.put('/cohorts/:groupId/discussions/reports/:reportId', protect, requireCohortDiscussionsEnabled, resolveReport);
+router.get('/cohorts/:groupId/discussions/mutes', protect, requireCohortDiscussionsEnabled, listMutes);
+router.post('/cohorts/:groupId/discussions/mutes', protect, requireCohortDiscussionsEnabled, muteStudent);
+router.delete('/cohorts/:groupId/discussions/mutes/:studentId', protect, requireCohortDiscussionsEnabled, unmuteStudent);
+router.get('/cohorts/:groupId/discussions/moderation-logs', protect, requireCohortDiscussionsEnabled, listModerationLogs);
 
 module.exports = router;

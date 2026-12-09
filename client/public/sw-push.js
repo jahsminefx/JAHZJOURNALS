@@ -28,8 +28,16 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  const targetUrl = event.notification.data?.url || '/dashboard';
-  const urlToOpen = new URL(targetUrl, self.location.origin).href;
+  const rawTarget = event.notification.data?.url || '/notifications';
+  let urlToOpen = new URL('/notifications', self.location.origin).href;
+  try {
+    const candidate = new URL(rawTarget, self.location.origin);
+    if (candidate.origin === self.location.origin) {
+      urlToOpen = candidate.href;
+    }
+  } catch {
+    // fallback to /notifications on invalid target URL
+  }
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {

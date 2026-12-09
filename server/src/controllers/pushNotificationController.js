@@ -1,160 +1,232 @@
-const pushNotificationService = require('../services/pushNotificationService');
-const reminderSchedulerService = require('../services/reminderSchedulerService');
-const { logAudit } = require('../services/auditService');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const pushService = require('../services/pushNotificationService');
+const reminderScheduler = require('../services/reminderSchedulerService');
+const auditService = require('../services/auditService');
 
-exports.getPublicKey = async (req, res) => {
-    try {
-        const publicKey = pushNotificationService.getVapidPublicKey();
-        if (!publicKey) {
-            return res.status(500).json({ error: 'Push notification VAPID keys not configured.' });
-        }
-        res.json({ publicKey });
-    } catch (err) {
-        console.error('Push public key error:', err);
-        res.status(500).json({ error: 'Failed to retrieve public key', message: 'Failed to retrieve push configuration.' });
-    }
+exports.getPublicKey = (req, res) => {
+  const publicKey = pushService.getVapidPublicKey();
+  if (!publicKey) {
+    return res.status(503).json({
+      message: 'Web push notifications are not configured on this server.',
+    });
+  }
+  return res.json({ publicKey });
 };
 
 exports.getStatus = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const subscriptions = await prisma.pushSubscription.findMany({
-            where: { userId },
-            select: {
-                id: true,
-                userAgent: true,
-                createdAt: true,
-                updatedAt: true,
-            }
-        });
+  try {
+    const subscriptions = await pushService.listUserPushSubscriptions(req.user.id);
+    const publicKey = pushService.getVapidPublicKey();
 
-        res.json({
-            subscribed: subscriptions.length > 0,
-            deviceCount: subscriptions.length,
-            devices: subscriptions
-        });
-    } catch (err) {
-        console.error('Push status error:', err);
-        res.status(500).json({ error: 'Server Error', message: 'Failed to check push notification status.' });
-    }
+    return res.json({
+      subscribed: subscriptions.length > 0,
+      count: subscriptions.length,
+      vapidConfigured: Boolean(publicKey),
+      subscriptions: subscriptions.map((s) => {
+        let host = 'Registered browser';
+        try {
+          host = new URL(s.endpoint).hostname;
+        } catch {
+          // ignore
+        }
+        return {
+          id: s.id,
+          deviceLabel: s.deviceLabel || pushService.deriveDeviceLabel(s.userAgent),
+          endpointHost: host,
+          userAgent: s.userAgent,
+          lastSuccessAt: s.lastSuccessAt,
+          lastFailureAt: s.lastFailureAt,
+          failureCount: s.failureCount || 0,
+          createdAt: s.createdAt,
+          updatedAt: s.updatedAt,
+        };
+      }),
+    });
+  } catch (err) {
+    console.error('Error getting push status:', err);
+    return res.status(500).json({ message: 'Failed to retrieve push notification status' });
+  }
 };
 
+exports.listSubscriptions = exports.getStatus;
+
 exports.subscribe = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const subscriptionData = req.body;
-        const userAgent = req.headers['user-agent'] || '';
-
-        if (!subscriptionData || !subscriptionData.endpoint || !subscriptionData.keys) {
-            return res.status(400).json({ error: 'Bad Request', message: 'Invalid push subscription payload.' });
-        }
-
-        const record = await pushNotificationService.subscribeUser(userId, subscriptionData, userAgent);
-        res.status(201).json({ message: 'Push notification subscription active.', subscription: record });
-    } catch (err) {
-        console.error('Push subscribe error:', err);
-        res.status(err.statusCode || 500).json({
-          error: err.statusCode === 403 ? 'Forbidden' : 'Server Error',
-          message: err.statusCode ? err.message : 'Failed to save push subscription.',
-        });
+  try {
+    const body = req.body || {};
+    const subscription = body.subscription && body.subscription.endpoint ? body.subscription : body;
+    const deviceLabel = body.deviceLabel || null;
+    if (!subscription || !subscription.endpoint) {
+      return res.status(400).json({ message: 'Subscription object is required' });
     }
+
+    const userAgent = req.headers['user-agent'] || '';
+    const record = await pushService.subscribeUser(
+      req.user.id,
+      subscription,
+      userAgent,
+      deviceLabel
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: 'Device subscribed to push notifications successfully',
+      subscription: {
+        id: record.id,
+        deviceLabel: record.deviceLabel,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+      },
+    });
+  } catch (err) {
+    console.error('Error in subscribe controller:', err);
+    if (err.statusCode === 403) {
+      return res.status(403).json({ message: err.message });
+    }
+    return res.status(400).json({ message: err.message || 'Failed to save push subscription' });
+  }
 };
 
 exports.unsubscribe = async (req, res) => {
-    try {
-        const { endpoint } = req.body;
-        if (!endpoint) {
-            return res.status(400).json({ error: 'Bad Request', message: 'Endpoint is required.' });
-        }
+  try {
+    const { endpoint, subscriptionId, id, userId: bodyUserId } = req.body || {};
 
-        const result = await pushNotificationService.unsubscribeUser(endpoint, req.user.id);
-        if (result?.count === 0) {
-            return res.status(404).json({ error: 'Not Found', message: 'Push subscription not found for your account.' });
-        }
-        res.json({ message: 'Push subscription removed successfully.' });
-    } catch (err) {
-        console.error('Push unsubscribe error:', err);
-        res.status(500).json({ error: 'Server Error', message: 'Failed to remove push subscription.' });
+    // Reject explicit cross-user spoofing attempts while scoping strictly to req.user.id
+    if (bodyUserId && String(bodyUserId) !== String(req.user.id)) {
+      return res.status(403).json({
+        message: 'Forbidden: you cannot unsubscribe another user push subscription.',
+      });
     }
+
+    const targetId = subscriptionId || id || null;
+    if (!endpoint && !targetId) {
+      return res.status(400).json({ message: 'Subscription endpoint or subscriptionId is required' });
+    }
+
+    let result;
+    if (targetId && !endpoint) {
+      result = await pushService.unsubscribeById(targetId, req.user.id);
+    } else if (targetId && endpoint) {
+      // Must satisfy both id and endpoint owned by req.user.id
+      const prisma = require('../config/prisma');
+      result = await prisma.pushSubscription.deleteMany({
+        where: {
+          id: String(targetId),
+          endpoint: String(endpoint),
+          userId: req.user.id,
+        },
+      });
+    } else {
+      result = await pushService.unsubscribeUser(endpoint, req.user.id);
+    }
+
+    if (!result || result.count === 0) {
+      return res.status(404).json({
+        message: 'Push subscription not found on your account.',
+      });
+    }
+
+    return res.json({
+      success: true,
+      removed: result.count,
+      message: 'Unsubscribed from push notifications successfully',
+    });
+  } catch (err) {
+    console.error('Error in unsubscribe controller:', err);
+    return res.status(err.statusCode || 500).json({
+      message: err.statusCode ? err.message : 'Failed to remove push subscription',
+    });
+  }
+};
+
+exports.deleteSubscriptionById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id) {
+      return res.status(400).json({ message: 'Subscription ID is required' });
+    }
+
+    const result = await pushService.unsubscribeById(id, req.user.id);
+    if (!result || result.count === 0) {
+      return res.status(404).json({
+        message: 'Push subscription not found on your account.',
+      });
+    }
+
+    return res.json({
+      success: true,
+      removed: result.count,
+      message: 'Device push subscription removed.',
+    });
+  } catch (err) {
+    console.error('Error deleting subscription by id:', err);
+    return res.status(err.statusCode || 500).json({
+      message: err.statusCode ? err.message : 'Failed to remove push subscription',
+    });
+  }
 };
 
 exports.sendTest = async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const result = await pushNotificationService.sendPushToUser(userId, {
-            title: '🎉 Desktop & Mobile Push Active!',
-            message: 'Your device is configured to receive instant trade alerts, MT sync updates, and daily trading discipline check-ins.',
-            url: '/dashboard',
-            category: 'TEST',
-            timestamp: new Date().toISOString()
-        });
+  try {
+    const result = await pushService.sendPushToUser(req.user.id, {
+      title: 'JAHZJOURNALS Push Test',
+      body: 'Desktop and mobile push notifications are active on this device.',
+      url: '/settings?tab=notifications',
+      tag: 'jahzjournal-test-notification',
+      category: 'TEST',
+    });
 
-        // Record in-app notification + recipient row using valid schema models
-        try {
-            const notif = await prisma.notification.create({
-                data: {
-                    type: 'SYSTEM_ALERT',
-                    category: 'SYSTEM',
-                    title: '🎉 Desktop & Mobile Push Active!',
-                    message: 'Your device is successfully linked to receive instant push alerts.',
-                    actionUrl: '/settings',
-                    isGlobal: false,
-                    targetUsers: [userId],
-                }
-            });
-            await prisma.notificationRecipient.create({
-                data: {
-                    notificationId: notif.id,
-                    userId,
-                    status: 'UNREAD',
-                }
-            });
-        } catch (dbErr) {
-            console.error('Failed to log test notification to DB:', dbErr);
-        }
-
-        if (result.count === 0) {
-            return res.status(400).json({
-                error: 'No Active Subscription',
-                message: 'No active push subscriptions found for your account in the database. Please click "Enable Push Notifications" on this device first.'
-            });
-        }
-
-        if (result.sent === 0) {
-            return res.status(502).json({
-                error: 'Delivery Failed',
-                message: `Failed to deliver push to your device (${result.error || 'Push gateway rejected subscription'}). Stale keys were cleared; please click "Send Test Notification" again to verify.`
-            });
-        }
-
-        res.json({ message: 'Test notification sent to your device and logged in-app!', result });
-    } catch (err) {
-        console.error('Push test send error:', err);
-        res.status(500).json({ error: 'Server Error', message: 'Failed to send test push notification.' });
+    if (result.count === 0) {
+      return res.status(400).json({
+        message:
+          'No active push subscriptions found for your account. Please enable notifications in this browser first.',
+      });
     }
+
+    if (result.sent === 0) {
+      return res.status(502).json({
+        message:
+          'Push delivery did not succeed for your registered device(s). Try re-enabling browser notifications.',
+      });
+    }
+
+    return res.json({
+      success: true,
+      dryRun: Boolean(result.dryRun),
+      message: `Test push sent to ${result.sent} of ${result.count} registered device(s).`,
+    });
+  } catch (err) {
+    console.error('Error in sendTest push controller:', err);
+    return res.status(500).json({ message: 'Failed to dispatch test push notification' });
+  }
 };
 
 exports.triggerDailyReminders = async (req, res) => {
-    try {
-        const { title, message } = req.body;
-        const result = await reminderSchedulerService.triggerDailyRemindersNow(title, message);
-        await logAudit({
-            adminId: req.user.id,
-            action: 'TRIGGER_DAILY_PUSH_REMINDERS',
-            resource: 'PushNotification',
-            resourceId: null,
-            oldValue: null,
-            newValue: {
-                title: title || null,
-                sentCount: result?.sent ?? result?.count ?? 0,
-            },
-            ipAddress: req.ip,
-        });
-        res.json({ message: 'Daily trading reminders dispatched successfully.', result });
-    } catch (err) {
-        console.error('Push trigger daily reminders error:', err);
-        res.status(500).json({ error: 'Server Error', message: 'Failed to dispatch daily trading reminders.' });
+  try {
+    if (!req.user || req.user.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({
+        message: 'Access denied: Super Admin privileges required to trigger global daily reminders.',
+      });
     }
+
+    const stats = await reminderScheduler.triggerDailyRemindersNow({
+      force: Boolean(req.body?.force),
+      triggeredBy: req.user.id,
+    });
+
+    await auditService.logAudit({
+      adminId: req.user.id,
+      action: 'TRIGGER_DAILY_REMINDERS',
+      resource: 'NOTIFICATION',
+      newValue: stats,
+      ipAddress: req.ip,
+    });
+
+    return res.json({
+      success: true,
+      message: 'Daily check-in notifications processed safely.',
+      stats,
+    });
+  } catch (err) {
+    console.error('Error triggering daily reminders manually:', err);
+    return res.status(500).json({ message: 'Failed to dispatch daily reminders' });
+  }
 };

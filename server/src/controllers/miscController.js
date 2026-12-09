@@ -458,6 +458,14 @@ const logViolation = async (req, res) => {
       data: { tradeId: id, tradeRuleId, severity, note: note || null },
     });
 
+    const { notifyPropFirmRuleViolation } = require('../services/propFirmNotificationService');
+    notifyPropFirmRuleViolation({
+      userId: req.user.id,
+      tradingAccountId: trade.tradingAccountId || null,
+      ruleTitle: rule.title || 'Trading Rule',
+      violationId: violation.id,
+    }).catch((e) => console.warn('[RuleViolation] Alert warning:', e.message));
+
     res.status(201).json(violation);
   } catch (error) {
     console.error(error);
@@ -519,8 +527,14 @@ const createUserFeedback = async (req, res) => {
      const { type, subject, description } = req.body;
      if (!subject || !description) return res.status(400).json({ message: 'Subject and detailed descriptions are legally required for tracking.' });
 
+     const {
+       notifyAdminSupportTicket,
+       notifyAdminBugReport,
+       notifyAdminFeatureRequest,
+     } = require('../services/adminAlertNotificationService');
+
      if (type === 'BUG') {
-         await prisma.bugReport.create({
+         const bugReport = await prisma.bugReport.create({
            data: {
              reporter: { connect: { id: req.user.id } },
              relatedModule: String(subject).trim().slice(0, 120),
@@ -529,7 +543,7 @@ const createUserFeedback = async (req, res) => {
            },
          });
          const ticketNumber = await generateSupportTicketNumber();
-         await prisma.supportTicket.create({
+         const ticket = await prisma.supportTicket.create({
            data: {
              userId: req.user.id,
              subject: `[BUG] ${String(subject).trim()}`,
@@ -539,8 +553,11 @@ const createUserFeedback = async (req, res) => {
              priority: 'HIGH',
            },
          });
+         await notifyAdminBugReport({ bugReport, ticket, user: req.user }).catch((err) => {
+           console.warn('Admin bug alert warning:', err?.message || err);
+         });
      } else if (type === 'FEATURE') {
-         await prisma.featureRequest.create({
+         const featureRequest = await prisma.featureRequest.create({
            data: {
              userId: req.user.id,
              category: 'GENERAL',
@@ -549,9 +566,24 @@ const createUserFeedback = async (req, res) => {
              votes: 1,
            },
          });
+         await notifyAdminFeatureRequest({ featureRequest, user: req.user }).catch((err) => {
+           console.warn('Admin feature request alert warning:', err?.message || err);
+         });
      } else {
          const ticketNumber = await generateSupportTicketNumber();
-         await prisma.supportTicket.create({ data: { userId: req.user.id, subject, description, ticketNumber, status: 'OPEN', priority: 'MEDIUM' } });
+         const ticket = await prisma.supportTicket.create({
+           data: {
+             userId: req.user.id,
+             subject,
+             description,
+             ticketNumber,
+             status: 'OPEN',
+             priority: 'MEDIUM',
+           },
+         });
+         await notifyAdminSupportTicket({ ticket, user: req.user }).catch((err) => {
+           console.warn('Admin support ticket alert warning:', err?.message || err);
+         });
      }
 
      res.status(201).json({ message: 'Your transmission has successfully reached our Customer Success matrix natively. Thank you for making JAHZJOURNALS strictly better.' });

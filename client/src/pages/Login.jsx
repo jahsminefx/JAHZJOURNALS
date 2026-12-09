@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { resolveSafeRedirectPath } from '../utils/safeRedirect';
 import { Eye, EyeOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/useAuth';
@@ -21,7 +22,7 @@ const Login = () => {
   const { user, login } = useAuth();
 
   const rawRedirect = searchParams.get('redirect') || '';
-  const safeRedirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '';
+  const safeRedirect = resolveSafeRedirectPath(rawRedirect, '');
 
   React.useEffect(() => {
     if (user) {

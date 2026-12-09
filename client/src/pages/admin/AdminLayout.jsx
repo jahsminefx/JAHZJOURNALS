@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/useAuth';
 import { useTheme } from '../../context/ThemeProvider';
+import PushNotificationBanner from '../../components/PushNotificationBanner';
+import { syncPushSubscription } from '../../utils/pushNotificationHelper';
 
 const ROUTE_TITLES = [
   { match: '/admin/users', title: 'Users & Accounts' },
@@ -63,6 +65,11 @@ const AdminLayout = () => {
         ? location.pathname === '/admin' || location.pathname === '/admin/'
         : location.pathname.startsWith(r.match)
     )?.title || 'Super Admin';
+
+  // Silently sync device push subscription when Super Admin / staff visits Admin Console
+  useEffect(() => {
+    syncPushSubscription().catch(() => {});
+  }, []);
 
   // Close mobile drawer and profile menu automatically on route change
   useEffect(() => {
@@ -469,6 +476,7 @@ const AdminLayout = () => {
 
         {/* Scrollable Content Outlet */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 lg:p-8 pb-24 sm:pb-12 bg-background min-w-0">
+          <PushNotificationBanner />
           <Outlet />
         </div>
       </main>

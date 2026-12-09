@@ -141,6 +141,16 @@ Return ONLY validated JSON following the requested schema.`;
       }
     });
 
+    if (userId) {
+      const { notifyAiVisionAnalysisCompleted } = require('../../services/aiNotificationService');
+      notifyAiVisionAnalysisCompleted({
+        userId,
+        requestId: aiRequestId,
+        tradeId: screenshot?.tradeId || null,
+        screenshotId,
+      }).catch((e) => console.warn('[AI Vision] Notification warning:', e.message));
+    }
+
   } catch (error) {
     console.error('[Process Vision Analysis Error]', error);
     await prisma.aiRequest.update({

@@ -110,6 +110,7 @@ router.put('/weekly-reviews/:id', protect, updateWeeklyReview);
 
 router.post('/contact-messages', contactLimiter, optionalProtect, createContactMessage);
 router.get('/announcements', optionalProtect, require('../controllers/announcementController').getUserAnnouncements);
+router.post('/announcements/:id/dismiss', protect, require('../controllers/announcementController').dismissUserAnnouncement);
 router.get('/support/my-thread', protect, getMySupportThread);
 router.post('/support/message', protect, postSupportMessage);
 router.get('/support/threads', protect, getUserSupportThreads);

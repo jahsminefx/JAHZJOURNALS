@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Megaphone, X, ExternalLink, AlertTriangle, Info, Bell } from 'lucide-react';
 import api from '../utils/api';
 
-const AnnouncementBanner = () => {
+const AnnouncementBanner = ({ location = 'DASHBOARD' }) => {
   const [announcements, setAnnouncements] = useState([]);
   const [dismissedIds, setDismissedIds] = useState(() => {
     try {
@@ -14,25 +14,34 @@ const AnnouncementBanner = () => {
 
   useEffect(() => {
     fetchAnnouncements();
-  }, []);
+  }, [location]);
 
   const fetchAnnouncements = async () => {
     try {
-      const res = await api.get('/announcements');
-      if (Array.isArray(res.data)) {
-        setAnnouncements(res.data);
-      }
+      const res = await api.get(`/announcements?location=${encodeURIComponent(location)}`);
+      const list = Array.isArray(res.data)
+        ? res.data
+        : Array.isArray(res.data?.announcements)
+          ? res.data.announcements
+          : [];
+      setAnnouncements(list);
     } catch (error) {
       console.error('Error fetching announcements banner:', error);
     }
   };
 
-  const handleDismiss = (id) => {
-    const updated = [...dismissedIds, id];
+  const handleDismiss = async (id) => {
+    const updated = Array.from(new Set([...dismissedIds, id]));
     setDismissedIds(updated);
+    setAnnouncements((prev) => prev.filter((a) => a.id !== id));
     try {
       localStorage.setItem('dismissed_announcements', JSON.stringify(updated));
     } catch (e) {}
+    try {
+      await api.post(`/announcements/${id}/dismiss`);
+    } catch (error) {
+      console.error('Error persisting announcement dismissal:', error);
+    }
   };
 
   const activeAnnouncements = announcements.filter(a => !dismissedIds.includes(a.id));
