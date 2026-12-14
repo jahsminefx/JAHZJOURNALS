@@ -3,6 +3,7 @@ import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { X, Calendar, Activity, Info, Clock, AlertTriangle } from 'lucide-react';
 import { format } from 'date-fns';
+import { FormSelect } from '../common/CustomSelect';
 
 const SubscriptionDetailModal = ({ subscriptionId, onClose, onMutate }) => {
   const [data, setData] = useState(null);
@@ -141,7 +142,7 @@ const SubscriptionDetailModal = ({ subscriptionId, onClose, onMutate }) => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                  <div className="space-y-1.5">
                    <label className="text-xs font-semibold text-muted-foreground">Subscription Plan</label>
-                   <select value={editPlan} onChange={e => handlePlanSelect(e.target.value)} className="w-full bg-surface-muted border border-border px-3 py-2 rounded-lg text-sm focus:border-emerald-500 outline-none font-bold">
+                   <FormSelect value={editPlan} onChange={e => handlePlanSelect(e.target.value)} className="w-full bg-surface-muted border border-border px-3 py-2 rounded-lg text-sm focus:border-emerald-500 outline-none font-bold">
                      <optgroup label="Trader Tiers">
                        <option value="FREE">Free</option>
                        <option value="STARTER">Starter</option>
@@ -154,28 +155,28 @@ const SubscriptionDetailModal = ({ subscriptionId, onClose, onMutate }) => {
                        <option value="MENTOR_GROWTH">Growth Community (200 Max)</option>
                        <option value="MENTOR_MEGA">Mega Academy (1,000 Max)</option>
                      </optgroup>
-                   </select>
+                   </FormSelect>
                  </div>
                  <div className="space-y-1.5">
                    <label className="text-xs font-semibold text-muted-foreground">Subscription Status</label>
-                   <select value={editStatus} onChange={e => setEditStatus(e.target.value)} className="w-full bg-surface-muted border border-border px-3 py-2 rounded-lg text-sm focus:border-emerald-500 outline-none">
+                   <FormSelect value={editStatus} onChange={e => setEditStatus(e.target.value)} className="w-full bg-surface-muted border border-border px-3 py-2 rounded-lg text-sm focus:border-emerald-500 outline-none">
                      <option value="ACTIVE">Active</option>
                      <option value="EXPIRED">Expired</option>
                      <option value="SUSPENDED">Suspended</option>
                      <option value="CANCELLED">Cancelled</option>
-                   </select>
+                   </FormSelect>
                  </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                  <div className="space-y-1.5">
                    <label className="text-xs font-semibold text-muted-foreground">Source</label>
-                   <select value={editSource} onChange={e => setEditSource(e.target.value)} className="w-full bg-surface-muted border border-border px-3 py-2 rounded-lg text-sm focus:border-emerald-500 outline-none">
+                   <FormSelect value={editSource} onChange={e => setEditSource(e.target.value)} className="w-full bg-surface-muted border border-border px-3 py-2 rounded-lg text-sm focus:border-emerald-500 outline-none">
                      <option value="ADMIN">Admin Manual Grant</option>
                      <option value="PAYMENT">Paid Payment (Paystack)</option>
                      <option value="PROMOTION">Promotional Grant / Discount</option>
                      <option value="REFERRAL">Referral Bonus</option>
-                   </select>
+                   </FormSelect>
                  </div>
                  <div className="space-y-1.5">
                    <label className="text-xs font-semibold text-muted-foreground">Expiration Date (Optional)</label>
@@ -186,10 +187,10 @@ const SubscriptionDetailModal = ({ subscriptionId, onClose, onMutate }) => {
               <div className="grid grid-cols-1 gap-4">
                  <div className="space-y-1.5 flex flex-col justify-center">
                    <label className="text-xs font-semibold text-muted-foreground">Auto-Renewal</label>
-                   <select value={editAutoRenew} onChange={e => setEditAutoRenew(e.target.value)} className="w-full bg-surface-muted border border-border px-3 py-2 rounded-lg text-sm focus:border-emerald-500 outline-none">
+                   <FormSelect value={editAutoRenew} onChange={e => setEditAutoRenew(e.target.value)} className="w-full bg-surface-muted border border-border px-3 py-2 rounded-lg text-sm focus:border-emerald-500 outline-none">
                      <option value="true">Enabled (Auto-renews at end of billing period)</option>
                      <option value="false">Disabled (Expires at end date)</option>
-                   </select>
+                   </FormSelect>
                  </div>
               </div>
 

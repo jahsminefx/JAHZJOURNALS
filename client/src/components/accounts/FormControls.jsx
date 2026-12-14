@@ -1,4 +1,5 @@
 import React from 'react';
+import { FormSelect } from '../common/CustomSelect';
 
 const fieldClass = 'mt-2 block w-full rounded-lg border border-border bg-surface px-4 py-3 text-sm text-foreground outline-none transition focus:border-green-400 disabled:cursor-not-allowed disabled:opacity-60';
 
@@ -21,9 +22,9 @@ TextInput.displayName = 'TextInput';
 
 export const SelectInput = React.forwardRef(({ label, description, error, children, ...props }, ref) => (
   <Field label={label} description={description} error={error}>
-    <select ref={ref} {...props} className={`${fieldClass} ${error ? 'border-red-400 focus:border-red-300' : ''}`}>
+    <FormSelect ref={ref} {...props} className={`${fieldClass} ${error ? 'border-red-400 focus:border-red-300' : ''}`}>
       {children}
-    </select>
+    </FormSelect>
   </Field>
 ));
 

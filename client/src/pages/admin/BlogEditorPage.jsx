@@ -10,6 +10,7 @@ import {
   X, HelpCircle, Layers, RefreshCw, ChevronDown, ChevronRight, FileCode, Check
 } from 'lucide-react';
 import { sanitizeArticleHtml } from '../../utils/sanitizeHtml';
+import { FormSelect } from '../../components/common/CustomSelect';
 
 const VERIFIED_ROUTES = [
   { value: '/risk-calculator', label: 'Position Size Calculator (/risk-calculator)' },
@@ -820,7 +821,7 @@ const BlogEditorPage = () => {
               <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                 Visibility Status
               </label>
-              <select
+              <FormSelect
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
                 className="w-full px-3 py-2 bg-surface-muted border border-border rounded-lg text-xs font-bold text-foreground focus:outline-none focus:border-emerald-500"
@@ -828,7 +829,7 @@ const BlogEditorPage = () => {
                 <option value="DRAFT">Draft (Hidden from public)</option>
                 <option value="PUBLISHED">Published (Live on /blog)</option>
                 <option value="ARCHIVED">Archived (Unlisted)</option>
-              </select>
+              </FormSelect>
             </div>
 
             <label className="flex items-center gap-2.5 cursor-pointer pt-1">
@@ -855,7 +856,7 @@ const BlogEditorPage = () => {
               <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                 Primary Category
               </label>
-              <select
+              <FormSelect
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full px-3 py-2 bg-surface-muted border border-border rounded-lg text-xs text-foreground focus:outline-none focus:border-emerald-500 mb-2"
@@ -866,7 +867,7 @@ const BlogEditorPage = () => {
                   </option>
                 ))}
                 <option value="CUSTOM">+ Custom Category</option>
-              </select>
+              </FormSelect>
 
               {category === 'CUSTOM' && (
                 <input
@@ -1035,7 +1036,7 @@ const BlogEditorPage = () => {
                     <label className="block text-xs font-semibold text-muted-foreground mb-1">
                       Destination
                     </label>
-                    <select
+                    <FormSelect
                       value={ctaDestination}
                       onChange={(e) => setCtaDestination(e.target.value)}
                       className="w-full px-2 py-1.5 bg-surface-muted border border-border rounded-lg text-xs text-foreground focus:outline-none focus:border-emerald-500"
@@ -1045,7 +1046,7 @@ const BlogEditorPage = () => {
                           {r.label}
                         </option>
                       ))}
-                    </select>
+                    </FormSelect>
                   </div>
                 </div>
               </div>

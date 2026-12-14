@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import api, { resolveImageUrl } from '../../../utils/api';
 import { dialog } from '../../common/dialog';
 import ImageModal from '../../common/ImageModal';
+import { FormSelect } from '../../common/CustomSelect';
 
 const screenshotTypeOptions = [
   'HIGHER_TIMEFRAME_ANALYSIS', 'BEFORE_ENTRY', 'ENTRY', 
@@ -100,9 +101,9 @@ const ScreenshotManager = ({ existingScreenshots, setExistingScreenshots, screen
                 <p className="text-xs text-muted">{Math.round(screenshot.file.size / 1024)} KB</p>
                 <input value={screenshot.note} onChange={(e) => updateScreenshotFile(index, 'note', e.target.value)} placeholder="Screenshot note..." className="mt-2 w-full bg-background border border-border rounded-md py-1.5 px-3 text-sm outline-none focus:border-green-500" />
               </div>
-              <select value={screenshot.screenshotType} onChange={(e) => updateScreenshotFile(index, 'screenshotType', e.target.value)} className="bg-background border border-border rounded-md py-1.5 px-3 text-sm outline-none focus:border-green-500 self-start">
+              <FormSelect value={screenshot.screenshotType} onChange={(e) => updateScreenshotFile(index, 'screenshotType', e.target.value)} className="bg-background border border-border rounded-md py-1.5 px-3 text-sm outline-none focus:border-green-500 self-start">
                 {screenshotTypeOptions.map((type) => <option key={type} value={type}>{type.replace(/_/g, ' ')}</option>)}
-              </select>
+              </FormSelect>
               <button type="button" onClick={() => removePendingScreenshot(index)} className="text-red-600 dark:text-red-400 hover:text-red-500 dark:hover:text-red-300 justify-self-start self-start p-1.5">
                 <Trash2 size={18} />
               </button>

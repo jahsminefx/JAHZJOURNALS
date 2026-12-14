@@ -3,6 +3,7 @@ import { Mailbox, Plus, Send, Trash2, CheckCircle2, Clock, Users, X } from 'luci
 import toast from 'react-hot-toast';
 import api from '../../../utils/api';
 import { dialog } from '../../../components/common/dialog';
+import { FormSelect } from '../../../components/common/CustomSelect';
 
 const EmailCampaignsTab = () => {
   const [campaigns, setCampaigns] = useState([]);
@@ -203,7 +204,7 @@ const EmailCampaignsTab = () => {
 
               <div>
                 <label className="block text-xs font-bold text-foreground uppercase mb-1">Target Audience Segment</label>
-                <select
+                <FormSelect
                   value={form.segment}
                   onChange={(e) => setForm({ ...form, segment: e.target.value })}
                   className="w-full bg-background border border-border rounded-xl px-4 py-2 text-xs text-foreground focus:border-emerald-500 focus:outline-none font-bold"
@@ -222,7 +223,7 @@ const EmailCampaignsTab = () => {
                     <option value="MENTOR_GROWTH">Growth Community Mentors Only</option>
                     <option value="MENTOR_MEGA">Mega Academy Mentors Only</option>
                   </optgroup>
-                </select>
+                </FormSelect>
               </div>
 
               <div>

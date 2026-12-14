@@ -7,6 +7,7 @@ import {
   ExternalLink, CheckCircle, Clock, Archive, Sparkles, RefreshCw,
   AlertTriangle, FileText, Bell
 } from 'lucide-react';
+import { FormSelect } from '../../components/common/CustomSelect';
 
 const BlogManagement = () => {
   const navigate = useNavigate();
@@ -253,7 +254,7 @@ const BlogManagement = () => {
 
             {/* Category Dropdown */}
             {categories.length > 0 && (
-              <select
+              <FormSelect
                 value={categoryFilter}
                 onChange={(e) => {
                   setCategoryFilter(e.target.value);
@@ -267,7 +268,7 @@ const BlogManagement = () => {
                     {cat}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             )}
           </div>
         </div>
@@ -349,7 +350,7 @@ const BlogManagement = () => {
                       <span className="px-2 py-0.5 rounded-md font-semibold bg-surface-muted border border-border text-foreground">
                         {article.category}
                       </span>
-                      <select
+                      <FormSelect
                         value={article.status}
                         onChange={(e) => handleStatusChange(article.id, e.target.value)}
                         className={`text-xs font-bold px-2.5 py-1 rounded-full border cursor-pointer focus:outline-none transition ${
@@ -363,7 +364,7 @@ const BlogManagement = () => {
                         <option value="PUBLISHED">Published</option>
                         <option value="DRAFT">Draft</option>
                         <option value="ARCHIVED">Archived</option>
-                      </select>
+                      </FormSelect>
                     </div>
                     <span className="text-muted-foreground">
                       {(article.views || 0).toLocaleString()} views
@@ -486,7 +487,7 @@ const BlogManagement = () => {
 
                       {/* Status */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <select
+                        <FormSelect
                           value={article.status}
                           onChange={(e) => handleStatusChange(article.id, e.target.value)}
                           className={`text-xs font-bold px-2.5 py-1 rounded-full border cursor-pointer focus:outline-none transition ${
@@ -500,7 +501,7 @@ const BlogManagement = () => {
                           <option value="PUBLISHED">Published</option>
                           <option value="DRAFT">Draft</option>
                           <option value="ARCHIVED">Archived</option>
-                        </select>
+                        </FormSelect>
                       </td>
 
                       {/* Featured */}

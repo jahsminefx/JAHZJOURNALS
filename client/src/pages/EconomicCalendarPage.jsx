@@ -26,6 +26,7 @@ import Breadcrumbs from '../components/Breadcrumbs';
 import NewsAlertPreferencesModal from '../components/calendar/NewsAlertPreferencesModal';
 import CalendarPreferencesModal from '../components/calendar/CalendarPreferencesModal';
 import CalendarDataDisclosure from '../components/calendar/CalendarDataDisclosure';
+import CalendarDateRangePicker from '../components/calendar/CalendarDateRangePicker';
 import { useAuth } from '../context/useAuth';
 import { useNavigate, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -108,6 +109,7 @@ export default function EconomicCalendarPage() {
     const initialTz = getEffectiveTimeZone(loadGuestCalendarPreferences());
     return getDateKeyInZone(Date.now(), initialTz);
   });
+  const [customOpenSignal, setCustomOpenSignal] = useState(0);
   const [selectedImpacts, setSelectedImpacts] = useState(() => savedPrefs.impacts || []);
   const [selectedCurrencies, setSelectedCurrencies] = useState(() => savedPrefs.currencies || []);
   const [selectedCategories, setSelectedCategories] = useState(() => savedPrefs.categories || []);
@@ -555,10 +557,10 @@ export default function EconomicCalendarPage() {
     ]
   );
 
-  const applyCustomDaysBack = (days) => {
+  const handleApplyCustomRange = (nextFrom, nextTo) => {
+    setCustomFrom(nextFrom);
+    setCustomTo(nextTo);
     setSelectedRange('custom');
-    setCustomFrom(addDaysToDateKey(todayKey, -days));
-    setCustomTo(todayKey);
   };
 
   const handleResetTemporaryFilters = () => {
@@ -995,7 +997,12 @@ export default function EconomicCalendarPage() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setSelectedRange(tab.id)}
+                  onClick={() => {
+                    setSelectedRange(tab.id);
+                    if (tab.id === 'custom') {
+                      setCustomOpenSignal((s) => s + 1);
+                    }
+                  }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
                     active
                       ? 'bg-emerald-600 text-white font-bold shadow-xs'
@@ -1032,81 +1039,27 @@ export default function EconomicCalendarPage() {
           </div>
         </div>
 
-        {/* Custom Historical Date Range Picker (shown when Custom Dates tab is active) */}
+        {/* Branded Custom Date Range Picker (shown when Custom Dates tab is active) */}
         {selectedRange === 'custom' && (
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2.5 border-t border-border/40 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-border/40 text-xs">
             <div className="flex flex-wrap items-center gap-2.5">
-              <label className="flex items-center gap-1.5 text-muted font-semibold">
-                <span>From:</span>
-                <input
-                  type="date"
-                  aria-label="Custom start date"
-                  value={customFrom}
-                  min={minAllowedDate}
-                  max={maxAllowedDate}
-                  onChange={(e) => {
-                    const nextFrom = e.target.value;
-                    if (!nextFrom) return;
-                    setCustomFrom(nextFrom);
-                    if (customTo && nextFrom > customTo) {
-                      setCustomTo(nextFrom);
-                    } else if (customTo && addDaysToDateKey(nextFrom, 30) < customTo) {
-                      setCustomTo(addDaysToDateKey(nextFrom, 30));
-                    }
-                  }}
-                  className="px-2.5 py-1 rounded-lg border border-border bg-background text-foreground font-mono text-xs focus:outline-none focus:border-emerald-500"
-                />
-              </label>
-
-              <label className="flex items-center gap-1.5 text-muted font-semibold">
-                <span>To:</span>
-                <input
-                  type="date"
-                  aria-label="Custom end date"
-                  value={customTo}
-                  min={customFrom || minAllowedDate}
-                  max={maxAllowedDate}
-                  onChange={(e) => {
-                    const nextTo = e.target.value;
-                    if (!nextTo) return;
-                    if (customFrom && addDaysToDateKey(customFrom, 30) < nextTo) {
-                      setCustomFrom(addDaysToDateKey(nextTo, -30));
-                    }
-                    setCustomTo(nextTo);
-                  }}
-                  className="px-2.5 py-1 rounded-lg border border-border bg-background text-foreground font-mono text-xs focus:outline-none focus:border-emerald-500"
-                />
-              </label>
-
-              <span className="text-[11px] text-muted/80">
-                Max 31-day window &bull; up to 1 year back
+              <span className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                Selected Window:
               </span>
+              <CalendarDateRangePicker
+                from={customFrom}
+                to={customTo}
+                todayKey={todayKey}
+                minDate={minAllowedDate}
+                maxDate={maxAllowedDate}
+                openSignal={customOpenSignal}
+                onApply={handleApplyCustomRange}
+              />
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {[
-                { label: 'Past 7 Days', days: 7 },
-                { label: 'Past 14 Days', days: 14 },
-                { label: 'Past 30 Days', days: 30 },
-              ].map((preset) => {
-                const presetFrom = addDaysToDateKey(todayKey, -preset.days);
-                const active = customFrom === presetFrom && customTo === todayKey;
-                return (
-                  <button
-                    key={preset.days}
-                    type="button"
-                    onClick={() => applyCustomDaysBack(preset.days)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
-                      active
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400 font-bold'
-                        : 'bg-surface border-border/70 text-muted hover:text-foreground hover:bg-surface-muted'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
+            <span className="text-[11px] text-muted/80">
+              Max 31-day window &bull; up to 1 year history
+            </span>
           </div>
         )}
 

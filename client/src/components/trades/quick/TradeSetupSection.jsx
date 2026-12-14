@@ -1,6 +1,7 @@
 import React from 'react';
 import { Controller } from 'react-hook-form';
 import DirectionSelect from '../DirectionSelect';
+import { FormSelect } from '../../common/CustomSelect';
 
 const inputStyle = "mt-1.5 block w-full bg-surface-muted border border-border rounded-xl py-2.5 px-3.5 text-sm text-foreground focus:outline-none focus:border-emerald-500 focus:bg-surface transition-all shadow-sm";
 
@@ -13,9 +14,9 @@ const TradeSetupSection = ({ register, control, accounts, status }) => {
           <label htmlFor="quick-account-id" className="block text-xs font-bold uppercase tracking-wider text-muted mb-1">
             Account
           </label>
-          <select id="quick-account-id" required {...register('tradingAccountId')} className={inputStyle}>
+          <FormSelect id="quick-account-id" required {...register('tradingAccountId')} className={inputStyle}>
             {accounts.map((account) => <option key={account.id} value={account.id} className="bg-surface text-foreground">{account.name}</option>)}
-          </select>
+          </FormSelect>
         </div>
         
         <div>
@@ -48,12 +49,12 @@ const TradeSetupSection = ({ register, control, accounts, status }) => {
           <label htmlFor="quick-status" className="block text-xs font-bold uppercase tracking-wider text-muted mb-1">
             Status
           </label>
-          <select id="quick-status" {...register('status')} className={inputStyle}>
+          <FormSelect id="quick-status" {...register('status')} className={inputStyle}>
             <option value="PLANNED" className="bg-surface text-foreground">Planned</option>
             <option value="ACTIVE" className="bg-surface text-foreground">Open (Active)</option>
             <option value="CLOSED" className="bg-surface text-foreground">Closed</option>
             <option value="CANCELLED" className="bg-surface text-foreground">Cancelled</option>
-          </select>
+          </FormSelect>
         </div>
         
         <div>

@@ -31,6 +31,7 @@ import {
   evaluateTradeRiskCheck 
 } from '../services/riskCalculatorService.js';
 import { SUPPORTED_CURRENCIES, getCurrencySymbol } from '../services/currencyConversionService.js';
+import { FormSelect } from '../components/common/CustomSelect';
 
 const RISK_PRESETS = [0.25, 0.5, 1.0, 1.5, 2.0];
 const RR_PRESETS = [1, 2, 3, 5];
@@ -526,7 +527,7 @@ Safety Check: ${riskCheck.status === 'PASS' ? '✅ SAFE' : riskCheck.status === 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-muted mb-1">Trading Account</label>
-                <select
+                <FormSelect
                   value={selectedAccountId}
                   onChange={handleAccountChange}
                   className="w-full bg-surface-muted border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:border-emerald-500 focus:outline-none"
@@ -544,12 +545,12 @@ Safety Check: ${riskCheck.status === 'PASS' ? '✅ SAFE' : riskCheck.status === 
                       </option>
                     );
                   })}
-                </select>
+                </FormSelect>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-muted mb-1">Account Currency</label>
-                <select
+                <FormSelect
                   value={accountCurrency}
                   onChange={(e) => setAccountCurrency(e.target.value)}
                   className="w-full bg-surface-muted border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:border-emerald-500 focus:outline-none"
@@ -557,7 +558,7 @@ Safety Check: ${riskCheck.status === 'PASS' ? '✅ SAFE' : riskCheck.status === 
                   {CURRENCIES.map(c => (
                     <option key={c} value={c}>{c}</option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
             </div>
 
@@ -620,7 +621,7 @@ Safety Check: ${riskCheck.status === 'PASS' ? '✅ SAFE' : riskCheck.status === 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/80">
               <div>
                 <label className="block text-xs font-semibold text-muted mb-1">Instrument / Pair</label>
-                <select
+                <FormSelect
                   value={pair}
                   onChange={(e) => {
                     const newPair = e.target.value;
@@ -635,7 +636,7 @@ Safety Check: ${riskCheck.status === 'PASS' ? '✅ SAFE' : riskCheck.status === 
                       {INSTRUMENT_SPECS[sym].displayName} ({INSTRUMENT_SPECS[sym].assetClass})
                     </option>
                   ))}
-                </select>
+                </FormSelect>
               </div>
 
               <div>
@@ -876,7 +877,7 @@ Safety Check: ${riskCheck.status === 'PASS' ? '✅ SAFE' : riskCheck.status === 
                   Saved Broker Profile:
                 </span>
                 <div className="flex items-center gap-2">
-                  <select
+                  <FormSelect
                     aria-label="Saved Broker Profile"
                     value={selectedProfileId}
                     onChange={(e) => {
@@ -890,7 +891,7 @@ Safety Check: ${riskCheck.status === 'PASS' ? '✅ SAFE' : riskCheck.status === 
                         {p.name}
                       </option>
                     ))}
-                  </select>
+                  </FormSelect>
                   {selectedProfileId !== DEFAULT_BROKER_PROFILE.id && (
                     <button
                       type="button"

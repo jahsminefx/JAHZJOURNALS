@@ -20,6 +20,7 @@ import ImageModal from '../components/common/ImageModal';
 import ShareTradeToCohortModal from '../components/share/ShareTradeToCohortModal';
 import MentorStudentChatPanel from '../components/mentor/MentorStudentChatPanel';
 import CohortDiscussionPanel from '../components/mentor/CohortDiscussionPanel';
+import { FormSelect } from '../components/common/CustomSelect';
 
 const MentorDashboard = () => {
   const { user } = useAuth();
@@ -1729,7 +1730,7 @@ const MentorDashboard = () => {
 
                             <div className="flex items-center gap-1.5 ml-auto sm:ml-1">
                               <ArrowUpDown size={13} className="text-muted shrink-0" />
-                              <select
+                              <FormSelect
                                 value={shareSortBy}
                                 onChange={(e) => setShareSortBy(e.target.value)}
                                 aria-label="Sort shared trades"
@@ -1738,7 +1739,7 @@ const MentorDashboard = () => {
                                 <option value="PINNED">Pinned & newest</option>
                                 <option value="NEWEST">Newest first</option>
                                 <option value="VIEWS">Most viewed</option>
-                              </select>
+                              </FormSelect>
                             </div>
                           </div>
                         </div>
@@ -2359,7 +2360,7 @@ const MentorDashboard = () => {
                               <label className="block text-[11px] font-bold text-muted uppercase tracking-wider mb-1">
                                 Category
                               </label>
-                              <select
+                              <FormSelect
                                 value={announcementForm.category}
                                 onChange={(e) => setAnnouncementForm((prev) => ({ ...prev, category: e.target.value }))}
                                 className="w-full px-3 py-2 text-xs rounded-xl border border-border bg-background text-foreground focus:outline-none focus:border-emerald-500"
@@ -2370,7 +2371,7 @@ const MentorDashboard = () => {
                                 <option value="WEBINAR">Live Session / Webinar</option>
                                 <option value="ASSIGNMENT">Homework / Assignment</option>
                                 <option value="RISK_NOTICE">Risk Management Notice</option>
-                              </select>
+                              </FormSelect>
                             </div>
 
                             <div className="flex items-center gap-2 pt-5">
@@ -2556,7 +2557,7 @@ const MentorDashboard = () => {
                 {safeGroups.length > 0 && (
                   <div className="flex items-center gap-1.5 bg-background border border-border rounded-xl px-2.5 py-1 text-xs">
                     <span className="text-muted font-medium text-[11px] hidden sm:inline">Cohort:</span>
-                    <select
+                    <FormSelect
                       value={editingGroup ? editingGroup.id : 'NEW'}
                       onChange={(e) => handleSwitchSettingsCohort(e.target.value)}
                       className="bg-transparent text-foreground font-semibold text-xs focus:outline-none cursor-pointer py-1"
@@ -2569,7 +2570,7 @@ const MentorDashboard = () => {
                       <option value="NEW" className="bg-surface text-emerald-600 font-bold">
                         + Create New Cohort
                       </option>
-                    </select>
+                    </FormSelect>
                   </div>
                 )}
                 <button
@@ -3135,27 +3136,27 @@ const MentorDashboard = () => {
                               <label className="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1">
                                 Currency
                               </label>
-                              <select
+                              <FormSelect
                                 value={groupFormData.currency}
                                 onChange={(e) => setGroupFormData((prev) => ({ ...prev, currency: e.target.value }))}
                                 className="w-full px-3 py-1.5 text-sm rounded-lg border border-border bg-background text-foreground focus:outline-none focus:border-emerald-500"
                               >
                                 <option value="USD">USD ($)</option>
                                 <option value="NGN">NGN (₦)</option>
-                              </select>
+                              </FormSelect>
                             </div>
                             <div>
                               <label className="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1">
                                 Billing Cycle
                               </label>
-                              <select
+                              <FormSelect
                                 value={groupFormData.billingCycle}
                                 onChange={(e) => setGroupFormData((prev) => ({ ...prev, billingCycle: e.target.value }))}
                                 className="w-full px-3 py-1.5 text-sm rounded-lg border border-border bg-background text-foreground focus:outline-none focus:border-emerald-500"
                               >
                                 <option value="ONE_TIME">One-Time Lifetime</option>
                                 <option value="MONTHLY">Monthly Recurring</option>
-                              </select>
+                              </FormSelect>
                             </div>
                           </div>
 
@@ -3228,7 +3229,7 @@ const MentorDashboard = () => {
                           Settlement Bank *
                         </label>
                         {availableBanks.length > 0 ? (
-                          <select
+                          <FormSelect
                             required
                             value={payoutForm.bankCode || ''}
                             onChange={(e) => {
@@ -3248,7 +3249,7 @@ const MentorDashboard = () => {
                                 {bank.name}
                               </option>
                             ))}
-                          </select>
+                          </FormSelect>
                         ) : (
                           <input
                             type="text"
@@ -4003,7 +4004,7 @@ const MentorDashboard = () => {
                 <label className="block text-xs font-bold uppercase tracking-wider text-muted mb-1.5">
                   Execution Grade
                 </label>
-                <select
+                <FormSelect
                   value={feedbackGrade}
                   onChange={(e) => setFeedbackGrade(e.target.value)}
                   className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-border bg-background text-foreground focus:outline-none focus:border-emerald-500 font-medium"
@@ -4015,7 +4016,7 @@ const MentorDashboard = () => {
                   <option value="D">D · Off-session entry or rushed setup</option>
                   <option value="MISTAKE">Rule Breach · Emotional entry, FOMO, or oversized risk</option>
                   <option value="F">F · Critical Strategy Risk Breach (Disciplinary Flag)</option>
-                </select>
+                </FormSelect>
               </div>
 
               <div>

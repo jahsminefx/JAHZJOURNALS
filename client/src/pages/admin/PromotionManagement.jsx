@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Search, Filter, Gift, Archive, Plus, Activity, Rocket, Zap, ChevronRight, BarChart2, Copy, Check } from 'lucide-react';
 import { format } from 'date-fns';
 import PromotionModal from '../../components/admin/PromotionModal';
+import { FormSelect } from '../../components/common/CustomSelect';
 
 const formatPlanName = (plan) => {
   switch (plan) {
@@ -180,7 +181,7 @@ const PromotionManagement = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex w-full lg:w-auto gap-3 items-center">
             <div className="relative w-full lg:w-auto">
-              <select
+              <FormSelect
                 value={categoryFilter}
                 onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}
                 className="appearance-none text-sm font-semibold text-foreground bg-surface-muted border border-border rounded-xl pl-4 pr-10 py-2.5 min-h-[44px] w-full outline-none focus:border-indigo-500 transition-all"
@@ -194,12 +195,12 @@ const PromotionManagement = () => {
                 <option value="COUPON">Coupon</option>
                 <option value="PARTNERSHIP">Partnership</option>
                 <option value="INTERNAL">Internal Team</option>
-              </select>
+              </FormSelect>
               <Filter size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             </div>
 
             <div className="relative w-full lg:w-auto">
-              <select
+              <FormSelect
                 value={statusFilter}
                 onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
                 className="appearance-none text-sm font-semibold text-foreground bg-surface-muted border border-border rounded-xl pl-4 pr-10 py-2.5 min-h-[44px] w-full outline-none focus:border-indigo-500 transition-all"
@@ -208,7 +209,7 @@ const PromotionManagement = () => {
                 <option value="ACTIVE">Currently Active</option>
                 <option value="SCHEDULED">Upcoming / Scheduled</option>
                 <option value="EXPIRED">Expired / Inactive</option>
-              </select>
+              </FormSelect>
               <Filter size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             </div>
           </div>

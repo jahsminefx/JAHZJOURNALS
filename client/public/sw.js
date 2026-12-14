@@ -6,13 +6,12 @@ self.addEventListener('push', (event) => {
         const data = event.data.json();
         const title = data.title || 'JAHZJOURNALS';
         const options = {
-            body: data.message || data.body || 'You have a new trading update.',
+            body: data.body || data.message || 'You have a new trading update.',
             icon: data.icon || '/logo-mark.png',
             badge: data.badge || '/logo-mark.png',
-            vibrate: [200, 100, 200],
-            tag: data.category || data.tag || 'jahzjournals-notification',
-            renotify: true,
-            requireInteraction: true,
+            tag: data.tag || data.category || 'jahzjournals-notification',
+            renotify: Boolean(data.renotify),
+            requireInteraction: Boolean(data.requireInteraction),
             data: {
                 url: data.url || '/dashboard',
                 timestamp: data.timestamp || new Date().toISOString()

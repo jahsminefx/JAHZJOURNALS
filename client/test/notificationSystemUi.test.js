@@ -32,6 +32,16 @@ test('Test 13 (Service Workers & Auth Redirect): sw-push.js, sw.js, ProtectedRou
 
   assert.match(swPush, /candidate\.origin === self\.location\.origin/);
   assert.match(sw, /candidate\.origin === self\.location\.origin/);
+  assert.match(swPush, /requireInteraction:\s*Boolean\(data\.requireInteraction\)/);
+  assert.match(swPush, /renotify:\s*Boolean\(data\.renotify\)/);
+  assert.match(swPush, /tag:\s*data\.tag \|\| data\.category/);
+  assert.doesNotMatch(swPush, /requireInteraction:\s*true/);
+  assert.doesNotMatch(swPush, /renotify:\s*true/);
+  assert.match(sw, /requireInteraction:\s*Boolean\(data\.requireInteraction\)/);
+  assert.match(sw, /renotify:\s*Boolean\(data\.renotify\)/);
+  assert.match(sw, /tag:\s*data\.tag \|\| data\.category/);
+  assert.doesNotMatch(sw, /requireInteraction:\s*true/);
+  assert.doesNotMatch(sw, /renotify:\s*true/);
   assert.match(protectedRoute, /resolveSafeRedirectPath/);
   assert.match(protectedRoute, /\/login\?redirect=/);
   assert.match(login, /resolveSafeRedirectPath/);

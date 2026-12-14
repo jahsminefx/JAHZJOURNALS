@@ -1,5 +1,6 @@
 import React from 'react';
 import { Trash2 } from 'lucide-react';
+import { FormSelect } from '../../common/CustomSelect';
 
 const emotionColorMap = {
   CALM: 'bg-blue-500/15 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 border-blue-500/30 hover:bg-blue-500/25',
@@ -48,9 +49,9 @@ const EmotionLogEditor = ({ emotionLogs, setEmotionLogs }) => {
           <div key={index} className="bg-surface p-4 rounded-lg border border-border flex flex-col lg:flex-row gap-4 items-start lg:items-center">
             
             <div className="flex-1 w-full space-y-2 lg:space-y-0 lg:flex lg:gap-3 lg:items-center">
-              <select value={log.stage} onChange={(e) => updateEmotion(index, 'stage', e.target.value)} className="w-full lg:w-40 bg-background border border-border rounded-md py-2 px-3 text-sm outline-none focus:border-green-500">
+              <FormSelect value={log.stage} onChange={(e) => updateEmotion(index, 'stage', e.target.value)} className="w-full lg:w-40 bg-background border border-border rounded-md py-2 px-3 text-sm outline-none focus:border-green-500">
                 {stageOptions.map(s => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
-              </select>
+              </FormSelect>
               
               <div className="flex-1 flex flex-wrap gap-2">
                 {emotionOptions.map((emo) => {

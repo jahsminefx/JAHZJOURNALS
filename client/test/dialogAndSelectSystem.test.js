@@ -206,3 +206,50 @@ test('7. Lint configuration prevents regressions with no-alert rule', () => {
     'oxlint configuration must enforce "no-alert": "error"'
   );
 });
+
+test('8. Full Codebase Audit - Zero native <select> elements remain in client/src', () => {
+  const getAllFiles = (dir) => {
+    let results = [];
+    for (const file of fs.readdirSync(dir)) {
+      const fullPath = path.join(dir, file);
+      if (fs.statSync(fullPath).isDirectory()) {
+        results = results.concat(getAllFiles(fullPath));
+      } else if (file.endsWith('.js') || file.endsWith('.jsx')) {
+        results.push(fullPath);
+      }
+    }
+    return results;
+  };
+
+  const violations = [];
+  for (const filePath of getAllFiles(clientSrc)) {
+    const relativePath = path.relative(clientSrc, filePath);
+    const content = fs
+      .readFileSync(filePath, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    content.split('\n').forEach((line, index) => {
+      if (/<select(?=\s|>)/.test(line)) {
+        violations.push(`${relativePath}:${index + 1}: ${line.trim()}`);
+      }
+    });
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Found prohibited native <select> elements in client/src:\n${violations.join('\n')}`
+  );
+});
+
+test('9. CustomSelect and FormSelect support portal dropdowns, optgroup sections, and ref forwarding', () => {
+  const selectContent = fs.readFileSync(
+    path.join(clientSrc, 'components', 'common', 'CustomSelect.jsx'),
+    'utf8'
+  );
+
+  assert.ok(selectContent.includes('createPortal'), 'CustomSelect renders open listbox via createPortal');
+  assert.ok(selectContent.includes('export const FormSelect = React.forwardRef'), 'Exports FormSelect with forwardRef');
+  assert.ok(selectContent.includes("child.type === 'optgroup'"), 'Parses <optgroup> sections for CustomSelect');
+  assert.ok(selectContent.includes('showGroupHeader'), 'Renders styled group headers inside listbox');
+});

@@ -17,6 +17,7 @@ import { useAuth } from '../context/useAuth';
 import { generatePerformancePdfReport } from '../utils/pdfReportService';
 import { hasFeature, hasAdvancedAnalytics } from '../utils/planHelpers';
 import { createCacheKey, getCachedData, setCachedData } from '../utils/apiCache';
+import { FormSelect } from '../components/common/CustomSelect';
 
 const groupOptions = [
   { id: 'pair', label: 'Pair / Symbol' },
@@ -472,10 +473,10 @@ const Analytics = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           <div>
             <label htmlFor="analytics-account" className="block text-xs font-medium text-foreground">Account</label>
-            <select id="analytics-account" value={filters.accountId} onChange={(e) => updateFilter('accountId', e.target.value)} className={inputStyle}>
+            <FormSelect id="analytics-account" value={filters.accountId} onChange={(e) => updateFilter('accountId', e.target.value)} className={inputStyle}>
               <option value="">All Accounts</option>
               {accounts.map((acc) => <option key={acc.id} value={acc.id}>{acc.name}</option>)}
-            </select>
+            </FormSelect>
           </div>
 
           <div>
@@ -499,23 +500,23 @@ const Analytics = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 pt-3.5 border-t border-border/60">
             <div>
               <label htmlFor="analytics-direction" className="block text-xs font-medium text-foreground">Direction</label>
-              <select id="analytics-direction" value={filters.direction} onChange={(e) => updateFilter('direction', e.target.value)} className={inputStyle}>
+              <FormSelect id="analytics-direction" value={filters.direction} onChange={(e) => updateFilter('direction', e.target.value)} className={inputStyle}>
                 <option value="">Any Direction</option>
                 <option value="BUY">Long (Buy)</option>
                 <option value="SELL">Short (Sell)</option>
-              </select>
+              </FormSelect>
             </div>
 
             <div>
               <label htmlFor="analytics-session" className="block text-xs font-medium text-foreground">Session</label>
-              <select id="analytics-session" value={filters.session} onChange={(e) => updateFilter('session', e.target.value)} className={inputStyle}>
+              <FormSelect id="analytics-session" value={filters.session} onChange={(e) => updateFilter('session', e.target.value)} className={inputStyle}>
                 <option value="">Any Session</option>
                 <option value="ASIAN">Asian</option>
                 <option value="LONDON">London</option>
                 <option value="NEW_YORK">New York</option>
                 <option value="LONDON_NEW_YORK_OVERLAP">London/NY Overlap</option>
                 <option value="OTHER">Other</option>
-              </select>
+              </FormSelect>
             </div>
 
             <div>

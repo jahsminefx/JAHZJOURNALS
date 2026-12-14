@@ -3,6 +3,7 @@ import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { Activity, Search, Server, Cpu, Layers, DollarSign, Settings, ShieldCheck, Zap } from 'lucide-react';
 import { format } from 'date-fns';
+import { FormSelect } from '../../components/common/CustomSelect';
 
 const AiConsole = () => {
    const [activeTab, setActiveTab] = useState('DASHBOARD');
@@ -254,10 +255,10 @@ const ConfigTab = () => {
            <div className="grid sm:grid-cols-2 gap-6">
              <div className="space-y-2">
                <label className="text-xs font-bold uppercase text-muted-foreground">Primary AI Provider</label>
-               <select value={config.activeProvider} onChange={e => setConfig({ ...config, activeProvider: e.target.value })} className="w-full bg-surface-muted border border-border rounded-lg outline-none focus:border-purple-500 px-4 py-2 font-bold text-sm">
+               <FormSelect value={config.activeProvider} onChange={e => setConfig({ ...config, activeProvider: e.target.value })} className="w-full bg-surface-muted border border-border rounded-lg outline-none focus:border-purple-500 px-4 py-2 font-bold text-sm">
                   <option value="openrouter">OpenRouter (Recommended - Multi-Model)</option>
                   <option value="openai">OpenAI (Direct API)</option>
-               </select>
+               </FormSelect>
              </div>
            </div>
         </div>
@@ -277,7 +278,7 @@ const ConfigTab = () => {
              }).map(([key, value]) => (
                 <div key={key} className="flex flex-col gap-2 p-4 border border-border rounded-lg bg-surface-muted/30">
                    <div className="capitalize text-sm font-bold tracking-wide text-foreground">{key.replace(/([A-Z])/g, ' $1').trim()}</div>
-                   <select 
+                   <FormSelect 
                      value={typeof value === 'boolean' ? (value ? 'EVERYONE' : 'DISABLED') : value} 
                      onChange={e => setConfig({
                         ...config, 
@@ -296,7 +297,7 @@ const ConfigTab = () => {
                      <option value="MEGA_MENTORS_ONLY">Mega Academy Mentors Only</option>
                      <option value="FOUNDING_TRADERS_ONLY">Founding Traders Only</option>
                      <option value="DISABLED">Disabled Globally</option>
-                   </select>
+                   </FormSelect>
                 </div>
              ))}
            </div>

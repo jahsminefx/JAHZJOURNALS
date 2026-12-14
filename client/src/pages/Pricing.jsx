@@ -15,6 +15,7 @@ import SEO from '../components/SEO';
 import Breadcrumbs from '../components/Breadcrumbs';
 import { dialog } from '../components/common/dialog';
 import { Reveal, StaggerContainer, StaggerItem } from '../components/motion/MotionSystem';
+import { FormSelect } from '../components/common/CustomSelect';
 
 const REGIONAL_CONFIG = {
   NG: {
@@ -1191,7 +1192,7 @@ const Pricing = () => {
               <span>Viewing:</span>
             </span>
             <div className="relative inline-flex items-center">
-              <select
+              <FormSelect
                 value={selectedRegion}
                 onChange={(e) => handleManualRegionOverride(e.target.value)}
                 aria-label="Select pricing region override"
@@ -1199,7 +1200,7 @@ const Pricing = () => {
               >
                 <option value="NG">🇳🇬 Pricing for Nigeria (NGN)</option>
                 <option value="GLOBAL">🌍 International pricing (USD)</option>
-              </select>
+              </FormSelect>
             </div>
             {hasManualOverride ? (
               <button

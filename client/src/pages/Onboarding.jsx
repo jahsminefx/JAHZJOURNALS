@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../utils/api';
 import { useAuth } from '../context/useAuth';
+import { FormSelect } from '../components/common/CustomSelect';
 
 const Onboarding = () => {
   const [isLoading, setIsLoading] = useState(false);
@@ -55,32 +56,32 @@ const Onboarding = () => {
 
             <div>
               <label className="block text-sm font-medium text-muted">Experience Level</label>
-              <select {...register('experience')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:ring-green-500 shadow-sm text-muted">
+              <FormSelect {...register('experience')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:ring-green-500 shadow-sm text-muted">
                 <option value="beginner">Beginner (&lt; 1 year)</option>
                 <option value="intermediate">Intermediate (1-3 years)</option>
                 <option value="advanced">Advanced (3+ years)</option>
                 <option value="professional">Professional</option>
-              </select>
+              </FormSelect>
             </div>
 
             <div>
               <label className="block text-sm font-medium text-muted">Main Session</label>
-              <select {...register('mainSession')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:ring-green-500 shadow-sm text-muted">
+              <FormSelect {...register('mainSession')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:ring-green-500 shadow-sm text-muted">
                 <option value="london">London</option>
                 <option value="new_york">New York</option>
                 <option value="asian">Asian</option>
                 <option value="overlap">London/NY Overlap</option>
-              </select>
+              </FormSelect>
             </div>
 
             <div>
               <label className="block text-sm font-medium text-muted">Trading Style</label>
-              <select {...register('tradingStyle')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:ring-green-500 shadow-sm text-muted">
+              <FormSelect {...register('tradingStyle')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:ring-green-500 shadow-sm text-muted">
                 <option value="scalping">Scalping</option>
                 <option value="day_trading">Day Trading</option>
                 <option value="swing_trading">Swing Trading</option>
                 <option value="position">Position Trading</option>
-              </select>
+              </FormSelect>
             </div>
 
             <div>

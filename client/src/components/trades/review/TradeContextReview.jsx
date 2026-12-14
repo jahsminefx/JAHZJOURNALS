@@ -1,4 +1,5 @@
 import React from 'react';
+import { FormSelect } from '../../common/CustomSelect';
 
 const TradeContextReview = ({ register }) => {
   return (
@@ -7,14 +8,14 @@ const TradeContextReview = ({ register }) => {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
         <label className="text-sm text-muted">
           Session
-          <select {...register('session')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
+          <FormSelect {...register('session')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
             <option value="">Unspecified</option>
             <option value="ASIAN">Asian</option>
             <option value="LONDON">London</option>
             <option value="NEW_YORK">New York</option>
             <option value="LONDON_NEW_YORK_OVERLAP">London/NY Overlap</option>
             <option value="OTHER">Other</option>
-          </select>
+          </FormSelect>
         </label>
         <label className="text-sm text-muted">
           Higher Timeframe
@@ -26,12 +27,12 @@ const TradeContextReview = ({ register }) => {
         </label>
         <label className="text-sm text-muted">
           HTF Bias
-          <select {...register('htfBias')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
+          <FormSelect {...register('htfBias')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
             <option value="">Unspecified</option>
             <option value="BULLISH">Bullish</option>
             <option value="BEARISH">Bearish</option>
             <option value="NEUTRAL">Neutral</option>
-          </select>
+          </FormSelect>
         </label>
       </div>
     </section>

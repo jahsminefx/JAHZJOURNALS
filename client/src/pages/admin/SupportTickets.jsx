@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Search, Edit, Clock, CheckCircle, Ticket, X, MessageSquare, ExternalLink, Mail } from 'lucide-react';
 import { format } from 'date-fns';
 import { Link } from 'react-router-dom';
+import { FormSelect } from '../../components/common/CustomSelect';
 
 const SupportTickets = () => {
     const [tickets, setTickets] = useState([]);
@@ -58,7 +59,7 @@ const SupportTickets = () => {
                 <p className="text-xs text-muted mt-0.5">Track official customer issue reports, SLA compliance, and escalation lifecycles.</p>
               </div>
               <div className="flex flex-col sm:flex-row gap-2.5 w-full lg:w-auto">
-                 <select 
+                 <FormSelect 
                     value={statusFilter} 
                     onChange={e => {setStatusFilter(e.target.value); setPage(1);}} 
                     className="bg-surface border border-border rounded-xl text-xs px-3 py-2.5 min-h-[40px] outline-none font-semibold text-foreground focus:border-emerald-500 w-full sm:w-auto"
@@ -68,7 +69,7 @@ const SupportTickets = () => {
                     <option value="PENDING">Pending Admin</option>
                     <option value="WAITING_ON_USER">Waiting on Trader</option>
                     <option value="RESOLVED">Resolved</option>
-                 </select>
+                 </FormSelect>
                  <div className="relative flex-1 sm:w-64">
                     <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
                     <input 
@@ -115,7 +116,7 @@ const SupportTickets = () => {
                            </span>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
-                           <select 
+                           <FormSelect 
                               value={t.status}
                               onChange={e => handleStatusUpdate(t.id, e.target.value)}
                               className={`text-xs px-2.5 py-1.5 min-h-[36px] rounded-lg border font-bold cursor-pointer transition ${
@@ -130,7 +131,7 @@ const SupportTickets = () => {
                               <option value="WAITING_ON_USER">Waiting on Trader</option>
                               <option value="RESOLVED">Resolved</option>
                               <option value="CLOSED">Closed</option>
-                           </select>
+                           </FormSelect>
                            <div className="flex items-center gap-1.5">
                               <button
                                  type="button"
@@ -215,7 +216,7 @@ const SupportTickets = () => {
                                   </div>
                                 </td>
                                <td className="px-6 py-4">
-                                  <select 
+                                  <FormSelect 
                                      value={t.status}
                                      onChange={e => handleStatusUpdate(t.id, e.target.value)}
                                      className={`text-xs px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
@@ -230,7 +231,7 @@ const SupportTickets = () => {
                                      <option value="WAITING_ON_USER">Waiting on Trader</option>
                                      <option value="RESOLVED">Resolved</option>
                                      <option value="CLOSED">Closed</option>
-                                  </select>
+                                  </FormSelect>
                                </td>
                                <td className="px-6 py-4 text-right">
                                   <div className="flex items-center justify-end gap-2">
@@ -327,7 +328,7 @@ const SupportTickets = () => {
                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border">
                           <div className="flex items-center gap-2">
                              <span className="text-xs text-muted font-semibold">Status:</span>
-                             <select
+                             <FormSelect
                                 value={selectedTicket.status}
                                 onChange={(e) => handleStatusUpdate(selectedTicket.id, e.target.value)}
                                 className="flex-1 sm:flex-initial text-xs px-2.5 py-2 rounded-lg border font-bold bg-surface border-border text-foreground cursor-pointer"
@@ -337,7 +338,7 @@ const SupportTickets = () => {
                                 <option value="WAITING_ON_USER">Waiting on Trader</option>
                                 <option value="RESOLVED">Resolved</option>
                                 <option value="CLOSED">Closed</option>
-                             </select>
+                             </FormSelect>
                           </div>
 
                           <div className="flex items-center gap-2">

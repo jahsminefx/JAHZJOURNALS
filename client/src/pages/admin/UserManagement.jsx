@@ -8,6 +8,7 @@ import { format } from 'date-fns';
 import UserAiModal from '../../components/admin/UserAiModal';
 import UserTimelineModal from './UserTimelineModal';
 import { useAuth } from '../../context/useAuth';
+import { FormSelect } from '../../components/common/CustomSelect';
 
 const UserManagement = () => {
   const { user: currentUser } = useAuth();
@@ -242,7 +243,7 @@ const UserManagement = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex gap-2.5 w-full lg:w-auto">
             {/* Plan Filter */}
-            <select
+            <FormSelect
               value={planFilter}
               onChange={(e) => setPlanFilter(e.target.value)}
               className="px-3 py-2 bg-surface border border-border rounded-lg text-xs font-bold text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer w-full lg:w-auto"
@@ -262,10 +263,10 @@ const UserManagement = () => {
                 <option value="MENTOR_GROWTH">Growth Community (200 Max)</option>
                 <option value="MENTOR_MEGA">Mega Academy (1,000 Max)</option>
               </optgroup>
-            </select>
+            </FormSelect>
 
             {/* Role Filter */}
-            <select
+            <FormSelect
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
               className="px-3 py-2 bg-surface border border-border rounded-lg text-xs font-bold text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer w-full lg:w-auto"
@@ -278,7 +279,7 @@ const UserManagement = () => {
               <option value="SUPPORT">Support</option>
               <option value="ADMIN">Admin</option>
               <option value="SUPER_ADMIN">Super Admin</option>
-            </select>
+            </FormSelect>
 
             <div className="flex items-center gap-2">
               {(planFilter || roleFilter || searchTerm) && (
@@ -345,7 +346,7 @@ const UserManagement = () => {
                   <div>
                     <label className="block text-[10px] uppercase font-bold text-muted-foreground mb-1">Role</label>
                     {isSuperAdmin && user.id !== currentUser?.id ? (
-                      <select 
+                      <FormSelect 
                         value={user.role} 
                         onChange={(e) => handleRoleChange(user.id, e.target.value)}
                         disabled={isModifyingRole === user.id}
@@ -361,7 +362,7 @@ const UserManagement = () => {
                         <option value="SUPPORT">Support</option>
                         <option value="ADMIN">Admin</option>
                         <option value="SUPER_ADMIN">Super Admin</option>
-                      </select>
+                      </FormSelect>
                     ) : (
                       <span className={`inline-block text-xs px-2.5 py-1.5 rounded-lg border font-bold ${
                            user.role === 'SUPER_ADMIN' ? 'bg-red-500/10 text-red-500 border-red-500/20' 
@@ -375,7 +376,7 @@ const UserManagement = () => {
 
                   <div>
                     <label className="block text-[10px] uppercase font-bold text-muted-foreground mb-1">Subscription Plan</label>
-                    <select
+                    <FormSelect
                       value={currentVal}
                       onChange={(e) => handlePlanChange(user, e.target.value)}
                       disabled={isModifyingPlan === user.id}
@@ -393,7 +394,7 @@ const UserManagement = () => {
                         <option value="MENTOR_GROWTH">Growth Community (200 Max)</option>
                         <option value="MENTOR_MEGA">Mega Academy (1,000 Max)</option>
                       </optgroup>
-                    </select>
+                    </FormSelect>
                     {isMentor && (
                       <span className="block text-[10px] text-muted-foreground font-semibold mt-1">
                         Cap: {user.mentorMaxStudents || 80} students • {user.mentorMaxCohorts || 2} cohorts
@@ -479,7 +480,7 @@ const UserManagement = () => {
                   </td>
                   <td className="px-6 py-4">
                     {isSuperAdmin && user.id !== currentUser?.id ? (
-                      <select 
+                      <FormSelect 
                         value={user.role} 
                         onChange={(e) => handleRoleChange(user.id, e.target.value)}
                         disabled={isModifyingRole === user.id}
@@ -495,7 +496,7 @@ const UserManagement = () => {
                         <option value="SUPPORT">Support</option>
                         <option value="ADMIN">Admin</option>
                         <option value="SUPER_ADMIN">Super Admin</option>
-                      </select>
+                      </FormSelect>
                     ) : (
                       <span className={`inline-block text-xs px-2 py-1 rounded-md border font-bold ${
                            user.role === 'SUPER_ADMIN' ? 'bg-red-500/10 text-red-500 border-red-500/20' 
@@ -517,7 +518,7 @@ const UserManagement = () => {
                       
                       return (
                         <div className="flex flex-col gap-1">
-                          <select
+                          <FormSelect
                             value={currentVal}
                             onChange={(e) => handlePlanChange(user, e.target.value)}
                             disabled={isModifyingPlan === user.id}
@@ -536,7 +537,7 @@ const UserManagement = () => {
                               <option value="MENTOR_GROWTH">Growth Community (200 Max)</option>
                               <option value="MENTOR_MEGA">Mega Academy (1,000 Max)</option>
                             </optgroup>
-                          </select>
+                          </FormSelect>
                           {isMentor && (
                             <span className="text-[10px] text-muted-foreground font-semibold px-1">
                               Cap: {user.mentorMaxStudents || 80} students • {user.mentorMaxCohorts || 2} cohorts

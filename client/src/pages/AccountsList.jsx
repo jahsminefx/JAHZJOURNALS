@@ -152,7 +152,7 @@ const AccountsList = () => {
                   </div>
                   <h3 className="mt-4 text-base font-bold text-foreground">MetaTrader 4 / 5 Auto-Sync</h3>
                   <p className="mt-1.5 text-xs text-muted leading-relaxed">
-                    Automated cloud synchronization via investor password launches in Early Access in January 2027 exclusively for Pro Sync accounts.
+                    Automated cloud synchronization via investor password launches in Early Access in January 2027 for Starter Sync & Pro Sync accounts.
                   </p>
                 </div>
                 <div className="pt-6">

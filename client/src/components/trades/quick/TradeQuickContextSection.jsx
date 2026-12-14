@@ -1,5 +1,6 @@
 import React from 'react';
 import { Trash2 } from 'lucide-react';
+import { FormSelect } from '../../common/CustomSelect';
 
 const inputStyle = "mt-1.5 block w-full bg-surface-muted border border-border rounded-xl py-2.5 px-3.5 text-sm text-foreground focus:outline-none focus:border-emerald-500 focus:bg-surface transition-all shadow-sm";
 
@@ -21,21 +22,21 @@ const TradeQuickContextSection = ({ register, watch, strategies = [], screenshot
           <label htmlFor="quick-strategy-id" className="block text-xs font-bold uppercase tracking-wider text-muted mb-1">
             Strategy
           </label>
-          <select id="quick-strategy-id" {...register('strategyId')} className={inputStyle}>
+          <FormSelect id="quick-strategy-id" {...register('strategyId')} className={inputStyle}>
             <option value="" className="bg-surface text-foreground">No Strategy</option>
             {strategies.map((s) => <option key={s.id} value={s.id} className="bg-surface text-foreground">{s.name}</option>)}
-          </select>
+          </FormSelect>
         </div>
         <div>
           <label htmlFor="quick-setup-id" className="block text-xs font-bold uppercase tracking-wider text-muted mb-1">
             Setup
           </label>
-          <select id="quick-setup-id" {...register('setupId')} disabled={!watch('strategyId')} className={`${inputStyle} disabled:opacity-50`}>
+          <FormSelect id="quick-setup-id" {...register('setupId')} disabled={!watch('strategyId')} className={`${inputStyle} disabled:opacity-50`}>
             <option value="" className="bg-surface text-foreground">No Setup</option>
             {strategies.find(s => s.id === watch('strategyId'))?.setups?.map(su => (
               <option key={su.id} value={su.id} className="bg-surface text-foreground">{su.name}</option>
             ))}
-          </select>
+          </FormSelect>
         </div>
         <div className="md:col-span-2">
           <label htmlFor="quick-entry-reason" className="block text-xs font-bold uppercase tracking-wider text-muted mb-1">

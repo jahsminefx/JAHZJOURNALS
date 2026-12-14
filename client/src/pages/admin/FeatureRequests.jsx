@@ -3,6 +3,7 @@ import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { Lightbulb, ArrowUp } from 'lucide-react';
 import { format } from 'date-fns';
+import { FormSelect } from '../../components/common/CustomSelect';
 
 const FeatureRequests = () => {
     const [features, setFeatures] = useState([]);
@@ -69,7 +70,7 @@ const FeatureRequests = () => {
                                 </>
                               ) : <span className="text-muted-foreground italic">System Idea</span>}
                            </div>
-                           <select 
+                           <FormSelect 
                               value={f.status}
                               onChange={e => handleStatusUpdate(f.id, e.target.value)}
                               className={`w-full sm:w-auto text-xs px-3 py-2 min-h-[38px] rounded-lg border font-bold ${
@@ -83,7 +84,7 @@ const FeatureRequests = () => {
                               <option value="DEVELOPMENT">In Development</option>
                               <option value="RELEASED">Released / Live</option>
                               <option value="DECLINED">Declined</option>
-                           </select>
+                           </FormSelect>
                         </div>
                      </div>
                   ))}
@@ -124,7 +125,7 @@ const FeatureRequests = () => {
                                   ) : <span className="text-muted-foreground italic">System Idea</span>}
                                </td>
                                <td className="px-6 py-4 text-right">
-                                  <select 
+                                  <FormSelect 
                                      value={f.status}
                                      onChange={e => handleStatusUpdate(f.id, e.target.value)}
                                      className={`text-xs px-2 py-1 rounded-md border font-bold ${
@@ -138,7 +139,7 @@ const FeatureRequests = () => {
                                      <option value="DEVELOPMENT">In Development</option>
                                      <option value="RELEASED">Released / Live</option>
                                      <option value="DECLINED">Declined</option>
-                                  </select>
+                                  </FormSelect>
                                </td>
                            </tr>
                         ))}

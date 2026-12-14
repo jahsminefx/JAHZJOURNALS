@@ -1,4 +1,5 @@
 import React from 'react';
+import { FormSelect } from '../../common/CustomSelect';
 
 const ToggleGroup = ({ label, name, register, watchValue }) => {
   const isYes = watchValue === 'true';
@@ -31,7 +32,7 @@ const ProcessQualityReview = ({ register, watch }) => {
         
         <div>
           <label className="block text-sm text-muted mb-2">Trade Grade</label>
-          <select {...register('grade')} className="block w-full bg-surface border border-border rounded-lg py-2.5 px-3 focus:outline-none focus:border-green-500">
+          <FormSelect {...register('grade')} className="block w-full bg-surface border border-border rounded-lg py-2.5 px-3 focus:outline-none focus:border-green-500">
             <option value="">Ungraded</option>
             <option value="A_PLUS">A+ (Perfect)</option>
             <option value="A">A (Excellent)</option>
@@ -39,7 +40,7 @@ const ProcessQualityReview = ({ register, watch }) => {
             <option value="C">C (Okay but flawed)</option>
             <option value="D">D (Strayed from plan)</option>
             <option value="MISTAKE">Mistake (Fatal flaw)</option>
-          </select>
+          </FormSelect>
         </div>
       </div>
     </section>

@@ -47,6 +47,7 @@ import {
   parseRiskRewardInput,
   isStopLossAtOrPastEntry,
 } from '../../utils/tradeCalculations';
+import { FormSelect } from '../common/CustomSelect';
 
 const PROMPT_SUGGESTIONS = [
   'I bought 0.22 BTCUSD at 82351.75 and closed at 82361.97.',
@@ -1669,7 +1670,7 @@ const AiTradeCaptureModal = ({
                                     <label className="font-bold text-muted">Trading Account *</label>
                                     {renderCertaintyBadge(fieldStatuses.account)}
                                   </div>
-                                  <select
+                                  <FormSelect
                                     value={trade.tradingAccountId || ''}
                                     onChange={(e) => handleCardAccountSelect(msg.id, draftId, e.target.value)}
                                     disabled={isSaved}
@@ -1681,7 +1682,7 @@ const AiTradeCaptureModal = ({
                                         {acc.name} · {acc.currency || 'USD'} account (Balance: {acc.currency || 'USD'} ${Number(acc.currentBalance || 0).toFixed(2)})
                                       </option>
                                     ))}
-                                  </select>
+                                  </FormSelect>
                                 </div>
 
                                 <div>
@@ -1838,7 +1839,7 @@ const AiTradeCaptureModal = ({
                                     <label className="text-[10px] font-bold text-muted">Session</label>
                                     {renderCertaintyBadge(fieldStatuses.session)}
                                   </div>
-                                  <select
+                                  <FormSelect
                                     value={trade.session || ''}
                                     onChange={(e) => handleUpdateCardField(msg.id, draftId, 'session', e.target.value)}
                                     disabled={isSaved}
@@ -1850,7 +1851,7 @@ const AiTradeCaptureModal = ({
                                     <option value="ASIAN">Asian</option>
                                     <option value="LONDON_NEW_YORK_OVERLAP">London/NY Overlap</option>
                                     <option value="OTHER">Other</option>
-                                  </select>
+                                  </FormSelect>
                                 </div>
 
                                 <div>
@@ -2072,7 +2073,7 @@ const AiTradeCaptureModal = ({
                                     {strategies.length > 0 && (
                                       <div>
                                         <label className="text-[10px] font-bold text-muted block mb-1">Trading Strategy</label>
-                                        <select
+                                        <FormSelect
                                           value={trade.strategyId || ''}
                                           onChange={(e) => handleUpdateCardField(msg.id, draftId, 'strategyId', e.target.value)}
                                           disabled={isSaved}
@@ -2084,7 +2085,7 @@ const AiTradeCaptureModal = ({
                                               {strat.name}
                                             </option>
                                           ))}
-                                        </select>
+                                        </FormSelect>
                                       </div>
                                     )}
 

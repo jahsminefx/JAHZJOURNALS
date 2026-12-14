@@ -52,6 +52,7 @@ import {
   sendTestPushNotification,
   syncPushSubscription,
 } from '../utils/pushNotificationHelper';
+import { FormSelect } from '../components/common/CustomSelect';
 
 const inputClass = 'mt-2 block w-full rounded-xl border border-border bg-surface-muted px-4 py-3 text-sm text-foreground placeholder:text-muted outline-none transition focus:border-emerald-500 focus:bg-surface disabled:cursor-not-allowed disabled:opacity-60 shadow-sm';
 
@@ -121,9 +122,9 @@ const TextInput = ({ label, description, ...props }) => (
 
 const SelectInput = ({ label, description, children, ...props }) => (
   <Field label={label} description={description}>
-    <select {...props} className={inputClass}>
+    <FormSelect {...props} className={inputClass}>
       {children}
-    </select>
+    </FormSelect>
   </Field>
 );
 

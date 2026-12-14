@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { Plus, Trash2, Pencil, Save, X, ArrowUp, ArrowDown, CheckSquare, Sparkles } from 'lucide-react';
 import api from '../../utils/api';
 import { dialog } from '../common/dialog';
+import { FormSelect } from '../common/CustomSelect';
 
 const inputClass = 'block w-full rounded-xl border border-border/80 bg-surface px-3.5 py-2 text-sm text-foreground outline-none transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20';
 
@@ -237,7 +238,7 @@ const SetupList = ({ strategyId, initialSetups, onSetupsChanged }) => {
               <label className="block text-xs font-medium text-foreground mb-1">
                 Ideal Session
               </label>
-              <select 
+              <FormSelect 
                 className={inputClass} 
                 value={formData.preferredSession} 
                 onChange={e => setFormData({...formData, preferredSession: e.target.value})}
@@ -246,7 +247,7 @@ const SetupList = ({ strategyId, initialSetups, onSetupsChanged }) => {
                 <option value="ASIAN">Asian Session</option>
                 <option value="LONDON">London Session</option>
                 <option value="NEW_YORK">New York Session</option>
-              </select>
+              </FormSelect>
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-foreground mb-1">

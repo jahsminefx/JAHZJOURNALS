@@ -3,6 +3,7 @@ import { Plus, Users, Globe, Edit3, Trash2, Calendar, Target, Megaphone, X, Send
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
 import { dialog } from '../../../components/common/dialog';
+import { FormSelect } from '../../../components/common/CustomSelect';
 
 const AnnouncementsTab = () => {
   const [announcements, setAnnouncements] = useState([]);
@@ -280,19 +281,19 @@ const AnnouncementsTab = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-foreground font-semibold mb-1">Status</label>
-                  <select
+                  <FormSelect
                     value={formData.status}
                     onChange={(e) => setFormData({ ...formData, status: e.target.value })}
                     className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs text-foreground focus:outline-none focus:border-indigo-500 cursor-pointer"
                   >
                     <option value="PUBLISHED">PUBLISHED</option>
                     <option value="DRAFT">DRAFT</option>
-                  </select>
+                  </FormSelect>
                 </div>
 
                 <div>
                   <label className="block text-foreground font-semibold mb-1">Priority Level</label>
-                  <select
+                  <FormSelect
                     value={formData.priority}
                     onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
                     className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs text-foreground focus:outline-none focus:border-indigo-500 cursor-pointer"
@@ -300,7 +301,7 @@ const AnnouncementsTab = () => {
                     <option value="NORMAL">NORMAL</option>
                     <option value="HIGH">HIGH</option>
                     <option value="URGENT">URGENT</option>
-                  </select>
+                  </FormSelect>
                 </div>
               </div>
 

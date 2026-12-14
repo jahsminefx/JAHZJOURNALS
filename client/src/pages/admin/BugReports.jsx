@@ -3,6 +3,7 @@ import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { Bug, CheckCircle, Search } from 'lucide-react';
 import { format } from 'date-fns';
+import { FormSelect } from '../../components/common/CustomSelect';
 
 const BugReports = () => {
     const [bugs, setBugs] = useState([]);
@@ -66,7 +67,7 @@ const BugReports = () => {
                            <span>{b.device || 'Unknown Device'} • <span className="font-mono">{b.browser || 'Browser'}</span></span>
                            <span className="font-bold uppercase text-[10px]">{b.relatedModule || 'GENERAL'}</span>
                         </div>
-                        <select 
+                        <FormSelect 
                            value={b.status}
                            onChange={e => handleStatusUpdate(b.id, e.target.value)}
                            className={`w-full text-xs px-3 py-2 min-h-[38px] rounded-lg border font-bold ${
@@ -80,7 +81,7 @@ const BugReports = () => {
                            <option value="VERIFYING">Testing / QA</option>
                            <option value="RESOLVED">Resolved / Fixed</option>
                            <option value="ARCHIVED">Archived</option>
-                        </select>
+                        </FormSelect>
                      </div>
                   ))}
                </div>
@@ -119,7 +120,7 @@ const BugReports = () => {
                                   <div className="text-[10px] text-muted-foreground font-bold mt-1 uppercase">{b.relatedModule || 'GENERAL'}</div>
                                </td>
                                <td className="px-6 py-4">
-                                  <select 
+                                  <FormSelect 
                                      value={b.status}
                                      onChange={e => handleStatusUpdate(b.id, e.target.value)}
                                      className={`text-xs px-2 py-1 rounded-md border font-bold ${
@@ -133,7 +134,7 @@ const BugReports = () => {
                                      <option value="VERIFYING">Testing / QA</option>
                                      <option value="RESOLVED">Resolved / Fixed</option>
                                      <option value="ARCHIVED">Archived</option>
-                                  </select>
+                                  </FormSelect>
                                </td>
                            </tr>
                         ))}

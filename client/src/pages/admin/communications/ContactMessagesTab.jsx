@@ -13,6 +13,7 @@ import api from '../../../utils/api';
 import toast from 'react-hot-toast';
 import { dialog } from '../../../components/common/dialog';
 import { useAuth } from '../../../context/useAuth';
+import { FormSelect } from '../../../components/common/CustomSelect';
 
 const ContactMessagesTab = () => {
   const { user: currentUser } = useAuth();
@@ -366,7 +367,7 @@ const ContactMessagesTab = () => {
             />
           </div>
 
-          <select
+          <FormSelect
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
             className="flex-1 sm:flex-initial bg-background border border-border rounded-xl px-2.5 py-2 min-h-[38px] text-xs text-foreground focus:outline-none focus:border-indigo-500 cursor-pointer"
@@ -376,9 +377,9 @@ const ContactMessagesTab = () => {
             <option value="HIGH">High</option>
             <option value="NORMAL">Normal</option>
             <option value="LOW">Low</option>
-          </select>
+          </FormSelect>
 
-          <select
+          <FormSelect
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
             className="flex-1 sm:flex-initial bg-background border border-border rounded-xl px-2.5 py-2 min-h-[38px] text-xs text-foreground focus:outline-none focus:border-indigo-500 cursor-pointer"
@@ -389,7 +390,7 @@ const ContactMessagesTab = () => {
             <option value="BILLING">Billing &amp; Accounts</option>
             <option value="FEATURE_REQUEST">Feature Request</option>
             <option value="BUG_REPORT">Bug Report</option>
-          </select>
+          </FormSelect>
         </div>
       </div>
 
@@ -518,7 +519,7 @@ const ContactMessagesTab = () => {
                 {/* Interactive Controls Bar */}
                 <div className="flex flex-wrap items-center gap-2">
                   {/* Status Selector */}
-                  <select
+                  <FormSelect
                     value={selectedThread.status}
                     onChange={(e) => handleStatusUpdate(selectedThread.id, e.target.value)}
                     className="bg-background border border-border text-foreground text-xs rounded-lg px-2.5 py-1.5 font-semibold focus:border-indigo-500 cursor-pointer"
@@ -528,10 +529,10 @@ const ContactMessagesTab = () => {
                     <option value="WAITING_FOR_USER">Status: WAITING_FOR_USER</option>
                     <option value="RESOLVED">Status: RESOLVED</option>
                     <option value="CLOSED">Status: CLOSED</option>
-                  </select>
+                  </FormSelect>
 
                   {/* Priority Selector */}
-                  <select
+                  <FormSelect
                     value={selectedThread.priority}
                     onChange={(e) => handlePriorityUpdate(selectedThread.id, e.target.value)}
                     className="bg-background border border-border text-foreground text-xs rounded-lg px-2.5 py-1.5 font-semibold focus:border-indigo-500 cursor-pointer"
@@ -540,10 +541,10 @@ const ContactMessagesTab = () => {
                     <option value="NORMAL">Priority: NORMAL</option>
                     <option value="HIGH">Priority: HIGH</option>
                     <option value="URGENT">Priority: URGENT</option>
-                  </select>
+                  </FormSelect>
 
                   {/* Assignee Selector */}
-                  <select
+                  <FormSelect
                     value={selectedThread.assignedToId || ''}
                     onChange={(e) => handleAssignStaff(selectedThread.id, e.target.value)}
                     className="bg-background border border-border text-foreground text-xs rounded-lg px-2.5 py-1.5 font-semibold focus:border-indigo-500 cursor-pointer max-w-full"
@@ -552,7 +553,7 @@ const ContactMessagesTab = () => {
                     {staffUsers.map(s => (
                       <option key={s.id} value={s.id}>Assign: {s.name} ({s.role})</option>
                     ))}
-                  </select>
+                  </FormSelect>
 
                   {/* Convert to Formal Ticket */}
                   <button
@@ -716,7 +717,7 @@ const ContactMessagesTab = () => {
                   </div>
 
                   {availableTemplates.length > 0 && (
-                    <select
+                    <FormSelect
                       onChange={(e) => {
                         const tmpl = availableTemplates.find(t => t.id === e.target.value);
                         if (tmpl) {
@@ -732,7 +733,7 @@ const ContactMessagesTab = () => {
                       {availableTemplates.map(t => (
                         <option key={t.id} value={t.id}>{t.name}</option>
                       ))}
-                    </select>
+                    </FormSelect>
                   )}
                 </div>
 

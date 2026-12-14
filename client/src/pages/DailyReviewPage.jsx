@@ -37,6 +37,7 @@ import {
   resolveTradeRiskReward,
   resolveTradePips,
 } from '../utils/tradeCalculations';
+import { FormSelect } from '../components/common/CustomSelect';
 
 const inputStyle =
   'mt-1.5 block w-full rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-xs text-foreground placeholder:text-muted outline-none transition focus:border-emerald-500 focus:bg-surface shadow-sm';
@@ -450,7 +451,7 @@ export default function DailyReviewPage() {
             <label htmlFor="daily-review-account" className="block text-xs font-bold uppercase tracking-wider text-muted">
               Account Filter
             </label>
-            <select
+            <FormSelect
               id="daily-review-account"
               value={selectedAccountId}
               onChange={(e) => setSelectedAccountId(e.target.value)}
@@ -462,7 +463,7 @@ export default function DailyReviewPage() {
                   {acc.name} ({acc.currency})
                 </option>
               ))}
-            </select>
+            </FormSelect>
           </div>
 
           {/* Date Picker Controls */}
@@ -937,7 +938,7 @@ export default function DailyReviewPage() {
                 <label className="block text-xs font-bold uppercase tracking-wider text-muted">
                   Emotional State
                 </label>
-                <select
+                <FormSelect
                   value={emotionalState}
                   onChange={(e) => setEmotionalState(e.target.value)}
                   className={inputStyle}
@@ -948,14 +949,14 @@ export default function DailyReviewPage() {
                   <option value="Anxious / Hesitant">Anxious / Hesitant</option>
                   <option value="FOMO / Greedy">FOMO / Greedy</option>
                   <option value="Frustrated / Revenge Trading">Frustrated / Revenge Trading</option>
-                </select>
+                </FormSelect>
               </div>
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-muted">
                   Market Conditions
                 </label>
-                <select
+                <FormSelect
                   value={marketConditions}
                   onChange={(e) => setMarketConditions(e.target.value)}
                   className={inputStyle}
@@ -965,7 +966,7 @@ export default function DailyReviewPage() {
                   <option value="Ranging / Consolidating">Ranging / Consolidating</option>
                   <option value="High Volatility / News">High Volatility / News</option>
                   <option value="Low Liquidity / Chop">Low Liquidity / Chop</option>
-                </select>
+                </FormSelect>
               </div>
             </div>
           </div>

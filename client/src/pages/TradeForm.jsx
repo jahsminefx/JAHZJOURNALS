@@ -12,6 +12,7 @@ import { loadSettings } from '../utils/settings';
 import AiDraftHelper from '../components/trades/review/AiDraftHelper';
 import DirectionSelect from '../components/trades/DirectionSelect';
 import SignedNumericInput from '../components/common/SignedNumericInput';
+import { FormSelect } from '../components/common/CustomSelect';
 
 const emotionOptions = ['CALM', 'CONFIDENT', 'ANXIOUS', 'GREEDY', 'FEARFUL', 'ANGRY', 'FOMO', 'REVENGE_MINDSET', 'DISCIPLINED', 'REGRETFUL', 'FRUSTRATED'];
 const stageOptions = ['BEFORE_TRADE', 'DURING_TRADE', 'AFTER_TRADE'];
@@ -424,9 +425,9 @@ const TradeForm = () => {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                 <label className="text-sm text-muted">
                   Account
-                  <select required {...register('tradingAccountId')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
+                  <FormSelect required {...register('tradingAccountId')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
                     {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-                  </select>
+                  </FormSelect>
                 </label>
                 <label className="text-sm text-muted">
                   Pair / Instrument
@@ -448,30 +449,30 @@ const TradeForm = () => {
                 </label>
                 <label className="text-sm text-muted">
                   Strategy
-                  <select {...register('strategyId')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
+                  <FormSelect {...register('strategyId')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
                     <option value="">No Strategy</option>
                     {strategies.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
+                  </FormSelect>
                 </label>
                 <label className="text-sm text-muted">
                   Setup
-                  <select {...register('setupId')} disabled={!watch('strategyId')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500 disabled:opacity-50">
+                  <FormSelect {...register('setupId')} disabled={!watch('strategyId')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500 disabled:opacity-50">
                     <option value="">No Setup</option>
                     {strategies.find(s => s.id === watch('strategyId'))?.setups.map(su => (
                       <option key={su.id} value={su.id}>{su.name}</option>
                     ))}
-                  </select>
+                  </FormSelect>
                 </label>
                 <label className="text-sm text-muted">
                   Session
-                  <select {...register('session')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
+                  <FormSelect {...register('session')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
                     <option value="">Unspecified</option>
                     <option value="ASIAN">Asian</option>
                     <option value="LONDON">London</option>
                     <option value="NEW_YORK">New York</option>
                     <option value="LONDON_NEW_YORK_OVERLAP">London/NY Overlap</option>
                     <option value="OTHER">Other</option>
-                  </select>
+                  </FormSelect>
                 </label>
                 <label className="text-sm text-muted">
                   Higher Timeframe
@@ -483,7 +484,7 @@ const TradeForm = () => {
                 </label>
                 <label className="text-sm text-muted">
                   Grade
-                  <select {...register('grade')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
+                  <FormSelect {...register('grade')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
                     <option value="">Ungraded</option>
                     <option value="A_PLUS">A+</option>
                     <option value="A">A</option>
@@ -491,7 +492,7 @@ const TradeForm = () => {
                     <option value="C">C</option>
                     <option value="D">D</option>
                     <option value="MISTAKE">Mistake</option>
-                  </select>
+                  </FormSelect>
                 </label>
               </div>
             </section>
@@ -535,21 +536,21 @@ const TradeForm = () => {
                 />
                 <label className="text-sm text-muted">
                   Result
-                  <select {...register('result')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
+                  <FormSelect {...register('result')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
                     <option value="OPEN">Open</option>
                     <option value="WIN">Win</option>
                     <option value="LOSS">Loss</option>
                     <option value="BREAKEVEN">Break-even</option>
-                  </select>
+                  </FormSelect>
                 </label>
                 <label className="text-sm text-muted">
                   Status
-                  <select {...register('status')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
+                  <FormSelect {...register('status')} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
                     <option value="PLANNED">Planned</option>
                     <option value="ACTIVE">Active</option>
                     <option value="CLOSED">Closed</option>
                     <option value="CANCELLED">Cancelled</option>
-                  </select>
+                  </FormSelect>
                 </label>
                 <label className="text-sm text-muted">
                   Entry Time
@@ -656,11 +657,11 @@ const TradeForm = () => {
                   <div key={name}>
                     <label className="text-sm text-muted">
                       {label}
-                      <select {...register(name)} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
+                      <FormSelect {...register(name)} className="mt-1 block w-full bg-surface border border-border rounded-md py-2 px-3 focus:outline-none focus:border-green-500">
                         <option value="">Unspecified</option>
                         <option value="true">Yes</option>
                         <option value="false">No</option>
-                      </select>
+                      </FormSelect>
                     </label>
                     {name === 'newsRelated' && newsAlert && (
                       <div className="mt-1.5 flex items-start gap-1.5 text-[11px] font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1.5 rounded-lg">
@@ -708,12 +709,12 @@ const TradeForm = () => {
                 <div className="space-y-3">
                   {ruleViolations.map((violation, index) => (
                     <div key={`${violation.tradeRuleId}-${index}`} className="grid grid-cols-1 md:grid-cols-[1.2fr_0.8fr_1.4fr_auto] gap-3 rounded-lg border border-border bg-surface p-3">
-                      <select value={violation.tradeRuleId} onChange={(event) => updateRuleViolation(index, 'tradeRuleId', event.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm">
+                      <FormSelect value={violation.tradeRuleId} onChange={(event) => updateRuleViolation(index, 'tradeRuleId', event.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm">
                         {rules.map((rule) => <option key={rule.id} value={rule.id}>{rule.name}{rule.active ? '' : ' (inactive)'}</option>)}
-                      </select>
-                      <select value={violation.severity} onChange={(event) => updateRuleViolation(index, 'severity', event.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm">
+                      </FormSelect>
+                      <FormSelect value={violation.severity} onChange={(event) => updateRuleViolation(index, 'severity', event.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm">
                         {severityOptions.map((severity) => <option key={severity} value={severity}>{severity}</option>)}
-                      </select>
+                      </FormSelect>
                       <input value={violation.note} onChange={(event) => updateRuleViolation(index, 'note', event.target.value)} placeholder="Note" className="bg-background border border-border rounded-md py-2 px-3 text-sm" />
                       <button type="button" onClick={() => setRuleViolations((current) => current.filter((_, itemIndex) => itemIndex !== index))} className="text-red-600 dark:text-red-400 hover:text-red-500 dark:hover:text-red-300 justify-self-start">
                         <Trash2 size={18} />
@@ -735,12 +736,12 @@ const TradeForm = () => {
                 <div className="space-y-3">
                   {emotionLogs.map((emotion, index) => (
                     <div key={`${emotion.emotion}-${index}`} className="grid grid-cols-1 md:grid-cols-[1fr_1fr_0.7fr_1.4fr_auto] gap-3 rounded-lg border border-border bg-surface p-3">
-                      <select value={emotion.stage} onChange={(event) => updateEmotion(index, 'stage', event.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm">
+                      <FormSelect value={emotion.stage} onChange={(event) => updateEmotion(index, 'stage', event.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm">
                         {stageOptions.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
-                      </select>
-                      <select value={emotion.emotion} onChange={(event) => updateEmotion(index, 'emotion', event.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm">
+                      </FormSelect>
+                      <FormSelect value={emotion.emotion} onChange={(event) => updateEmotion(index, 'emotion', event.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm">
                         {emotionOptions.map((item) => <option key={item} value={item}>{item}</option>)}
-                      </select>
+                      </FormSelect>
                       <input type="number" min="1" max="10" value={emotion.intensity} onChange={(event) => updateEmotion(index, 'intensity', event.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm" />
                       <input value={emotion.note} onChange={(event) => updateEmotion(index, 'note', event.target.value)} placeholder="Note" className="bg-background border border-border rounded-md py-2 px-3 text-sm" />
                       <button type="button" onClick={() => setEmotionLogs((current) => current.filter((_, itemIndex) => itemIndex !== index))} className="text-red-600 dark:text-red-400 hover:text-red-500 dark:hover:text-red-300 justify-self-start">
@@ -778,9 +779,9 @@ const TradeForm = () => {
                         <p className="text-sm font-medium text-foreground">{screenshot.file.name}</p>
                         <p className="text-xs text-muted">{Math.round(screenshot.file.size / 1024)} KB</p>
                       </div>
-                      <select value={screenshot.screenshotType} onChange={(event) => updateScreenshotFile(index, 'screenshotType', event.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm">
+                      <FormSelect value={screenshot.screenshotType} onChange={(event) => updateScreenshotFile(index, 'screenshotType', event.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm">
                         {screenshotTypeOptions.map((type) => <option key={type} value={type}>{type}</option>)}
-                      </select>
+                      </FormSelect>
                       <button type="button" onClick={() => setScreenshotFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} className="text-red-600 dark:text-red-400 hover:text-red-500 dark:hover:text-red-300 justify-self-start">
                         <Trash2 size={18} />
                       </button>

@@ -4,6 +4,7 @@ import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { Settings, Flag, ShieldCheck, HardDrive, RefreshCw, Key, Cloud, Database } from 'lucide-react';
 import { format } from 'date-fns';
+import { FormSelect } from '../../components/common/CustomSelect';
 
 const PlatformSettingsHub = () => {
     const { tab } = useParams();
@@ -164,7 +165,7 @@ const PlatformSettingsHub = () => {
                                      <h3 className="font-bold text-foreground">{feature.label || feature}</h3>
                                      <p className="text-xs text-muted-foreground mt-1">{feature.desc || 'Control who has access to this feature'}</p>
                                   </div>
-                                  <select 
+                                  <FormSelect 
                                      value={configs.FEATURES_CONFIG?.[feature.key || feature] || feature.defaultVal || 'EVERYONE'}
                                      onChange={(e) => {
                                         const newPayload = { ...configs.FEATURES_CONFIG, [feature.key || feature]: e.target.value };
@@ -181,7 +182,7 @@ const PlatformSettingsHub = () => {
                                       <option value="PRO_ONLY">Pro Only</option>
                                       <option value="FOUNDING_TRADERS">Founding Traders Only</option>
                                       <option value="DISABLED">Disabled</option>
-                                  </select>
+                                  </FormSelect>
                               </div>
                           ))}
                       </div>

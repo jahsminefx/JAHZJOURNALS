@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const prisma = require('../config/prisma');
 const calendarService = require('./calendarService');
 const { sendPushToUser } = require('./pushNotificationService');
@@ -252,6 +253,52 @@ function formatLeadTimeString(leadMinutes) {
   return `${leadMinutes} minutes`;
 }
 
+const recordAlertLogs = async ({ userId, rows, notificationId, pushResult }) => {
+  if (!Array.isArray(rows) || rows.length === 0) return;
+
+  await prisma.economicNewsAlertLog.createMany({
+    data: rows.map((r) => ({
+      userId,
+      eventId: r.eventId,
+      leadMinutes: r.leadMinutes,
+      channel: 'IN_APP',
+      pair: r.pairLabel,
+      matchedCurrencies: r.matchedCurrencies,
+      matchedPairs: r.matchedPairs,
+      impact: r.impact,
+      eventTitle: r.eventTitle,
+      eventCountry: r.eventCountry,
+      eventDate: r.eventDate,
+      notificationId,
+      status: 'DELIVERED',
+    })),
+    skipDuplicates: true,
+  });
+
+  if (pushResult && pushResult.sent > 0) {
+    await prisma.economicNewsAlertLog
+      .createMany({
+        data: rows.map((r) => ({
+          userId,
+          eventId: r.eventId,
+          leadMinutes: r.leadMinutes,
+          channel: 'PUSH',
+          pair: r.pairLabel,
+          matchedCurrencies: r.matchedCurrencies,
+          matchedPairs: r.matchedPairs,
+          impact: r.impact,
+          eventTitle: r.eventTitle,
+          eventCountry: r.eventCountry,
+          eventDate: r.eventDate,
+          notificationId,
+          status: pushResult.dryRun ? 'DRY_RUN' : 'DELIVERED',
+        })),
+        skipDuplicates: true,
+      })
+      .catch(() => {});
+  }
+};
+
 /**
  * Dispatches an alert across enabled channels idempotently (V1.1: Context-aware content & set-based deduplication)
  */
@@ -303,8 +350,8 @@ async function dispatchAlertToUser({ user, preference, event, matchResult, leadM
         category: 'ECONOMIC_ALERT',
         title,
         message,
-        pushTitle: `Economic Alert: ${matchResult.eventCurrency}`,
-        pushPreview: `${matchResult.eventImpact} ${matchResult.eventCurrency} event (${event.title}) in ${timeRemainingStr}.`,
+        pushTitle: `Upcoming ${matchResult.eventCurrency} Calendar Event`,
+        pushPreview: `${event.title} is scheduled in ${timeRemainingStr}. Open Calendar to review.`,
         actionUrl: '/calendar',
         channels: ['IN_APP', 'PUSH'],
         idempotencyKey: `econ_alert_${user.id}_${eventId}_${leadMinutes}`,
@@ -323,46 +370,27 @@ async function dispatchAlertToUser({ user, preference, event, matchResult, leadM
       }
 
       const notifId = dispatchRes?.notification?.id || null;
-
-      await prisma.economicNewsAlertLog.create({
-        data: {
-          userId: user.id,
-          eventId,
-          leadMinutes,
-          channel: 'IN_APP',
-          pair: pairLabel,
-          matchedCurrencies,
-          matchedPairs,
-          impact: matchResult.eventImpact,
-          eventTitle: event.title,
-          eventCountry: matchResult.eventCurrency,
-          eventDate,
-          notificationId: notifId,
-          status: 'DELIVERED',
-        },
+      await recordAlertLogs({
+        userId: user.id,
+        notificationId: notifId,
+        pushResult: dispatchRes?.pushResult,
+        rows: [
+          {
+            eventId,
+            leadMinutes,
+            pairLabel,
+            matchedCurrencies,
+            matchedPairs,
+            impact: matchResult.eventImpact,
+            eventTitle: event.title,
+            eventCountry: matchResult.eventCurrency,
+            eventDate,
+          },
+        ],
       });
-      results.push({ channel: 'IN_APP', success: true, notificationId: notifId });
 
+      results.push({ channel: 'IN_APP', success: true, notificationId: notifId });
       if (dispatchRes?.pushResult && dispatchRes.pushResult.sent > 0) {
-        await prisma.economicNewsAlertLog
-          .create({
-            data: {
-              userId: user.id,
-              eventId,
-              leadMinutes,
-              channel: 'PUSH',
-              pair: pairLabel,
-              matchedCurrencies,
-              matchedPairs,
-              impact: matchResult.eventImpact,
-              eventTitle: event.title,
-              eventCountry: matchResult.eventCurrency,
-              eventDate,
-              notificationId: notifId,
-              status: dispatchRes.pushResult.dryRun ? 'DRY_RUN' : 'DELIVERED',
-            },
-          })
-          .catch(() => {});
         results.push({ channel: 'PUSH', success: true, sent: dispatchRes.pushResult.sent });
       }
     } else {
@@ -381,15 +409,170 @@ async function dispatchAlertToUser({ user, preference, event, matchResult, leadM
 }
 
 /**
- * Core alert processing engine
- * Sweeps upcoming economic events and dispatches notifications for matching user preferences
+ * Dispatches 1 grouped calendar notification when multiple matching events share the same release slot & lead time,
+ * preventing simultaneous push bursts on CPI / NFP / FOMC dates while still logging every event idempotently.
  */
-async function processEconomicAlerts(referenceTime = new Date()) {
+async function dispatchAlertBatchToUser({ user, preference, items = [], leadMinutes }) {
+  if (!preference || preference.isEnabled === false || !Array.isArray(items) || items.length === 0) {
+    return [];
+  }
+
+  const dedupedByEventId = new Map();
+  for (const item of items) {
+    if (!item?.event || !item?.matchResult) continue;
+    const eventId = item.eventId || generateDeterministicEventId(item.event);
+    if (!dedupedByEventId.has(eventId)) {
+      dedupedByEventId.set(eventId, { eventId, event: item.event, matchResult: item.matchResult });
+    }
+  }
+
+  const candidates = Array.from(dedupedByEventId.values()).sort((a, b) =>
+    a.eventId.localeCompare(b.eventId)
+  );
+  if (candidates.length === 0) return [];
+
+  const existingLogs = await prisma.economicNewsAlertLog.findMany({
+    where: {
+      userId: user.id,
+      leadMinutes,
+      channel: 'IN_APP',
+      eventId: { in: candidates.map((c) => c.eventId) },
+    },
+    select: { eventId: true },
+  });
+  const sentIds = new Set(existingLogs.map((l) => l.eventId));
+  const unsent = candidates.filter((c) => !sentIds.has(c.eventId));
+
+  if (unsent.length === 0) {
+    return [{ channel: 'IN_APP', skipped: true, reason: 'ALREADY_DELIVERED' }];
+  }
+
+  if (unsent.length === 1) {
+    return dispatchAlertToUser({
+      user,
+      preference,
+      event: unsent[0].event,
+      matchResult: unsent[0].matchResult,
+      leadMinutes,
+    });
+  }
+
+  const primary = unsent[0];
+  const eventDate = new Date(primary.event.date);
+  const releaseTimeStr = formatReleaseTime(eventDate, user.timezone);
+  const timeRemainingStr = formatLeadTimeString(leadMinutes);
+  const uniqueCurrencies = [...new Set(unsent.map((u) => u.matchResult.eventCurrency).filter(Boolean))];
+  const uniquePairs = [...new Set(unsent.flatMap((u) => u.matchResult.matchedPairs || []))];
+
+  const isSingleCurrency = uniqueCurrencies.length === 1;
+  const currencyLabel = isSingleCurrency ? uniqueCurrencies[0] : 'economic';
+  const count = unsent.length;
+  const remaining = count - 1;
+
+  const title = isSingleCurrency
+    ? `Upcoming ${uniqueCurrencies[0]} Calendar (${count} Events)`
+    : `Upcoming Calendar Releases (${count} Events)`;
+  const pushTitle = title;
+  const pushPreview = `${primary.event.title} and ${remaining} other ${currencyLabel} release${remaining === 1 ? '' : 's'} scheduled in ${timeRemainingStr}.`;
+
+  const shownTitles = unsent
+    .slice(0, 5)
+    .map((u) => u.event.title)
+    .join(', ');
+  const moreSuffix = count > 5 ? `, and ${count - 5} more` : '';
+  const message = `${shownTitles}${moreSuffix} scheduled for ${releaseTimeStr} (in ~${timeRemainingStr}). Feed timing reflects upstream calendar provider updates.`;
+
+  const slotMinute = Math.floor(eventDate.getTime() / 60000);
+  const shortHash = crypto
+    .createHash('sha1')
+    .update(unsent.map((u) => u.eventId).join('|'))
+    .digest('hex')
+    .slice(0, 10);
+
+  const results = [];
+  try {
+    const { dispatchToUser } = require('./notificationOrchestratorService');
+    const { NOTIFICATION_CATEGORIES } = require('./notificationPreferenceService');
+
+    const dispatchRes = await dispatchToUser({
+      userId: user.id,
+      type: 'ECONOMIC_NEWS',
+      preferenceCategory: NOTIFICATION_CATEGORIES.ECONOMIC_CALENDAR,
+      category: 'ECONOMIC_ALERT',
+      title,
+      message,
+      pushTitle,
+      pushPreview,
+      actionUrl: '/calendar',
+      channels: ['IN_APP', 'PUSH'],
+      idempotencyKey: `econ_batch_${user.id}_${slotMinute}_${leadMinutes}_${shortHash}`,
+      metadata: {
+        batchCount: count,
+        eventIds: unsent.map((u) => u.eventId),
+        leadMinutes,
+        currencies: uniqueCurrencies,
+        matchedPairs: uniquePairs,
+      },
+    });
+
+    if (dispatchRes?.skipped) {
+      results.push({ channel: 'IN_APP', skipped: true, reason: dispatchRes.reason });
+      return results;
+    }
+
+    const notifId = dispatchRes?.notification?.id || null;
+    await recordAlertLogs({
+      userId: user.id,
+      notificationId: notifId,
+      pushResult: dispatchRes?.pushResult,
+      rows: unsent.map((u) => {
+        const mc = u.matchResult.matchedCurrencies || [];
+        const mp = u.matchResult.matchedPairs || [];
+        return {
+          eventId: u.eventId,
+          leadMinutes,
+          pairLabel: mp.length > 0 ? mp.join(', ') : u.matchResult.eventCurrency,
+          matchedCurrencies: mc,
+          matchedPairs: mp,
+          impact: u.matchResult.eventImpact,
+          eventTitle: u.event.title,
+          eventCountry: u.matchResult.eventCurrency,
+          eventDate: new Date(u.event.date),
+        };
+      }),
+    });
+
+    results.push({ channel: 'IN_APP', success: true, notificationId: notifId, batchCount: count });
+    if (dispatchRes?.pushResult && dispatchRes.pushResult.sent > 0) {
+      results.push({ channel: 'PUSH', success: true, sent: dispatchRes.pushResult.sent, batchCount: count });
+    }
+  } catch (err) {
+    if (err.code === 'P2002') {
+      results.push({ channel: 'IN_APP', skipped: true, reason: 'ALREADY_DELIVERED' });
+    } else {
+      console.error(`[EconomicAlerts] Failed batched alert dispatch to user ${user.id}:`, err);
+      results.push({ channel: 'IN_APP', success: false, error: err.message });
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Core alert processing engine
+ * Sweeps upcoming economic events and dispatches notifications for matching user preferences,
+ * grouping simultaneous releases per (user, minute, leadTime) into one push summary.
+ */
+async function processEconomicAlerts(referenceTime = new Date(), options = {}) {
   const now = referenceTime.getTime();
-  
+  const targetUserIds = Array.isArray(options.userIds) && options.userIds.length > 0 ? options.userIds : null;
+
   // 1. Fetch all active user alert configurations (Server-side Global ON/OFF enforced)
   const activePreferences = await prisma.economicNewsAlertPreference.findMany({
-    where: { isEnabled: true },
+    where: {
+      isEnabled: true,
+      ...(targetUserIds ? { userId: { in: targetUserIds } } : {}),
+    },
     include: {
       user: {
         select: {
@@ -408,7 +591,7 @@ async function processEconomicAlerts(referenceTime = new Date()) {
   }
 
   // 2. Fetch upcoming events (next 25 hours to cover 24h lead time)
-  const events = await calendarService.getEvents();
+  const events = Array.isArray(options.events) ? options.events : await calendarService.getEvents();
   if (!events || events.length === 0) {
     return { evaluatedUsers: activePreferences.length, dispatchedAlerts: 0 };
   }
@@ -430,33 +613,42 @@ async function processEconomicAlerts(referenceTime = new Date()) {
       ? pref.leadTimesMinutes
       : [30];
 
+    const buckets = new Map();
     for (const event of futureEvents) {
       const eventTime = new Date(event.date).getTime();
       const diffMinutes = Math.floor((eventTime - now) / 60000);
+      if (diffMinutes <= 0) continue;
 
-      if (diffMinutes <= 0) continue; // Event already passed or currently live
-
-      // Check if this event qualifies for any configured lead times
-      // Trigger alert window: within 4 minutes of lead threshold
+      const slotMinute = Math.floor(eventTime / 60000);
       for (const leadTime of userLeadTimes) {
         const isWithinWindow = diffMinutes <= leadTime && diffMinutes >= Math.max(0, leadTime - 4);
+        if (!isWithinWindow) continue;
 
-        if (isWithinWindow) {
-          const matchResult = matchEventToUserPreferences(event, pref);
-          if (matchResult.matched) {
-            const dispatchResults = await dispatchAlertToUser({
-              user,
-              preference: pref,
-              event,
-              matchResult,
-              leadMinutes: leadTime,
-            });
+        const matchResult = matchEventToUserPreferences(event, pref);
+        if (!matchResult.matched) continue;
 
-            const successCount = dispatchResults.filter(r => r.success).length;
-            totalDispatches += successCount;
-          }
+        const bucketKey = `${slotMinute}_${leadTime}`;
+        if (!buckets.has(bucketKey)) {
+          buckets.set(bucketKey, { leadMinutes: leadTime, items: [] });
         }
+        buckets.get(bucketKey).items.push({
+          event,
+          matchResult,
+          eventId: generateDeterministicEventId(event),
+        });
       }
+    }
+
+    for (const bucket of buckets.values()) {
+      const dispatchResults = await dispatchAlertBatchToUser({
+        user,
+        preference: pref,
+        items: bucket.items,
+        leadMinutes: bucket.leadMinutes,
+      });
+
+      const successCount = dispatchResults.filter((r) => r.success).length;
+      totalDispatches += successCount;
     }
   }
 
@@ -741,13 +933,93 @@ async function dispatchCalendarRevisionOrDelayNotice({
   return { sent };
 }
 
-async function processActualUpdateBatch(updatedEvents = []) {
+async function processActualUpdateBatch(updatedEvents = [], usersOverride = null) {
   if (!Array.isArray(updatedEvents) || updatedEvents.length === 0) return { sent: 0 };
+
+  const validEvents = updatedEvents.filter(
+    (ev) => ev && ev.title && ev.country && ev.date && String(ev.actual || '').trim()
+  );
+  if (validEvents.length === 0) return { sent: 0 };
+
+  const prefs =
+    usersOverride ||
+    (await prisma.economicNewsAlertPreference.findMany({
+      where: { isEnabled: true, notifyOnRelease: true },
+      include: {
+        user: { select: { id: true, timezone: true, isDisabled: true } },
+      },
+    }));
+
+  const { dispatchToUser } = require('./notificationOrchestratorService');
+  const { NOTIFICATION_CATEGORIES } = require('./notificationPreferenceService');
+
   let total = 0;
-  for (const ev of updatedEvents) {
-    const r = await dispatchEventActualReleasedAlert(ev).catch(() => ({ sent: 0 }));
-    total += r.sent || 0;
+  for (const pref of prefs) {
+    if (!pref.user || pref.user.isDisabled || pref.notifyOnRelease !== true) continue;
+
+    const matched = [];
+    for (const ev of validEvents) {
+      const m = matchEventToUserPreferences(ev, pref);
+      if (m.matched) {
+        const eventId = generateDeterministicEventId(ev);
+        const actualStr = String(ev.actual).trim();
+        const actualTag = Buffer.from(actualStr)
+          .toString('base64')
+          .replace(/[^A-Za-z0-9]/g, '')
+          .slice(0, 12);
+        matched.push({ ev, match: m, eventId, actualStr, actualTag });
+      }
+    }
+
+    if (matched.length === 0) continue;
+
+    if (matched.length === 1) {
+      const r = await dispatchEventActualReleasedAlert(matched[0].ev, [pref]).catch(() => ({
+        sent: 0,
+      }));
+      total += r.sent || 0;
+      continue;
+    }
+
+    matched.sort((a, b) => a.eventId.localeCompare(b.eventId));
+    const uniqueCurrencies = [...new Set(matched.map((x) => x.ev.country.trim().toUpperCase()))];
+    const currencyLabel = uniqueCurrencies.length === 1 ? uniqueCurrencies[0] : 'Calendar';
+    const primary = matched[0];
+    const summaryLines = matched
+      .slice(0, 5)
+      .map((x) => `${x.ev.title}: ${x.actualStr}`)
+      .join('; ');
+    const moreSuffix = matched.length > 5 ? `; and ${matched.length - 5} more` : '';
+    const shortHash = crypto
+      .createHash('sha1')
+      .update(matched.map((x) => `${x.eventId}:${x.actualTag}`).join('|'))
+      .digest('hex')
+      .slice(0, 10);
+
+    const res = await dispatchToUser({
+      userId: pref.user.id,
+      type: 'ECONOMIC_ACTUAL_RELEASED',
+      preferenceCategory: NOTIFICATION_CATEGORIES.ECONOMIC_CALENDAR,
+      category: 'ECONOMIC_ALERT',
+      title: `Calendar Releases (${matched.length} Events): ${currencyLabel}`,
+      message: `${summaryLines}${moreSuffix}. Source timing depends on upstream calendar feed publication and is not real-time broker data.`,
+      pushTitle: `Calendar Releases: ${currencyLabel}`,
+      pushPreview: `${primary.ev.title} and ${matched.length - 1} other actual figures posted. Open Calendar to view.`,
+      actionUrl: '/calendar',
+      channels: ['IN_APP', 'PUSH'],
+      idempotencyKey: `econ_actual_batch_${pref.user.id}_${shortHash}`,
+      metadata: {
+        batchCount: matched.length,
+        eventIds: matched.map((x) => x.eventId),
+        currencies: uniqueCurrencies,
+      },
+    }).catch(() => null);
+
+    if (res && !res.skipped && !res.deduplicated) {
+      total++;
+    }
   }
+
   return { sent: total };
 }
 
@@ -759,6 +1031,7 @@ module.exports = {
   updateUserAlertPreferences,
   toggleGlobalAlerts,
   dispatchAlertToUser,
+  dispatchAlertBatchToUser,
   processEconomicAlerts,
   getUserAlertHistory,
   getUserCalendarPreferences,

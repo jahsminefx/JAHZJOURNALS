@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { FormSelect } from '../../common/CustomSelect';
 
 const severityOptions = ['MINOR', 'MODERATE', 'MAJOR'];
 
@@ -46,12 +47,12 @@ const RuleViolationEditor = ({ ruleViolations, setRuleViolations, activeRules })
         <div className="space-y-3 mt-4">
           {ruleViolations.map((violation, index) => (
             <div key={index} className="grid grid-cols-1 lg:grid-cols-[2fr_1fr_2fr_auto] gap-3 bg-surface p-3 rounded-lg border border-border items-center">
-              <select value={violation.tradeRuleId} onChange={(e) => updateViolation(index, 'tradeRuleId', e.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm focus:border-green-500 outline-none">
+              <FormSelect value={violation.tradeRuleId} onChange={(e) => updateViolation(index, 'tradeRuleId', e.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm focus:border-green-500 outline-none">
                 {activeRules.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-              </select>
-              <select value={violation.severity} onChange={(e) => updateViolation(index, 'severity', e.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm focus:border-green-500 outline-none">
+              </FormSelect>
+              <FormSelect value={violation.severity} onChange={(e) => updateViolation(index, 'severity', e.target.value)} className="bg-background border border-border rounded-md py-2 px-3 text-sm focus:border-green-500 outline-none">
                 {severityOptions.map((sev) => <option key={sev} value={sev}>{sev}</option>)}
-              </select>
+              </FormSelect>
               <input value={violation.note || ''} onChange={(e) => updateViolation(index, 'note', e.target.value)} placeholder="What happened..." className="bg-background border border-border rounded-md py-2 px-3 text-sm focus:border-green-500 outline-none" />
               <button type="button" onClick={() => removeViolation(index)} className="text-red-400 hover:text-red-300 p-2">
                 <Trash2 size={18} />

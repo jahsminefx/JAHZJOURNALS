@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { dialog } from '../common/dialog';
 import { X, Save, Trash2, Archive, Calendar, Users, Eye, Anchor, Crown, Zap, Activity } from 'lucide-react';
 import { format } from 'date-fns';
+import { FormSelect } from '../common/CustomSelect';
 
 const PromotionModal = ({ promotionId, onClose, onMutate }) => {
   const [formData, setFormData] = useState({
@@ -137,7 +138,7 @@ const PromotionModal = ({ promotionId, onClose, onMutate }) => {
             
             <div className="space-y-2">
               <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Category</label>
-              <select value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="appearance-none w-full bg-surface-muted border border-border px-4 sm:px-5 py-3 rounded-xl text-sm font-bold text-foreground focus:border-indigo-500/50 outline-none hover:bg-surface transition-all">
+              <FormSelect value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="appearance-none w-full bg-surface-muted border border-border px-4 sm:px-5 py-3 rounded-xl text-sm font-bold text-foreground focus:border-indigo-500/50 outline-none hover:bg-surface transition-all">
                  <option value="LAUNCH">🚀 Launch Special</option>
                  <option value="MARKETING">📢 Marketing Campaign</option>
                  <option value="REFERRAL">🔗 Referral Program</option>
@@ -145,7 +146,7 @@ const PromotionModal = ({ promotionId, onClose, onMutate }) => {
                  <option value="GIFT">🎁 Gift / Custom Offer</option>
                  <option value="PARTNERSHIP">🤝 Partnership</option>
                  <option value="INTERNAL">👩‍💻 Internal Team</option>
-              </select>
+              </FormSelect>
             </div>
           </div>
 
@@ -156,10 +157,10 @@ const PromotionModal = ({ promotionId, onClose, onMutate }) => {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
               <div className="space-y-2 z-10">
                 <label className="text-[10px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400 flex items-center gap-2"><Crown size={14} /> Promotion Type</label>
-                <select value={formData.discountType} onChange={e => setFormData({...formData, discountType: e.target.value})} className="w-full bg-surface-muted border border-emerald-500/30 px-4 sm:px-5 py-3 rounded-xl text-sm font-bold text-emerald-600 dark:text-emerald-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 outline-none transition-all hover:bg-surface">
+                <FormSelect value={formData.discountType} onChange={e => setFormData({...formData, discountType: e.target.value})} className="w-full bg-surface-muted border border-emerald-500/30 px-4 sm:px-5 py-3 rounded-xl text-sm font-bold text-emerald-600 dark:text-emerald-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 outline-none transition-all hover:bg-surface">
                    <option value="PERCENTAGE_DISCOUNT">🏷️ Percentage Discount (%)</option>
                    <option value="FULL_GRANT">🎁 Full Grant (100% Free Access)</option>
-                </select>
+                </FormSelect>
               </div>
 
               {formData.discountType === 'PERCENTAGE_DISCOUNT' && (

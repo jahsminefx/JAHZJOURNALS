@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Search, CreditCard, ChevronRight, Filter, RefreshCw, CheckCircle2, Receipt, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import SubscriptionDetailModal from '../../components/admin/SubscriptionDetailModal';
+import { FormSelect } from '../../components/common/CustomSelect';
 
 const SubscriptionManagement = () => {
   const [activeTab, setActiveTab] = useState('subscriptions'); // 'subscriptions' | 'payments'
@@ -345,7 +346,7 @@ const SubscriptionManagement = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex gap-2.5 items-center w-full lg:w-auto">
               <Filter size={16} className="text-muted-foreground hidden lg:block shrink-0" />
-              <select
+              <FormSelect
                 value={planFilter}
                 onChange={(e) => {
                   setPlanFilter(e.target.value);
@@ -367,9 +368,9 @@ const SubscriptionManagement = () => {
                   <option value="MENTOR_GROWTH">Growth Community (200 Max)</option>
                   <option value="MENTOR_MEGA">Mega Academy (1,000 Max)</option>
                 </optgroup>
-              </select>
+              </FormSelect>
 
-              <select
+              <FormSelect
                 value={statusFilter}
                 onChange={(e) => {
                   setStatusFilter(e.target.value);
@@ -381,9 +382,9 @@ const SubscriptionManagement = () => {
                 <option value="ACTIVE">Active</option>
                 <option value="EXPIRED">Expired</option>
                 <option value="CANCELLED">Cancelled</option>
-              </select>
+              </FormSelect>
 
-              <select
+              <FormSelect
                 value={sourceFilter}
                 onChange={(e) => {
                   setSourceFilter(e.target.value);
@@ -395,7 +396,7 @@ const SubscriptionManagement = () => {
                 <option value="PAYMENT">Paid (Paystack)</option>
                 <option value="PROMOTION">Promotion</option>
                 <option value="ADMIN">Admin Manual Grant</option>
-              </select>
+              </FormSelect>
             </div>
           </div>
 
@@ -578,7 +579,7 @@ const SubscriptionManagement = () => {
                 />
               </div>
 
-              <select
+              <FormSelect
                 value={paymentStatusFilter}
                 onChange={(e) => setPaymentStatusFilter(e.target.value)}
                 className="text-xs sm:text-sm bg-surface border border-border rounded-lg px-3 py-2 outline-none focus:border-emerald-500 w-full sm:w-auto text-foreground"
@@ -588,7 +589,7 @@ const SubscriptionManagement = () => {
                 <option value="PENDING">Pending</option>
                 <option value="ABANDONED">Abandoned</option>
                 <option value="FAILED">Failed</option>
-              </select>
+              </FormSelect>
             </div>
 
             {/* Manual Reference Verifier */}

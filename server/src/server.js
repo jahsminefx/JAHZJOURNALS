@@ -44,6 +44,8 @@ const unsafeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 // Middleware
 app.set('trust proxy', 1);
+const { createCanonicalHostMiddleware } = require('./middleware/canonicalHostMiddleware');
+app.use(createCanonicalHostMiddleware());
 app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" },
   contentSecurityPolicy: isProduction ? {

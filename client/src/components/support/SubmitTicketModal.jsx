@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Ticket, Send, AlertCircle, CheckCircle2, ShieldAlert } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
+import { FormSelect } from '../common/CustomSelect';
 
 const CATEGORIES = [
   { value: 'TECHNICAL', label: 'Technical Issue / Bug' },
@@ -111,7 +112,7 @@ export default function SubmitTicketModal({ isOpen, onClose, onSuccess }) {
               <label className="block text-xs font-bold text-foreground mb-1.5">
                 Category
               </label>
-              <select
+              <FormSelect
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full px-3 py-2 bg-surface-muted border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-emerald-500 transition cursor-pointer"
@@ -121,14 +122,14 @@ export default function SubmitTicketModal({ isOpen, onClose, onSuccess }) {
                     {c.label}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
 
             <div>
               <label className="block text-xs font-bold text-foreground mb-1.5">
                 Urgency & SLA
               </label>
-              <select
+              <FormSelect
                 value={priority}
                 onChange={(e) => setPriority(e.target.value)}
                 className="w-full px-3 py-2 bg-surface-muted border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-emerald-500 transition cursor-pointer"
@@ -138,7 +139,7 @@ export default function SubmitTicketModal({ isOpen, onClose, onSuccess }) {
                     {p.label}
                   </option>
                 ))}
-              </select>
+              </FormSelect>
             </div>
           </div>
 

@@ -3,6 +3,7 @@ import { FileText, Plus, Trash2, Edit3, Tag, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../../utils/api';
 import { dialog } from '../../../components/common/dialog';
+import { FormSelect } from '../../../components/common/CustomSelect';
 
 const TemplatesTab = () => {
   const [templates, setTemplates] = useState([]);
@@ -206,7 +207,7 @@ const TemplatesTab = () => {
 
               <div>
                 <label className="block text-xs font-bold text-foreground uppercase mb-1">Category</label>
-                <select
+                <FormSelect
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
                   className="w-full bg-background border border-border rounded-xl px-4 py-2 text-xs text-foreground focus:border-amber-500 focus:outline-none"
@@ -214,7 +215,7 @@ const TemplatesTab = () => {
                   <option value="SUPPORT">Customer Support Ticket Response</option>
                   <option value="ANNOUNCEMENT">Announcement Snippet</option>
                   <option value="EMAIL">Email Body Snippet</option>
-                </select>
+                </FormSelect>
               </div>
 
               <div>

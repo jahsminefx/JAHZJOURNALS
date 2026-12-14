@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { Upload, X, FileSpreadsheet } from 'lucide-react';
 import api from '../../utils/api';
 import Button from '../Button';
+import { FormSelect } from '../common/CustomSelect';
 
 const ImportTradesModal = ({ defaultAccountId, isOpen, onClose, onImportSuccess }) => {
   const [file, setFile] = useState(null);
@@ -89,7 +90,7 @@ const ImportTradesModal = ({ defaultAccountId, isOpen, onClose, onImportSuccess 
             <label className="block text-xs font-bold text-muted mb-1.5 uppercase tracking-wider">
               Target Account
             </label>
-            <select
+            <FormSelect
               value={accountId}
               onChange={(e) => setAccountId(e.target.value)}
               className="w-full rounded-xl border border-border bg-surface-muted/60 px-3.5 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none transition-colors"
@@ -99,7 +100,7 @@ const ImportTradesModal = ({ defaultAccountId, isOpen, onClose, onImportSuccess 
               {accounts.map(acc => (
                 <option key={acc.id} value={acc.id}>{acc.name}</option>
               ))}
-            </select>
+            </FormSelect>
           </div>
 
           <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-surface-muted/30 p-6 text-center transition-colors hover:border-emerald-500/50">
