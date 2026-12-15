@@ -11,6 +11,7 @@ import Footer from '../components/Footer';
 import SEO from '../components/SEO';
 import Breadcrumbs from '../components/Breadcrumbs';
 import CTASection from '../components/CTASection';
+import YouTubeVideoSection from '../components/common/YouTubeVideoSection';
 import api from '../utils/api';
 import { sanitizeArticleHtml } from '../utils/sanitizeHtml';
 import { getPostBySlug, getRelatedPosts, calculateReadTime } from '../data/blogHelpers';
@@ -325,6 +326,15 @@ const BlogPost = () => {
                 />
               </div>
             </FadeIn>
+
+            {/* Optional Companion YouTube Video */}
+            <YouTubeVideoSection
+              video={post.youtubeVideo}
+              eyebrow="Companion Video"
+              defaultTitle={post.title}
+              ctaTo={post.contextualCta?.to || '/register'}
+              ctaLabel={post.contextualCta?.buttonText || 'Start Journaling Free'}
+            />
 
             {/* Mobile Collapsible Table of Contents (< lg screens) */}
             {post.tableOfContents && post.tableOfContents.length > 0 && (

@@ -7,10 +7,13 @@ import api from '../utils/api';
 import SEO from '../components/SEO';
 import Breadcrumbs from '../components/Breadcrumbs';
 import { FadeIn, Reveal } from '../components/motion/MotionSystem';
+import { useBrandMedia } from '../context/BrandMediaContext';
+import SocialBrandIcon from '../components/common/SocialBrandIcons';
 
 const inputClass = 'w-full rounded-xl border border-border/80 bg-surface px-4 py-3 text-sm text-foreground placeholder:text-muted/60 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 outline-none transition shadow-sm';
 
 const Contact = () => {
+  const { socialLinks, socialByPlatform } = useBrandMedia();
   const [form, setForm] = useState({ name: '', email: '', subject: '', message: '', website: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
@@ -124,6 +127,56 @@ const Contact = () => {
                 </p>
               </div>
             </div>
+
+            {/* Official Social Channels Card (renders only when Super Admin enables valid channels) */}
+            {socialLinks.length > 0 && (
+              <div className="motion-card-hover rounded-2xl border border-border/80 bg-surface/90 p-5 sm:p-6 shadow-sm space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">Official Channels</h3>
+                  <p className="text-xs text-muted mt-0.5">
+                    Watch platform walkthroughs and follow official JAHZJOURNALS updates.
+                  </p>
+                </div>
+
+                {socialByPlatform?.youtube?.url && (
+                  <a
+                    href={socialByPlatform.youtube.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface-muted/60 hover:border-red-500/40 hover:bg-surface-muted px-4 py-3 transition"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <SocialBrandIcon platform="youtube" size={22} />
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-foreground block">JAHZJOURNALS on YouTube</span>
+                        <span className="text-[11px] text-muted block truncate">
+                          Tutorials, risk workflows &amp; platform guides
+                        </span>
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[11px] font-bold text-red-500 dark:text-red-400">
+                      Subscribe
+                    </span>
+                  </a>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {socialLinks.map((item) => (
+                    <a
+                      key={item.id}
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Follow JAHZJOURNALS on ${item.label}`}
+                      title={item.label}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border/80 bg-surface text-foreground hover:border-emerald-500/40 hover:bg-surface-muted transition shadow-sm"
+                    >
+                      <SocialBrandIcon platform={item.id} size={18} />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Inquiries Badges Card */}
             <div className="motion-card-hover rounded-2xl border border-border/70 bg-surface/60 p-5 space-y-3">

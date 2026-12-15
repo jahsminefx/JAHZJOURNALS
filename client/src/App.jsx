@@ -6,6 +6,7 @@ import { ThemeProvider } from './context/ThemeProvider';
 import { AuthProvider } from './context/AuthProvider';
 import { ConsentProvider } from './context/ConsentProvider';
 import { OverlayProvider } from './context/OverlayContext';
+import { BrandMediaProvider } from './context/BrandMediaContext';
 import { DialogOverlay } from './components/common/dialog/DialogOverlay';
 import { useAuth } from './context/useAuth';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -26,6 +27,7 @@ const SupportTickets = lazyWithRetry(() => import('./pages/admin/SupportTickets'
 const BugReports = lazyWithRetry(() => import('./pages/admin/BugReports'));
 const FeatureRequests = lazyWithRetry(() => import('./pages/admin/FeatureRequests'));
 const PlatformSettingsHub = lazyWithRetry(() => import('./pages/admin/PlatformSettingsHub'));
+const BrandSocialLinksPage = lazyWithRetry(() => import('./pages/admin/BrandSocialLinksPage'));
 const InfrastructureHub = lazyWithRetry(() => import('./pages/admin/InfrastructureHub'));
 const BusinessIntelligenceHub = lazyWithRetry(() => import('./pages/admin/BusinessIntelligenceHub'));
 const CommunicationsHub = lazyWithRetry(() => import('./pages/admin/communications/CommunicationsHub'));
@@ -116,6 +118,7 @@ function App() {
     <ThemeProvider>
       <ConsentProvider>
       <AuthProvider>
+        <BrandMediaProvider>
         <OverlayProvider>
         <Router>
         <Toaster
@@ -240,6 +243,7 @@ function App() {
                 </Route>
                 <Route element={<AdminRoute allowedRoles={['SUPER_ADMIN']} />}>
                   <Route path="platform/:tab?" element={<PlatformSettingsHub />} />
+                  <Route path="brand-social" element={<BrandSocialLinksPage />} />
                   <Route path="infrastructure" element={<InfrastructureHub />} />
                 </Route>
                 <Route path="customer-success" element={<CustomerSuccessDashboard />} />
@@ -255,6 +259,7 @@ function App() {
         <Suspense fallback={null}><CookieConsentBanner /></Suspense>
         </Router>
         </OverlayProvider>
+        </BrandMediaProvider>
       </AuthProvider>
       </ConsentProvider>
     </ThemeProvider>

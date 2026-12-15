@@ -27,9 +27,7 @@ export const SEO_DEFAULTS = {
     foundingDate: '2024-01-01',
     email: 'jahzjournals@gmail.com',
     sameAs: [
-      'https://twitter.com/jahzjournals',
-      'https://github.com/jahsminefx/JAHZJOURNALS',
-      'https://www.linkedin.com/company/jahzjournals'
+      'https://github.com/jahsminefx/JAHZJOURNALS'
     ]
   }
 };

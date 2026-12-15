@@ -13,6 +13,8 @@ import Footer from '../components/Footer';
 import SEO from '../components/SEO';
 import Breadcrumbs from '../components/Breadcrumbs';
 import { FadeIn, Reveal } from '../components/motion/MotionSystem';
+import { useBrandMedia } from '../context/BrandMediaContext';
+import YouTubeVideoSection from '../components/common/YouTubeVideoSection';
 import { INSTRUMENT_SPECS, SPECIFICATION_SOURCES, getInstrumentSpec } from '../config/instrumentSpecs.js';
 import { getMarketData, resolveExecutionPrice } from '../services/marketDataService.js';
 import {
@@ -41,6 +43,7 @@ const RiskCalculator = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
+  const { featureVideos } = useBrandMedia();
 
   // Accounts & User Settings
   const [accounts, setAccounts] = useState([]);
@@ -1148,6 +1151,15 @@ Safety Check: ${riskCheck.status === 'PASS' ? '✅ SAFE' : riskCheck.status === 
           </div>
         )}
       </div>
+
+      {/* Optional Video Walkthrough (hidden when unconfigured) */}
+      <YouTubeVideoSection
+        video={featureVideos?.calculator}
+        eyebrow="Video Walkthrough"
+        defaultTitle="How to Use the Position Size Calculator"
+        ctaTo="/register"
+        ctaLabel="Save Your Risk Profiles Free"
+      />
 
       {/* Educational Documentation for Traders & Search Engines */}
       <Reveal direction="up">

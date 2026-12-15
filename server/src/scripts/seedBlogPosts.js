@@ -72,12 +72,18 @@ async function seedBlogPosts() {
     if (existing) {
       await prisma.blogPost.update({
         where: { id: existing.id },
-        data,
+        data: {
+          ...data,
+          youtubeVideo: existing.youtubeVideo !== undefined ? existing.youtubeVideo : (post.youtubeVideo || null),
+        },
       });
       updatedCount++;
     } else {
       await prisma.blogPost.create({
-        data,
+        data: {
+          ...data,
+          youtubeVideo: post.youtubeVideo || null,
+        },
       });
       createdCount++;
     }

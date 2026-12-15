@@ -4,6 +4,7 @@ const cloudinary = require('../utils/cloudinary');
 const streamifier = require('streamifier');
 const { invalidateBlogCache } = require('../middleware/seoPrerenderMiddleware');
 const { sanitizeEditorialHtml, isSafeImageUrl } = require('../utils/htmlSanitizer');
+const { validateOptionalBlogYoutubeVideo } = require('../utils/brandMediaValidation');
 const { logAudit } = require('../services/auditService');
 const {
   sendNewBlogPostNotification,
@@ -291,6 +292,7 @@ exports.createArticle = async (req, res) => {
       status = 'DRAFT',
       featured = false,
       contextualCta,
+      youtubeVideo,
       keywords,
     } = req.body;
 
@@ -358,6 +360,14 @@ exports.createArticle = async (req, res) => {
       };
     }
 
+    const videoCheck = validateOptionalBlogYoutubeVideo(youtubeVideo);
+    if (!videoCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        message: videoCheck.error || 'Invalid blog YouTube video configuration.',
+      });
+    }
+
     const finalStatus = ['PUBLISHED', 'DRAFT', 'ARCHIVED'].includes(status) ? status : 'DRAFT';
 
     invalidateBlogCache();
@@ -382,6 +392,7 @@ exports.createArticle = async (req, res) => {
         keywords: keywords ? String(keywords).trim() : null,
         tableOfContents,
         contextualCta: finalCta,
+        youtubeVideo: videoCheck.provided ? videoCheck.value : null,
         createdBy: req.user ? req.user.id : null,
       },
     });
@@ -436,6 +447,7 @@ exports.updateArticle = async (req, res) => {
       status,
       featured,
       contextualCta,
+      youtubeVideo,
       keywords,
     } = req.body;
 
@@ -522,6 +534,18 @@ exports.updateArticle = async (req, res) => {
       }
     }
 
+    // Optional Blog YouTube Video
+    if (youtubeVideo !== undefined) {
+      const videoCheck = validateOptionalBlogYoutubeVideo(youtubeVideo);
+      if (!videoCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: videoCheck.error || 'Invalid blog YouTube video configuration.',
+        });
+      }
+      updateData.youtubeVideo = videoCheck.value;
+    }
+
     invalidateBlogCache();
     const updated = await prisma.blogPost.update({
       where: { id },
@@ -543,8 +567,16 @@ exports.updateArticle = async (req, res) => {
         action: 'UPDATE_BLOG_ARTICLE',
         resource: 'BlogPost',
         resourceId: updated.id,
-        oldValue: JSON.stringify({ slug: currentArticle.slug, status: currentArticle.status }),
-        newValue: JSON.stringify({ slug: updated.slug, status: updated.status }),
+        oldValue: JSON.stringify({
+          slug: currentArticle.slug,
+          status: currentArticle.status,
+          youtubeVideoId: currentArticle.youtubeVideo?.videoId || null,
+        }),
+        newValue: JSON.stringify({
+          slug: updated.slug,
+          status: updated.status,
+          youtubeVideoId: updated.youtubeVideo?.videoId || null,
+        }),
         ipAddress: req.ip,
       });
     }

@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, CreditCard, Medal, Gift, BrainCircuit,
   LineChart, BarChart2, DollarSign, LifeBuoy, Megaphone, Flag,
   Activity, ShieldCheck, Settings, LogOut, Bug, Lightbulb, Menu, X, BookOpen,
-  Bell, Sun, Moon, ChevronLeft, ChevronRight, ArrowLeftRight
+  Bell, Sun, Moon, ChevronLeft, ChevronRight, ArrowLeftRight, Share2
 } from 'lucide-react';
 import { useAuth } from '../../context/useAuth';
 import { useTheme } from '../../context/ThemeProvider';
@@ -20,6 +20,7 @@ const ROUTE_TITLES = [
   { match: '/admin/blog/edit', title: 'Edit Article' },
   { match: '/admin/blog', title: 'Blog & Education' },
   { match: '/admin/platform', title: 'Platform Settings' },
+  { match: '/admin/brand-social', title: 'Brand & Social Links' },
   { match: '/admin/business', title: 'Business & Revenue' },
   { match: '/admin/analytics', title: 'Platform Analytics' },
   { match: '/admin/infrastructure', title: 'Server & System Health' },
@@ -164,6 +165,7 @@ const AdminLayout = () => {
       title: 'Platform & AI',
       items: [
         { label: 'Platform Settings', path: '/admin/platform/overview', matchPrefix: '/admin/platform', icon: Settings, roles: ['SUPER_ADMIN'] },
+        { label: 'Brand & Social Links', path: '/admin/brand-social', icon: Share2, roles: ['SUPER_ADMIN'] },
         { label: 'AI Operations', path: '/admin/ai', icon: BrainCircuit, roles: ['SUPER_ADMIN', 'ADMIN'] },
         { label: 'Server & System Health', path: '/admin/infrastructure', icon: Activity, roles: ['SUPER_ADMIN'] },
         { label: 'Audit Logs', path: '/admin/audit', icon: ShieldCheck, roles: ['SUPER_ADMIN', 'ADMIN'] },

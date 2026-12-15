@@ -7,10 +7,13 @@ import {
   ArrowLeft, Save, Eye, Send, Upload, Image as ImageIcon,
   CheckCircle, AlertTriangle, Sparkles, Hash, Link as LinkIcon,
   Bold, Italic, List, ListOrdered, Quote, Code, Heading2, Heading3,
-  X, HelpCircle, Layers, RefreshCw, ChevronDown, ChevronRight, FileCode, Check
+  X, HelpCircle, Layers, RefreshCw, ChevronDown, ChevronRight, FileCode, Check, Trash2
 } from 'lucide-react';
 import { sanitizeArticleHtml } from '../../utils/sanitizeHtml';
 import { FormSelect } from '../../components/common/CustomSelect';
+import YouTubeVideoSection from '../../components/common/YouTubeVideoSection';
+import { YouTubeLogo } from '../../components/common/SocialBrandIcons';
+import { parseYouTubeVideoUrl } from '../../utils/brandMediaValidation.js';
 
 const VERIFIED_ROUTES = [
   { value: '/risk-calculator', label: 'Position Size Calculator (/risk-calculator)' },
@@ -85,6 +88,12 @@ const BlogEditorPage = () => {
   const [ctaButtonText, setCtaButtonText] = useState('Explore Tool');
   const [ctaDestination, setCtaDestination] = useState('/risk-calculator');
 
+  // Optional Embedded YouTube Video State
+  const [videoEnabled, setVideoEnabled] = useState(false);
+  const [videoUrl, setVideoUrl] = useState('');
+  const [videoTitle, setVideoTitle] = useState('');
+  const [videoCaption, setVideoCaption] = useState('');
+
   // Image Upload State
   const [uploadingImage, setUploadingImage] = useState(false);
   const fileInputRef = useRef(null);
@@ -122,6 +131,19 @@ const BlogEditorPage = () => {
             setCtaDescription(a.contextualCta.description || '');
             setCtaButtonText(a.contextualCta.buttonText || 'Learn More');
             setCtaDestination(a.contextualCta.to || '/risk-calculator');
+          }
+
+          if (a.youtubeVideo && typeof a.youtubeVideo === 'object') {
+            const rawVidUrl = a.youtubeVideo.url || (a.youtubeVideo.videoId ? `https://www.youtube.com/watch?v=${a.youtubeVideo.videoId}` : '');
+            setVideoEnabled(a.youtubeVideo.enabled !== false && Boolean(rawVidUrl));
+            setVideoUrl(rawVidUrl);
+            setVideoTitle(a.youtubeVideo.title || '');
+            setVideoCaption(a.youtubeVideo.caption || '');
+          } else {
+            setVideoEnabled(false);
+            setVideoUrl('');
+            setVideoTitle('');
+            setVideoCaption('');
           }
         }
       } catch (err) {
@@ -367,6 +389,29 @@ const BlogEditorPage = () => {
       if (!confirmed) return;
     }
 
+    let youtubeVideoPayload = null;
+    const trimmedVideoUrl = videoUrl.trim();
+    if (videoEnabled || trimmedVideoUrl) {
+      if (videoEnabled && !trimmedVideoUrl) {
+        toast.error('Enter a valid YouTube video URL before enabling the blog video embed.');
+        return;
+      }
+      if (trimmedVideoUrl) {
+        const parsedVideo = parseYouTubeVideoUrl(trimmedVideoUrl);
+        if (!parsedVideo.valid) {
+          toast.error(parsedVideo.error || 'Enter a valid YouTube video URL.');
+          return;
+        }
+        youtubeVideoPayload = {
+          enabled: videoEnabled,
+          url: parsedVideo.canonicalUrl,
+          videoId: parsedVideo.videoId,
+          title: videoTitle.trim().slice(0, 140),
+          caption: videoCaption.trim().slice(0, 300),
+        };
+      }
+    }
+
     const payload = {
       title: title.trim(),
       slug: finalSlug,
@@ -383,6 +428,7 @@ const BlogEditorPage = () => {
       authorName: authorName.trim(),
       authorTitle: authorTitle.trim(),
       authorAvatar: authorAvatar.trim(),
+      youtubeVideo: youtubeVideoPayload,
       contextualCta: ctaEnabled
         ? {
             enabled: true,
@@ -720,6 +766,22 @@ const BlogEditorPage = () => {
                     />
                   )}
 
+                  {videoEnabled && parseYouTubeVideoUrl(videoUrl).valid && (
+                    <YouTubeVideoSection
+                      video={{
+                        enabled: true,
+                        videoId: parseYouTubeVideoUrl(videoUrl).videoId,
+                        title: videoTitle.trim() || title,
+                        caption: videoCaption.trim(),
+                      }}
+                      eyebrow="Companion Video Preview"
+                      defaultTitle={title || 'Video Guide'}
+                      ctaTo={ctaEnabled ? ctaDestination : '/register'}
+                      ctaLabel={ctaEnabled ? (ctaButtonText || 'Learn More') : 'Start Journaling Free'}
+                      forcePreview
+                    />
+                  )}
+
                   {/* Sanitized Body Render */}
                   <div
                     className="prose dark:prose-invert max-w-none text-foreground leading-relaxed [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-foreground [&_h2]:mt-8 [&_h2]:mb-3 [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-emerald-500 dark:[&_a]:text-emerald-400"
@@ -971,6 +1033,105 @@ const BlogEditorPage = () => {
                 className="w-full px-3 py-2 bg-surface-muted/60 border border-border rounded-lg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500"
               />
             </div>
+          </div>
+
+          {/* Optional Embedded YouTube Video */}
+          <div className="p-5 rounded-xl border border-border bg-surface/60 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <YouTubeLogo size={16} />
+                Embedded YouTube Video
+              </h3>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={videoEnabled}
+                  onChange={(e) => setVideoEnabled(e.target.checked)}
+                  aria-label="Enable embedded YouTube video on blog post"
+                  className="sr-only peer"
+                />
+                <div className="w-8 h-4 bg-surface-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-emerald-500"></div>
+              </label>
+            </div>
+
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              Optional walkthrough video embedded below the cover image (privacy-enhanced <code className="text-foreground">youtube-nocookie.com</code> player).
+            </p>
+
+            {(videoEnabled || videoUrl) && (
+              <div className="space-y-3 pt-1 border-t border-border/60">
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    YouTube Video URL
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://www.youtube.com/watch?v=..."
+                    value={videoUrl}
+                    onChange={(e) => setVideoUrl(e.target.value)}
+                    className="w-full px-3 py-1.5 bg-surface-muted/60 border border-border rounded-lg text-xs text-foreground focus:outline-none focus:border-emerald-500"
+                  />
+                  {videoUrl.trim() && (() => {
+                    const parsed = parseYouTubeVideoUrl(videoUrl);
+                    return parsed.valid ? (
+                      <div className="mt-2 space-y-2">
+                        <p className="text-[11px] text-emerald-500 font-semibold">
+                          Verified Video ID: <code>{parsed.videoId}</code>
+                        </p>
+                        <img
+                          src={parsed.thumbnailUrl}
+                          alt="YouTube thumbnail preview"
+                          className="w-full h-24 object-cover rounded-lg border border-border"
+                        />
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-red-500 mt-1">{parsed.error}</p>
+                    );
+                  })()}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    Video Heading (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Defaults to article title if blank"
+                    value={videoTitle}
+                    onChange={(e) => setVideoTitle(e.target.value)}
+                    maxLength={140}
+                    className="w-full px-3 py-1.5 bg-surface-muted/60 border border-border rounded-lg text-xs text-foreground focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                    Short Caption (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="What viewers will learn..."
+                    value={videoCaption}
+                    onChange={(e) => setVideoCaption(e.target.value)}
+                    maxLength={300}
+                    className="w-full px-3 py-1.5 bg-surface-muted/60 border border-border rounded-lg text-xs text-foreground focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVideoEnabled(false);
+                    setVideoUrl('');
+                    setVideoTitle('');
+                    setVideoCaption('');
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-red-500 transition"
+                >
+                  <Trash2 size={12} /> Clear Blog Video
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Contextual CTA Box Config */}

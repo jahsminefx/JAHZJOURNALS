@@ -53,6 +53,7 @@ const {
   getPublicBlogPostBySlug,
   markBlogPostAsRead,
 } = require('../controllers/blogController');
+const { getPublicBrandMedia } = require('../controllers/brandMediaController');
 
 const contactLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -130,6 +131,7 @@ router.get('/blog/posts/:slug', optionalProtect, getPublicBlogPostBySlug);
 router.post('/blog/posts/:slug/read', optionalProtect, markBlogPostAsRead);
 router.post('/newsletter/subscribe', newsletterLimiter, subscribeNewsletter);
 router.post('/blog/feedback', blogFeedbackLimiter, submitBlogFeedback);
+router.get('/public/brand-media', getPublicBrandMedia);
 
 // Phase 10: Pre-Beta Hardening Native Feedback Hooks
 router.post('/feedback', protect, createUserFeedback);

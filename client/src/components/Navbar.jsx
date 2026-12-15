@@ -18,6 +18,8 @@ import {
 import Button from './Button';
 import BrandLogo from './BrandLogo';
 import { useAuth } from '../context/useAuth';
+import { useBrandMedia } from '../context/BrandMediaContext';
+import SocialBrandIcon, { YouTubeLogo } from './common/SocialBrandIcons';
 
 const navigationItems = [
   {
@@ -103,6 +105,8 @@ const navigationItems = [
 
 const Navbar = () => {
   const { user } = useAuth();
+  const { socialByPlatform, socialLinks } = useBrandMedia();
+  const youtubeChannel = socialByPlatform?.youtube || null;
   const location = useLocation();
   const currentPath = location.pathname;
 
@@ -362,8 +366,21 @@ const Navbar = () => {
           })}
         </div>
 
-        {/* Right: Desktop CTA Buttons */}
+        {/* Right: Desktop Social & CTA Buttons */}
         <div className="hidden items-center gap-3 lg:flex">
+          {youtubeChannel?.url && (
+            <a
+              href={youtubeChannel.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Subscribe to JAHZJOURNALS on YouTube"
+              title="JAHZJOURNALS YouTube"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-surface-muted/60 px-2.5 text-xs font-semibold text-foreground/90 hover:border-red-500/40 hover:bg-surface-muted hover:text-foreground transition"
+            >
+              <YouTubeLogo size={17} />
+              <span className="hidden xl:inline">YouTube</span>
+            </a>
+          )}
           <Button
             to="/login"
             variant="ghost"
@@ -528,6 +545,26 @@ const Navbar = () => {
 
             {/* Drawer Bottom Actions (Pinned) */}
             <div className="p-5 border-t border-border/70 dark:border-slate-800 bg-surface/95 dark:bg-slate-950/95 backdrop-blur shrink-0 space-y-3">
+              {socialLinks.length > 0 && (
+                <div className="flex items-center justify-between gap-2 pb-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Follow</span>
+                  <div className="flex items-center gap-2">
+                    {socialLinks.map((item) => (
+                      <a
+                        key={item.id}
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Follow JAHZJOURNALS on ${item.label}`}
+                        title={item.label}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/80 bg-surface-muted/70 text-foreground hover:border-emerald-500/40 transition"
+                      >
+                        <SocialBrandIcon platform={item.id} size={16} />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
               <Button
                 to="/login"
                 variant="ghost"

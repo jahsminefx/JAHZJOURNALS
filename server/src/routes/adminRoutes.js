@@ -97,6 +97,13 @@ const {
 } = require('../controllers/adminPlatformController');
 
 const {
+  getAdminBrandSocialConfig,
+  updateAdminBrandSocialLinks,
+  updateAdminFeaturePageVideos,
+  getAdminBrandSocialHistory
+} = require('../controllers/brandMediaController');
+
+const {
   getSystemMetrics,
   getErrorLogs,
   dismissErrorLog
@@ -205,6 +212,12 @@ router.get('/platform/config', authorize('SUPER_ADMIN'), getPlatformConfig);
 router.put('/platform/config', authorize('SUPER_ADMIN'), updatePlatformConfig);
 router.get('/platform/config/export', authorize('SUPER_ADMIN'), exportConfig);
 router.get('/platform/config/history', authorize('SUPER_ADMIN'), getConfigHistory);
+
+// Brand & Social Links + Feature Page Videos (SUPER ADMIN ONLY)
+router.get('/brand-social', authorize('SUPER_ADMIN'), getAdminBrandSocialConfig);
+router.put('/brand-social', authorize('SUPER_ADMIN'), updateAdminBrandSocialLinks);
+router.put('/brand-social/videos', authorize('SUPER_ADMIN'), updateAdminFeaturePageVideos);
+router.get('/brand-social/history', authorize('SUPER_ADMIN'), getAdminBrandSocialHistory);
 
 // Infrastructure Operations Hub (SUPER ADMIN ONLY)
 router.get('/infrastructure/metrics', authorize('SUPER_ADMIN'), getSystemMetrics);

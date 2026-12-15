@@ -2158,6 +2158,7 @@ model BlogPost {
   keywords         String?
   tableOfContents  Json?
   contextualCta    Json?
+  youtubeVideo     Json?
   views            Int            @default(0)
   notificationSent Boolean        @default(false)
   reads            BlogPostRead[]

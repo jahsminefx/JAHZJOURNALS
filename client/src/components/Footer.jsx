@@ -2,7 +2,8 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import BrandLogo from './BrandLogo';
 import { useAuth } from '../context/useAuth';
-import { SEO_DEFAULTS } from '../seo/defaults';
+import { useBrandMedia } from '../context/BrandMediaContext';
+import { SocialBrandIcon } from './common/SocialBrandIcons';
 import { Reveal } from './motion/MotionSystem';
 
 const groups = [
@@ -46,29 +47,13 @@ const groups = [
   },
 ];
 
-// Verified social channels configuration.
-// Items without a valid http(s) URL will be omitted completely.
-const SOCIAL_CHANNELS = [
-  {
-    name: 'Twitter/X',
-    url: SEO_DEFAULTS?.ORGANIZATION?.sameAs?.find((u) => /twitter\.com|x\.com/i.test(u)) || 'https://twitter.com/jahzjournals',
-  },
-  {
-    name: 'LinkedIn',
-    url: SEO_DEFAULTS?.ORGANIZATION?.sameAs?.find((u) => /linkedin\.com/i.test(u)) || 'https://www.linkedin.com/company/jahzjournals',
-  },
-  {
-    name: 'Instagram',
-    url: null, // Omitted until official verified URL is supplied
-  },
-];
-
 const Footer = () => {
   const { user } = useAuth();
+  const { socialLinks } = useBrandMedia();
   if (user) return null;
 
-  const validSocialLinks = SOCIAL_CHANNELS.filter(
-    (item) => typeof item.url === 'string' && /^https?:\/\//i.test(item.url.trim())
+  const validSocialLinks = (Array.isArray(socialLinks) ? socialLinks : []).filter(
+    (item) => item && typeof item.url === 'string' && /^https:\/\//i.test(item.url.trim())
   );
 
   return (
@@ -81,17 +66,18 @@ const Footer = () => {
               A mobile-first forex trading journal for traders who want structure, review, and discipline without hype.
             </p>
             {validSocialLinks.length > 0 && (
-              <div className="mt-5 flex flex-wrap gap-4 text-sm text-gray-500">
+              <div className="mt-5 flex flex-wrap items-center gap-2.5">
                 {validSocialLinks.map((item) => (
                   <a
-                    key={item.name}
+                    key={item.id || item.label}
                     href={item.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-muted hover:text-emerald-400 transition-colors"
-                    aria-label={`Follow JAHZJOURNALS on ${item.name}`}
+                    title={item.label}
+                    aria-label={`Follow JAHZJOURNALS on ${item.label}`}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border/80 bg-surface text-foreground hover:border-emerald-500/40 hover:bg-surface-muted transition-all duration-150 shadow-sm"
                   >
-                    {item.name}
+                    <SocialBrandIcon platform={item.id} size={18} />
                   </a>
                 ))}
               </div>
