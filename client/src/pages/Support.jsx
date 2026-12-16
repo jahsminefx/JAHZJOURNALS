@@ -20,7 +20,7 @@ export default function Support() {
   return (
     <div className="space-y-4 animate-in fade-in duration-200">
       {/* 1. Refined Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border pb-4">
         <div>
           {/* Breadcrumb Navigation */}
           <div className="flex items-center gap-1.5 text-xs text-muted mb-1 select-none">
@@ -49,31 +49,31 @@ export default function Support() {
         </div>
 
         {/* Compact Contact Action */}
-        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto shrink-0 max-w-full">
           <button
             type="button"
             onClick={() => setShowTicketModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-bold text-emerald-400 transition shadow-2xs cursor-pointer"
+            className="min-h-[44px] lg:min-h-[38px] flex items-center gap-1.5 px-3 py-2 lg:py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-bold text-emerald-700 dark:text-emerald-400 transition shadow-2xs cursor-pointer"
             title="Open an official tracked ticket with reference number"
           >
-            <Ticket size={13} className="text-emerald-400" />
+            <Ticket size={13} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>Submit Formal Ticket</span>
           </button>
 
           <a
             href="mailto:jahzjournals@gmail.com"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-surface hover:bg-surface-muted text-xs font-semibold text-muted hover:text-foreground transition shadow-2xs"
+            className="min-h-[44px] lg:min-h-[38px] flex items-center gap-1.5 px-3 py-2 lg:py-1.5 rounded-xl border border-border bg-surface hover:bg-surface-muted text-xs font-semibold text-muted hover:text-foreground transition shadow-2xs"
             title="Direct administrative email"
           >
-            <Mail size={13} className="text-emerald-500" />
-            <span>jahzjournals@gmail.com</span>
+            <Mail size={13} className="text-emerald-500 shrink-0" />
+            <span className="break-all">jahzjournals@gmail.com</span>
           </a>
 
           {!isAdmin && (
             <button
               type="button"
               onClick={() => setMobileInfoOpen(!mobileInfoOpen)}
-              className="lg:hidden flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-border bg-surface hover:bg-surface-muted text-xs font-semibold text-muted hover:text-foreground transition"
+              className="lg:hidden min-h-[44px] flex items-center gap-1 px-3 py-2 rounded-xl border border-border bg-surface hover:bg-surface-muted text-xs font-semibold text-muted hover:text-foreground transition"
               title="Toggle help topics & availability"
               aria-label="Toggle help topics"
             >

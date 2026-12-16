@@ -396,13 +396,13 @@ const Navbar = () => {
 
         {/* Tablet & Mobile Right Actions (Tablet keeps Start Free visible + Hamburger Menu button) */}
         <div className="flex items-center gap-2.5 lg:hidden">
-          <Button to="/register" size="sm" className="hidden sm:inline-flex text-xs py-1.5 px-3">
+          <Button to="/register" size="sm" className="hidden sm:inline-flex min-h-[44px] text-xs py-2 px-3.5">
             Start Free
           </Button>
           <button
             type="button"
             onClick={() => setDrawerOpen((prev) => !prev)}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border/80 bg-surface text-foreground hover:bg-surface-muted hover:text-emerald-500 dark:hover:text-emerald-400 transition cursor-pointer"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-border/80 bg-surface text-foreground hover:bg-surface-muted hover:text-emerald-500 dark:hover:text-emerald-400 transition cursor-pointer"
             aria-label="Open navigation menu"
             aria-expanded={drawerOpen}
           >
@@ -428,11 +428,11 @@ const Navbar = () => {
           >
             {/* Drawer Top Header (Pinned) */}
             <div className="flex items-center justify-between px-5 py-4 border-b border-border/70 dark:border-slate-800 shrink-0">
-              <BrandLogo />
+              <BrandLogo className="min-h-[44px]" />
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
-                className="p-2 rounded-xl text-muted hover:text-foreground hover:bg-surface-muted dark:hover:bg-slate-900 transition cursor-pointer"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-xl text-muted hover:text-foreground hover:bg-surface-muted dark:hover:bg-slate-900 transition cursor-pointer"
                 aria-label="Close navigation"
               >
                 <X size={20} />
@@ -450,7 +450,7 @@ const Navbar = () => {
                         key={item.to}
                         to={item.to}
                         onClick={() => setDrawerOpen(false)}
-                        className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition ${
+                        className={`min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition ${
                           active
                             ? 'bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 font-extrabold border-l-2 border-emerald-500'
                             : 'text-foreground hover:bg-surface-muted dark:hover:bg-slate-900 hover:text-emerald-500 dark:hover:text-emerald-400'
@@ -476,7 +476,7 @@ const Navbar = () => {
                       <button
                         type="button"
                         onClick={() => toggleMobileGroup(item.id)}
-                        className={`w-full flex items-center justify-between px-3.5 py-2.5 text-sm font-bold text-left transition cursor-pointer ${
+                        className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 text-sm font-bold text-left transition cursor-pointer ${
                           groupActive
                             ? 'text-emerald-500 dark:text-emerald-400 font-extrabold'
                             : 'text-foreground hover:text-emerald-500 dark:hover:text-emerald-400'
@@ -557,7 +557,7 @@ const Navbar = () => {
                         rel="noopener noreferrer"
                         aria-label={`Follow JAHZJOURNALS on ${item.label}`}
                         title={item.label}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/80 bg-surface-muted/70 text-foreground hover:border-emerald-500/40 transition"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-border/80 bg-surface-muted/70 text-foreground hover:border-emerald-500/40 transition"
                       >
                         <SocialBrandIcon platform={item.id} size={16} />
                       </a>

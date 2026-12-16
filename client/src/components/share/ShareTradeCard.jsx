@@ -1,6 +1,7 @@
 import React from 'react';
 import BrandLogo from '../BrandLogo';
 import { formatRiskReward } from '../../utils/tradeCalculations';
+import { resolveImageUrl } from '../../utils/api';
 
 export default function ShareTradeCard({ trade, cardRef }) {
   if (!trade) return null;
@@ -103,7 +104,7 @@ export default function ShareTradeCard({ trade, cardRef }) {
       {/* Screenshot Preview if available */}
       {trade.screenshotUrl && (
         <div className="mb-5 relative z-10 rounded-xl overflow-hidden border border-border max-h-48">
-          <img src={trade.screenshotUrl} alt="Trade Screenshot" className="w-full h-full object-cover" />
+          <img src={resolveImageUrl(trade.screenshotUrl)} alt="Trade Screenshot" className="w-full h-full object-cover" />
         </div>
       )}
 

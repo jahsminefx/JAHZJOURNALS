@@ -79,14 +79,14 @@ const DashboardTopBar = ({ onOpenDrawer }) => {
         <button
           type="button"
           onClick={onOpenDrawer}
-          className="flex items-center justify-center h-10 w-10 rounded-xl bg-surface-muted/60 text-foreground hover:bg-surface-muted active:scale-95 transition-all border border-border/60"
+          className="flex items-center justify-center h-11 w-11 rounded-xl bg-surface-muted/60 text-foreground hover:bg-surface-muted active:scale-95 transition-all border border-border/60"
           aria-label="Open Navigation Menu"
         >
           <Menu size={20} />
         </button>
         <div>
-          <BrandLogo size="xs" className="hidden sm:inline-flex" />
-          <BrandLogo size="xs" showText={false} className="sm:hidden inline-flex" />
+          <BrandLogo size="xs" className="hidden sm:inline-flex min-h-[44px]" />
+          <BrandLogo size="xs" showText={false} className="sm:hidden inline-flex min-h-[44px] min-w-[44px] justify-center" />
         </div>
       </div>
 
@@ -101,19 +101,19 @@ const DashboardTopBar = ({ onOpenDrawer }) => {
         <button
           type="button"
           onClick={() => navigate('/notifications')}
-          className="relative flex items-center justify-center h-9 w-9 rounded-xl bg-surface-muted/60 text-muted hover:text-foreground hover:bg-surface-muted transition-all border border-border/40"
+          className="relative flex items-center justify-center h-11 w-11 rounded-xl bg-surface-muted/60 text-muted hover:text-foreground hover:bg-surface-muted transition-all border border-border/40"
           aria-label="Notifications"
         >
           <Bell size={18} />
           {unreadCount > 0 && (
-            <span className="absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-background animate-pulse" />
+            <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-background animate-pulse" />
           )}
         </button>
 
         <button
           type="button"
           onClick={() => navigate('/settings')}
-          className="flex items-center justify-center h-9 w-9 rounded-full bg-emerald-500/20 text-emerald-500 overflow-hidden ring-2 ring-emerald-500/30 hover:ring-emerald-500 transition-all shrink-0"
+          className="flex items-center justify-center h-11 w-11 rounded-full bg-emerald-500/20 text-emerald-500 overflow-hidden ring-2 ring-emerald-500/30 hover:ring-emerald-500 transition-all shrink-0"
           aria-label="User Settings"
         >
           {user?.avatarUrl ? (

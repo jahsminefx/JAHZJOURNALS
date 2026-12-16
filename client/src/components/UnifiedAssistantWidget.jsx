@@ -111,8 +111,15 @@ const UnifiedAssistantWidget = () => {
 
   // Hide widget completely when full-screen modal overlays are open
   useEffect(() => {
+    const activeSources = new Set();
     const handleModalVisibility = (e) => {
-      setIsCoveredByModal(!!e.detail?.open);
+      const source = e.detail?.modal || e.detail?.source || 'default';
+      if (e.detail?.open) {
+        activeSources.add(source);
+      } else {
+        activeSources.delete(source);
+      }
+      setIsCoveredByModal(activeSources.size > 0);
     };
     window.addEventListener('jahz-modal-visibility', handleModalVisibility);
     return () => window.removeEventListener('jahz-modal-visibility', handleModalVisibility);

@@ -636,15 +636,15 @@ const Analytics = () => {
           </div>
 
           {/* 4. Performance Curve & Edge Summary Section (2:1 Grid) */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr] min-w-0">
             {/* Performance Curve Chart */}
-            <div className="rounded-2xl border border-border/80 bg-surface/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
-              <div>
+            <div className="min-w-0 rounded-2xl border border-border/80 bg-surface/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+              <div className="min-w-0">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4">
-                  <div>
-                    <h3 className="text-base sm:text-lg font-semibold tracking-tight text-foreground flex items-center gap-2">
+                  <div className="min-w-0">
+                    <h3 className="flex-wrap text-base sm:text-lg font-semibold tracking-tight text-foreground flex items-center gap-2">
                       Performance Curve
-                      <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border border-border bg-surface-muted text-muted">
+                      <span className="whitespace-nowrap shrink-0 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border border-border bg-surface-muted text-muted">
                         {curveMode === 'cumulative' ? 'Pure Trading P/L' : 'Real Capital Trajectory'}
                       </span>
                     </h3>
@@ -691,34 +691,34 @@ const Analytics = () => {
 
                 {/* Compact Capital Summary Bar */}
                 <div className="mb-5 p-3.5 rounded-xl border border-border/70 bg-surface-muted/60 space-y-2">
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                    <div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-5">
+                    <div className="min-w-0">
                       <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Opening + Deposits</span>
-                      <span className="text-sm font-bold font-mono text-foreground">
+                      <span className="block text-xs sm:text-sm font-bold font-mono tabular-nums break-all text-foreground">
                         ${Number(capitalMetrics.totalDeposits || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Outflows (W/P/F)</span>
-                      <span className="text-sm font-bold font-mono text-foreground">
+                      <span className="block text-xs sm:text-sm font-bold font-mono tabular-nums break-all text-foreground">
                         ${Number(capitalMetrics.totalWithdrawals || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Net Cash Flow</span>
-                      <span className={`text-sm font-bold font-mono ${Number(capitalMetrics.netCashFlow || 0) >= 0 ? 'text-sky-600 dark:text-sky-300' : 'text-amber-600 dark:text-amber-300'}`}>
+                      <span className={`block text-xs sm:text-sm font-bold font-mono tabular-nums break-all ${Number(capitalMetrics.netCashFlow || 0) >= 0 ? 'text-sky-600 dark:text-sky-300' : 'text-amber-600 dark:text-amber-300'}`}>
                         {Number(capitalMetrics.netCashFlow || 0) >= 0 ? '+' : '-'}${Math.abs(Number(capitalMetrics.netCashFlow || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Trading P/L</span>
-                      <span className={`text-sm font-bold font-mono ${Number(capitalMetrics.tradingPnl || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      <span className={`block text-xs sm:text-sm font-bold font-mono tabular-nums break-all ${Number(capitalMetrics.tradingPnl || 0) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
                         {Number(capitalMetrics.tradingPnl || 0) >= 0 ? '+' : ''}${Number(capitalMetrics.tradingPnl || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
-                    <div>
+                    <div className="min-w-0 col-span-2 sm:col-span-1">
                       <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Current Balance</span>
-                      <span className="text-sm font-bold font-mono text-foreground">
+                      <span className="block text-xs sm:text-sm font-bold font-mono tabular-nums break-all text-foreground">
                         ${Number(capitalMetrics.currentAccountBalance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
@@ -758,7 +758,7 @@ const Analytics = () => {
             </div>
 
             {/* Edge Summary Card */}
-            <div className="rounded-2xl border border-border/80 bg-surface/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+            <div className="min-w-0 rounded-2xl border border-border/80 bg-surface/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between mb-4 border-b border-border/70 pb-3">
                   <div className="flex items-center gap-2">
@@ -778,13 +778,13 @@ const Analytics = () => {
                   <div className="space-y-3">
                     {/* Strongest Area */}
                     {edgeSummary.bestPnl && (
-                      <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3.5 flex items-center justify-between">
-                        <div>
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">Strongest {groupBy}</p>
-                          <p className="text-sm font-semibold text-foreground mt-0.5">{edgeSummary.bestPnl.label}</p>
+                      <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Strongest {groupBy}</p>
+                          <p className="text-sm font-semibold text-foreground mt-0.5 truncate">{edgeSummary.bestPnl.label}</p>
                         </div>
-                        <div className="text-right">
-                          <p className="text-sm font-bold font-mono text-emerald-400">+${Number(edgeSummary.bestPnl.netRealisedProfitLoss).toFixed(2)}</p>
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">+${Number(edgeSummary.bestPnl.netRealisedProfitLoss).toFixed(2)}</p>
                           <p className="text-[10px] text-muted font-medium">{edgeSummary.bestPnl.winRate}% Win Rate</p>
                         </div>
                       </div>
@@ -792,13 +792,13 @@ const Analytics = () => {
 
                     {/* Weakest Area */}
                     {edgeSummary.worstPnl && (
-                      <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3.5 flex items-center justify-between">
-                        <div>
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-rose-400">Weakest {groupBy}</p>
-                          <p className="text-sm font-semibold text-foreground mt-0.5">{edgeSummary.worstPnl.label}</p>
+                      <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">Weakest {groupBy}</p>
+                          <p className="text-sm font-semibold text-foreground mt-0.5 truncate">{edgeSummary.worstPnl.label}</p>
                         </div>
-                        <div className="text-right">
-                          <p className="text-sm font-bold font-mono text-rose-400">-${Math.abs(Number(edgeSummary.worstPnl.netRealisedProfitLoss)).toFixed(2)}</p>
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400">-${Math.abs(Number(edgeSummary.worstPnl.netRealisedProfitLoss)).toFixed(2)}</p>
                           <p className="text-[10px] text-muted font-medium">{edgeSummary.worstPnl.winRate}% Win Rate</p>
                         </div>
                       </div>
@@ -806,13 +806,13 @@ const Analytics = () => {
 
                     {/* Highest Win Rate */}
                     {edgeSummary.bestWinRate && (
-                      <div className="rounded-xl border border-border/80 bg-surface-muted/50 p-3.5 flex items-center justify-between">
-                        <div>
+                      <div className="rounded-xl border border-border/80 bg-surface-muted/50 p-3.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
                           <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Highest Accuracy</p>
-                          <p className="text-sm font-semibold text-foreground mt-0.5">{edgeSummary.bestWinRate.label}</p>
+                          <p className="text-sm font-semibold text-foreground mt-0.5 truncate">{edgeSummary.bestWinRate.label}</p>
                         </div>
-                        <div className="text-right">
-                          <p className="text-sm font-bold font-mono text-sky-400">{edgeSummary.bestWinRate.winRate}%</p>
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-bold font-mono tabular-nums text-sky-600 dark:text-sky-400">{edgeSummary.bestWinRate.winRate}%</p>
                           <p className="text-[10px] text-muted font-medium">{edgeSummary.bestWinRate.associatedTradeCount ?? edgeSummary.bestWinRate.totalTrades} trades</p>
                         </div>
                       </div>
@@ -824,10 +824,10 @@ const Analytics = () => {
           </div>
 
           {/* 5. Performance Breakdown & Drawdown Section */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr] min-w-0">
             {/* Grouped Performance Bar Chart with Dimension Switcher */}
-            <div className="rounded-2xl border border-border/80 bg-surface/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
-              <div>
+            <div className="min-w-0 rounded-2xl border border-border/80 bg-surface/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+              <div className="min-w-0">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4">
                   <div>
                     <h3 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">Performance Breakdown</h3>
@@ -836,13 +836,13 @@ const Analytics = () => {
                 </div>
 
                 {/* Dimension Switcher Tabs */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-3 mb-5 border-b border-border/70 scrollbar-none">
+                <div className="flex max-w-full min-w-0 items-center gap-1.5 overflow-x-auto pb-3 mb-5 border-b border-border/70 scrollbar-none">
                   {groupOptions.map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
                       onClick={() => setGroupBy(opt.id)}
-                      className={`whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                      className={`whitespace-nowrap shrink-0 min-h-[44px] sm:min-h-[36px] rounded-xl px-3 py-1.5 text-xs font-medium transition ${
                         groupBy === opt.id 
                           ? 'bg-emerald-500 text-slate-950 font-semibold shadow-sm' 
                           : 'border border-border/70 bg-surface text-muted hover:text-foreground hover:bg-surface-muted'
@@ -877,25 +877,25 @@ const Analytics = () => {
               {/* Best vs Worst Performers Micro-Lists */}
               {hasData && (topPerformers.length > 0 || weakestPerformers.length > 0) && (
                 <div className="mt-6 pt-4 border-t border-border/70 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400 block mb-2">Top Performers ({groupBy})</span>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block mb-2">Top Performers ({groupBy})</span>
                     <div className="space-y-1.5">
                       {topPerformers.map((item) => (
-                        <div key={item.key} className="flex items-center justify-between text-xs rounded-xl bg-emerald-500/5 px-3 py-2 border border-emerald-500/10">
-                          <span className="font-medium text-foreground truncate">{item.label}</span>
-                          <span className="font-bold font-mono text-emerald-400">+${Number(item.netRealisedProfitLoss).toFixed(2)}</span>
+                        <div key={item.key} className="flex items-center justify-between gap-2 text-xs rounded-xl bg-emerald-500/5 px-3 py-2 border border-emerald-500/10">
+                          <span className="font-medium text-foreground truncate min-w-0">{item.label}</span>
+                          <span className="font-bold font-mono tabular-nums shrink-0 text-emerald-600 dark:text-emerald-400">+${Number(item.netRealisedProfitLoss).toFixed(2)}</span>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-rose-400 block mb-2">Weakest Performers ({groupBy})</span>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400 block mb-2">Weakest Performers ({groupBy})</span>
                     <div className="space-y-1.5">
                       {weakestPerformers.map((item) => (
-                        <div key={item.key} className="flex items-center justify-between text-xs rounded-xl bg-rose-500/5 px-3 py-2 border border-rose-500/10">
-                          <span className="font-medium text-foreground truncate">{item.label}</span>
-                          <span className="font-bold font-mono text-rose-400">-${Math.abs(Number(item.netRealisedProfitLoss)).toFixed(2)}</span>
+                        <div key={item.key} className="flex items-center justify-between gap-2 text-xs rounded-xl bg-rose-500/5 px-3 py-2 border border-rose-500/10">
+                          <span className="font-medium text-foreground truncate min-w-0">{item.label}</span>
+                          <span className="font-bold font-mono tabular-nums shrink-0 text-rose-600 dark:text-rose-400">-${Math.abs(Number(item.netRealisedProfitLoss)).toFixed(2)}</span>
                         </div>
                       ))}
                     </div>
@@ -905,7 +905,7 @@ const Analytics = () => {
             </div>
 
             {/* Drawdown Analysis Section */}
-            <div className="rounded-2xl border border-border/80 bg-surface/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between relative overflow-hidden">
+            <div className="min-w-0 rounded-2xl border border-border/80 bg-surface/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between relative overflow-hidden">
               <div>
                 <div className="flex items-center justify-between mb-4 border-b border-border/70 pb-3">
                   <div className="flex items-center gap-2">

@@ -1,7 +1,62 @@
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const prisma = require('../config/prisma');
 const dailyReviewService = require('../services/dailyReviewService');
 const { calculatePips } = require('../utils/pipCalculator');
+
+const SCREENSHOTS_ROOT = path.resolve(__dirname, '..', '..', 'uploads', 'screenshots');
+
+const resolveSharedScreenshotFile = async (imageUrl) => {
+  if (!imageUrl || typeof imageUrl !== 'string') return null;
+  let pathname = imageUrl.trim();
+  if (/^https?:\/\//i.test(pathname)) {
+    return null;
+  }
+  if (!pathname.startsWith('/uploads/screenshots/')) {
+    return null;
+  }
+  const relativePart = pathname.slice('/uploads/screenshots/'.length);
+  let decoded;
+  try {
+    decoded = decodeURIComponent(relativePart);
+  } catch (_) {
+    return null;
+  }
+  if (!decoded || decoded.includes('\0') || decoded.includes('\\') || decoded.includes('..') || decoded.includes('//')) {
+    return null;
+  }
+  const trimmed = decoded.replace(/^\/+/, '');
+  const segments = trimmed.split('/').filter(Boolean);
+  if (segments.length < 2) return null;
+
+  const resolvedPath = path.resolve(SCREENSHOTS_ROOT, trimmed);
+  if (!resolvedPath.startsWith(SCREENSHOTS_ROOT + path.sep)) {
+    return null;
+  }
+  try {
+    const stat = await fs.promises.stat(resolvedPath);
+    return stat.isFile() ? resolvedPath : null;
+  } catch (_) {
+    return null;
+  }
+};
+
+const toPublicTradeScreenshotUrl = (rawUrl, shareToken) => {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  if (rawUrl.startsWith('/uploads/screenshots/')) {
+    return `/api/shared/trade/${encodeURIComponent(shareToken)}/screenshot`;
+  }
+  return rawUrl;
+};
+
+const toPublicDailyScreenshotUrl = (rawUrl, shareToken, tradeId) => {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  if (rawUrl.startsWith('/uploads/screenshots/')) {
+    return `/api/shared/daily-review/${encodeURIComponent(shareToken)}/screenshots/${encodeURIComponent(tradeId)}`;
+  }
+  return rawUrl;
+};
 
 const generateSecureToken = () => crypto.randomBytes(32).toString('hex');
 
@@ -346,7 +401,9 @@ const getPublicSharedTrade = async (req, res) => {
       session: t.session,
       strategyName: t.strategy?.name || null,
       setupName: t.setup?.name || null,
-      screenshotUrl: sharedTrade.includeScreenshot && t.screenshots[0] ? t.screenshots[0].imageUrl : null,
+      screenshotUrl: sharedTrade.includeScreenshot && t.screenshots[0]
+        ? toPublicTradeScreenshotUrl(t.screenshots[0].imageUrl, shareToken)
+        : null,
     };
 
     return res.json({
@@ -408,6 +465,7 @@ const getPublicSharedDailyReview = async (req, res) => {
         tomorrowFocus: dr.tomorrowFocus,
       } : null,
       trades: summaryData.trades.map((t) => ({
+        id: t.id,
         pair: t.pair,
         direction: t.direction,
         pnl: t.profitLossAmount,
@@ -417,7 +475,9 @@ const getPublicSharedDailyReview = async (req, res) => {
         session: t.session,
         strategyName: t.strategy?.name,
         currency: t.tradingAccount?.currency || 'USD',
-        screenshotUrl: sharedReview.includeScreenshots && t.screenshots[0] ? t.screenshots[0].imageUrl : null,
+        screenshotUrl: sharedReview.includeScreenshots && t.screenshots[0]
+          ? toPublicDailyScreenshotUrl(t.screenshots[0].imageUrl, shareToken, t.id)
+          : null,
       })),
     };
 
@@ -431,6 +491,80 @@ const getPublicSharedDailyReview = async (req, res) => {
   }
 };
 
+/**
+ * GET /api/shared/trade/:shareToken/screenshot
+ * Serve the authorized first screenshot for an active public trade share
+ */
+const getPublicSharedTradeScreenshot = async (req, res) => {
+  try {
+    const { shareToken } = req.params;
+    const sharedTrade = await prisma.sharedTrade.findUnique({
+      where: { shareToken },
+      include: {
+        trade: {
+          include: {
+            screenshots: { select: { imageUrl: true }, take: 1 },
+          },
+        },
+      },
+    });
+
+    if (!sharedTrade || !sharedTrade.isActive || !sharedTrade.includeScreenshot || !sharedTrade.trade) {
+      return res.status(404).json({ message: 'Shared screenshot not found.' });
+    }
+
+    const rawUrl = sharedTrade.trade.screenshots?.[0]?.imageUrl;
+    const resolvedPath = await resolveSharedScreenshotFile(rawUrl);
+    if (!resolvedPath) {
+      return res.status(404).json({ message: 'Shared screenshot not found.' });
+    }
+
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.sendFile(resolvedPath);
+  } catch (error) {
+    console.error('[getPublicSharedTradeScreenshot Error]', error);
+    return res.status(500).json({ message: 'Error retrieving shared trade screenshot.' });
+  }
+};
+
+/**
+ * GET /api/shared/daily-review/:shareToken/screenshots/:tradeId
+ * Serve a specific trade screenshot belonging to an active public daily review share
+ */
+const getPublicSharedDailyReviewScreenshot = async (req, res) => {
+  try {
+    const { shareToken, tradeId } = req.params;
+    const sharedReview = await prisma.sharedDailyReview.findUnique({
+      where: { shareToken },
+      include: { dailyReview: true },
+    });
+
+    if (!sharedReview || !sharedReview.isActive || !sharedReview.includeScreenshots || !sharedReview.dailyReview) {
+      return res.status(404).json({ message: 'Shared screenshot not found.' });
+    }
+
+    const dr = sharedReview.dailyReview;
+    const summaryData = await dailyReviewService.getDailyReviewSummary({
+      userId: dr.userId,
+      date: dr.reviewDate,
+      accountId: dr.tradingAccountId,
+    });
+
+    const targetTrade = (summaryData?.trades || []).find((t) => t.id === tradeId);
+    const rawUrl = targetTrade?.screenshots?.[0]?.imageUrl;
+    const resolvedPath = await resolveSharedScreenshotFile(rawUrl);
+    if (!resolvedPath) {
+      return res.status(404).json({ message: 'Shared screenshot not found.' });
+    }
+
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.sendFile(resolvedPath);
+  } catch (error) {
+    console.error('[getPublicSharedDailyReviewScreenshot Error]', error);
+    return res.status(500).json({ message: 'Error retrieving shared review screenshot.' });
+  }
+};
+
 module.exports = {
   shareTrade,
   updateTradeShare,
@@ -439,5 +573,7 @@ module.exports = {
   updateDailyReviewShare,
   revokeDailyReviewShare,
   getPublicSharedTrade,
+  getPublicSharedTradeScreenshot,
   getPublicSharedDailyReview,
+  getPublicSharedDailyReviewScreenshot,
 };

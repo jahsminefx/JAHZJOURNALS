@@ -271,8 +271,8 @@ const AdminLayout = () => {
                         title={isCompact ? item.label : undefined}
                         className={({ isActive }) => {
                           const active = isActive || customActive;
-                          return `flex items-center ${
-                            isCompact ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2'
+                          return `min-h-[44px] md:min-h-[38px] flex items-center ${
+                            isCompact ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5 md:py-2'
                           } rounded-lg text-sm font-medium transition ${
                             active
                               ? 'bg-emerald-500/10 text-emerald-500 font-bold'
@@ -298,8 +298,8 @@ const AdminLayout = () => {
               to="/dashboard"
               onClick={() => setMobileOpen(false)}
               title="Return to Trader App"
-              className={`flex items-center ${
-                isCompact ? 'justify-center p-2 w-full' : 'gap-2 px-3 py-1.5 flex-1'
+              className={`min-h-[44px] md:min-h-[34px] flex items-center ${
+                isCompact ? 'justify-center p-2 w-full' : 'gap-2 px-3 py-2 md:py-1.5 flex-1'
               } rounded-lg border border-border bg-surface-muted/60 hover:bg-surface-muted text-xs font-semibold text-foreground transition`}
             >
               <ArrowLeftRight size={14} className="text-emerald-500 shrink-0" />
@@ -311,7 +311,7 @@ const AdminLayout = () => {
               onClick={toggleTheme}
               aria-label={`Switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} theme`}
               title={`Switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} theme`}
-              className="p-2 rounded-lg border border-border bg-surface-muted/60 hover:bg-surface-muted text-foreground transition shrink-0"
+              className="min-h-[44px] min-w-[44px] md:min-h-[34px] md:min-w-[34px] flex items-center justify-center p-2 rounded-lg border border-border bg-surface-muted/60 hover:bg-surface-muted text-foreground transition shrink-0"
             >
               {resolvedTheme === 'dark' ? <Sun size={15} className="text-amber-400" /> : <Moon size={15} className="text-indigo-500" />}
             </button>
@@ -330,7 +330,7 @@ const AdminLayout = () => {
             <button
               type="button"
               onClick={handleLogout}
-              className="p-2 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition shrink-0"
+              className="min-h-[44px] min-w-[44px] md:min-h-[34px] md:min-w-[34px] flex items-center justify-center p-2 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition shrink-0"
               title="Logout"
               aria-label="Logout"
             >
@@ -355,10 +355,11 @@ const AdminLayout = () => {
 
       {/* Mobile Slide-Out Navigation Drawer (< 768px) */}
       <div
-        className={`md:hidden fixed inset-0 z-50 transition-opacity duration-200 ${
-          mobileOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+        className={`md:hidden fixed inset-0 z-50 transition-all duration-200 ${
+          mobileOpen ? 'visible pointer-events-auto opacity-100' : 'invisible pointer-events-none opacity-0'
         }`}
         aria-hidden={!mobileOpen}
+        inert={!mobileOpen}
       >
         {/* Theme-aware blurred backdrop */}
         <div
@@ -368,8 +369,8 @@ const AdminLayout = () => {
 
         {/* Slide-out panel */}
         <div
-          role="dialog"
-          aria-modal="true"
+          role={mobileOpen ? 'dialog' : undefined}
+          aria-modal={mobileOpen ? 'true' : undefined}
           aria-label="Super Admin Navigation"
           className={`relative w-[85vw] max-w-[320px] h-full bg-surface border-r border-border shadow-2xl z-50 flex flex-col transition-transform duration-200 ease-out ${
             mobileOpen ? 'translate-x-0' : '-translate-x-full'
@@ -392,7 +393,7 @@ const AdminLayout = () => {
             >
               <Menu size={20} />
             </button>
-            <Link to={portalHomePath} className="flex items-center gap-2 min-w-0">
+            <Link to={portalHomePath} className="min-h-[44px] flex items-center gap-2 min-w-0">
               <img
                 src="/logo-mark.png"
                 alt="JAHZJOURNALS logo"
@@ -417,7 +418,7 @@ const AdminLayout = () => {
                 to="/admin/communications/notifications"
                 aria-label="Notifications"
                 title="Notification Center"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-border bg-surface-muted/60 text-muted-foreground hover:text-foreground transition"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-border bg-surface-muted/60 text-muted-foreground hover:text-foreground transition"
               >
                 <Bell size={17} />
               </Link>
@@ -428,7 +429,7 @@ const AdminLayout = () => {
               onClick={toggleTheme}
               aria-label={`Switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} theme`}
               title={`Switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} theme`}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-border bg-surface-muted/60 text-foreground transition"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-border bg-surface-muted/60 text-foreground transition"
             >
               {resolvedTheme === 'dark' ? (
                 <Sun size={17} className="text-amber-400" />
@@ -443,7 +444,7 @@ const AdminLayout = () => {
                 onClick={() => setProfileMenuOpen((o) => !o)}
                 aria-label="Admin profile menu"
                 aria-expanded={profileMenuOpen}
-                className="h-9 w-9 rounded-full bg-emerald-500 text-slate-950 font-black text-sm flex items-center justify-center shadow-xs"
+                className="h-11 w-11 rounded-full bg-emerald-500 text-slate-950 font-black text-sm flex items-center justify-center shadow-xs"
               >
                 {user?.name?.charAt(0).toUpperCase() || 'A'}
               </button>

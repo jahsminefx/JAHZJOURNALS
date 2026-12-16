@@ -74,7 +74,7 @@ const EmotionLogEditor = ({ emotionLogs, setEmotionLogs }) => {
               </div>
             </div>
 
-            <div className="flex items-center gap-3 w-full lg:w-auto">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 w-full lg:w-auto">
               <div className="flex items-center gap-2 flex-1 lg:flex-none">
                 <span className="text-xs text-muted w-12 text-right">Intensity:</span>
                 <input 
@@ -85,8 +85,8 @@ const EmotionLogEditor = ({ emotionLogs, setEmotionLogs }) => {
                   className="w-16 bg-background border border-border rounded-md py-1 px-2 text-sm text-center outline-none focus:border-green-500" 
                 />
               </div>
-              <input value={log.note || ''} onChange={(e) => updateEmotion(index, 'note', e.target.value)} placeholder="What was on your mind..." className="flex-1 lg:w-48 bg-background border border-border rounded-md py-1.5 px-3 text-sm outline-none focus:border-green-500" />
-              <button type="button" onClick={() => removeEmotion(index)} className="text-red-600 dark:text-red-400 hover:text-red-500 dark:hover:text-red-300 p-1">
+              <input value={log.note || ''} onChange={(e) => updateEmotion(index, 'note', e.target.value)} placeholder="What was on your mind..." className="flex-1 min-w-[140px] lg:w-48 bg-background border border-border rounded-md py-1.5 px-3 text-sm outline-none focus:border-green-500" />
+              <button type="button" onClick={() => removeEmotion(index)} aria-label="Remove emotion log" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-red-600 dark:text-red-400 hover:text-red-500 dark:hover:text-red-300 p-2 rounded-lg shrink-0">
                 <Trash2 size={18} />
               </button>
             </div>

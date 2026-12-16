@@ -146,10 +146,17 @@ export default function SupportChatPanel({
     isNearBottomRef.current = distanceToBottom < 80;
   }, []);
 
-  // Smart auto-scroll: only scrolls to bottom if user is already at the bottom or just sent a message
+  // Smart auto-scroll: scroll inside the messages panel rather than scrollIntoView
+  // so initial thread loading does not jump the outer viewport past the page header
   useEffect(() => {
     if (justSentRef.current || isNearBottomRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      const el = messagesContainerRef.current;
+      if (el) {
+        el.scrollTo({
+          top: el.scrollHeight,
+          behavior: justSentRef.current ? 'smooth' : 'auto',
+        });
+      }
       justSentRef.current = false;
     }
   }, [messages]);

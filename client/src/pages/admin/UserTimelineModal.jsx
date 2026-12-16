@@ -24,6 +24,26 @@ const UserTimelineModal = ({ user, onClose }) => {
         fetchTimeline();
     }, [user]);
 
+    useEffect(() => {
+        if (!user) return;
+        window.dispatchEvent(new CustomEvent('jahz-modal-visibility', { detail: { open: true, modal: 'user-timeline' } }));
+        const prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                onClose?.();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            document.body.style.overflow = prevOverflow;
+            window.dispatchEvent(new CustomEvent('jahz-modal-visibility', { detail: { open: false, modal: 'user-timeline' } }));
+        };
+    }, [user, onClose]);
+
     const handleInjectNote = async () => {
         if (!newNote.trim()) return;
         try {
@@ -39,21 +59,34 @@ const UserTimelineModal = ({ user, onClose }) => {
     if (!user) return null;
 
     return (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-surface border border-border w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-in fade-in zoom-in-95">
+        <div
+            className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="user-timeline-title"
+            onClick={(e) => {
+                if (e.target === e.currentTarget) onClose?.();
+            }}
+        >
+            <div className="bg-surface border border-border w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden animate-in fade-in zoom-in-95">
                 
                 {/* Header */}
-                <div className="flex items-center justify-between p-6 border-b border-border bg-emerald-500/5">
-                    <div className="flex items-center gap-4">
-                        <div className="p-3 bg-emerald-500/20 text-emerald-500 rounded-xl">
+                <div className="flex items-center justify-between p-4 sm:p-6 border-b border-border bg-emerald-500/5 shrink-0">
+                    <div className="flex items-center gap-4 min-w-0">
+                        <div className="p-3 bg-emerald-500/20 text-emerald-500 rounded-xl shrink-0">
                             <Activity size={24} />
                         </div>
                         <div className="min-w-0">
-                            <h2 className="text-base sm:text-xl font-black tracking-wide text-foreground break-words">{user.name} • User Profile &amp; History</h2>
+                            <h2 id="user-timeline-title" className="text-base sm:text-xl font-black tracking-wide text-foreground break-words">{user.name} • User Profile &amp; History</h2>
                             <p className="text-xs sm:text-sm font-mono text-muted-foreground mt-1 break-all">{user.email}</p>
                         </div>
                     </div>
-                    <button onClick={onClose} className="p-2 text-muted-foreground hover:bg-surface-muted rounded-full transition shrink-0">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close modal"
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-muted-foreground hover:bg-surface-muted hover:text-foreground rounded-full transition shrink-0"
+                    >
                         <X size={20} />
                     </button>
                 </div>
@@ -110,10 +143,10 @@ const UserTimelineModal = ({ user, onClose }) => {
                                 <div className="flex flex-col sm:flex-row gap-2">
                                     <input 
                                        value={newNote} onChange={e => setNewNote(e.target.value)}
-                                       className="flex-1 bg-surface-muted border border-border px-3 py-2 min-h-[40px] text-sm rounded-lg outline-none focus:border-emerald-500" 
+                                       className="flex-1 bg-surface-muted border border-border px-3 py-2 min-h-[44px] text-sm rounded-lg outline-none focus:border-emerald-500" 
                                        placeholder="Add an internal note about this user..." 
                                     />
-                                    <button onClick={handleInjectNote} className="w-full sm:w-auto px-4 py-2 min-h-[40px] bg-emerald-500/10 text-emerald-500 font-bold text-xs uppercase tracking-wide rounded-lg hover:bg-emerald-500/20 shrink-0">Add Note</button>
+                                    <button type="button" onClick={handleInjectNote} className="w-full sm:w-auto px-4 py-2 min-h-[44px] bg-emerald-500/10 text-emerald-500 font-bold text-xs uppercase tracking-wide rounded-lg hover:bg-emerald-500/20 shrink-0">Add Note</button>
                                 </div>
 
                                 <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2">

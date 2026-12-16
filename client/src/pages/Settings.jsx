@@ -1042,8 +1042,8 @@ const Settings = () => {
         description="Manage password recovery, login alerts, sessions, and future account protection controls."
         actions={<SaveButton section="security" savingSection={savingSection} />}
       >
-        <div className="grid gap-8 lg:grid-cols-2">
-          <div className="space-y-5">
+        <div className="grid gap-8 xl:grid-cols-2">
+          <div className="min-w-0 space-y-5">
             <Toggle label="Login alerts" description="Receive an alert when a new login is detected." checked={settings.security.loginAlerts} onChange={(value) => updateSettingsSection('security', 'loginAlerts', value)} />
             <div className="rounded-xl border border-border bg-surface p-4">
               <h3 className="font-semibold text-foreground">Active session</h3>
@@ -1061,7 +1061,7 @@ const Settings = () => {
               </button>
             </div>
           </div>
-          <div className="rounded-xl border border-border bg-surface p-5">
+          <div className="min-w-0 rounded-xl border border-border bg-surface p-5">
             <KeyRound size={24} className="text-green-400" />
             <h3 className="mt-3 font-bold text-foreground">Change password</h3>
             <p className="mt-2 text-sm leading-6 text-muted">Update your password securely. You must know your current password.</p>
@@ -1075,7 +1075,7 @@ const Settings = () => {
             
             <div className="mt-6 border-t border-border pt-6">
               <h4 className="text-sm font-semibold text-muted">Forgot your password?</h4>
-              <p className="mt-1 text-xs text-muted">Start a password reset flow for {profile.email || 'your account email'}.</p>
+              <p className="mt-1 text-xs text-muted break-words">Start a password reset flow for <span className="break-all font-medium">{profile.email || 'your account email'}</span>.</p>
               <button type="button" onClick={handlePasswordReset} disabled={savingSection === 'password'} className="mt-3 rounded-lg border border-border px-4 py-2 text-sm text-muted hover:bg-surface-muted disabled:opacity-70">
                 {savingSection === 'password' ? 'Sending...' : 'Send reset instructions'}
               </button>

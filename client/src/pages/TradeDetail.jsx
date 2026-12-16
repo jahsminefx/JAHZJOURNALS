@@ -252,37 +252,37 @@ const TradeDetail = () => {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 font-sans">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center space-x-4">
-          <Link to="/trades" className="p-2 bg-surface-muted text-muted rounded-lg hover:bg-surface-muted hover:text-gray-900 dark:hover:text-foreground transition-colors">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex items-center space-x-4 min-w-0">
+          <Link to="/trades" aria-label="Back to trades" className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 bg-surface-muted text-muted rounded-lg hover:bg-surface-muted hover:text-gray-900 dark:hover:text-foreground transition-colors shrink-0">
             <ArrowLeft size={20} />
           </Link>
-          <div>
-            <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
+          <div className="min-w-0">
+            <h2 className="text-xl sm:text-2xl font-bold text-foreground flex flex-wrap items-center gap-2 sm:gap-3">
               {trade.pair}
-              <span className={`text-sm px-3 py-1 rounded-full ${trade.direction === 'BUY' ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
+              <span className={`text-xs sm:text-sm px-3 py-1 rounded-full shrink-0 ${trade.direction === 'BUY' ? 'bg-green-500/20 text-green-700 dark:text-green-400' : 'bg-red-500/20 text-red-700 dark:text-red-400'}`}>
                 {trade.direction}
               </span>
             </h2>
             <p className="text-sm text-muted">{new Date(trade.entryTime || trade.createdAt).toLocaleString()}</p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <button
             onClick={requestAiReview}
             disabled={isGeneratingAi}
-            className="hidden sm:inline-flex items-center justify-center gap-2 rounded-lg border border-purple-500/50 bg-purple-500/10 px-4 py-2 text-sm font-bold text-purple-400 hover:bg-purple-500/20 disabled:opacity-50"
+            className="inline-flex min-h-[44px] sm:min-h-[40px] whitespace-nowrap items-center justify-center gap-2 rounded-lg border border-purple-500/50 bg-purple-500/10 px-4 py-2 text-sm font-bold text-purple-700 dark:text-purple-400 hover:bg-purple-500/20 disabled:opacity-50"
           >
             <Brain size={18} />
             {isGeneratingAi ? 'Analyzing...' : aiInsight ? 'Re-analyze' : 'AI Mentor'}
           </button>
-          <Link to={`/trades/${id}/review`} className="hidden sm:inline-flex items-center justify-center gap-2 rounded-lg border border-green-500/50 bg-green-500/10 px-4 py-2 text-sm font-bold text-emerald-700 dark:text-green-400 hover:bg-green-500/20">
+          <Link to={`/trades/${id}/review`} className="inline-flex min-h-[44px] sm:min-h-[40px] whitespace-nowrap items-center justify-center gap-2 rounded-lg border border-green-500/50 bg-green-500/10 px-4 py-2 text-sm font-bold text-emerald-700 dark:text-green-400 hover:bg-green-500/20">
             Deep Review
           </Link>
           <button
             type="button"
             onClick={() => setShowShareModal(true)}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-500/50 bg-indigo-500/10 px-4 py-2 text-sm font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20"
+            className="inline-flex min-h-[44px] sm:min-h-[40px] whitespace-nowrap items-center justify-center gap-2 rounded-lg border border-indigo-500/50 bg-indigo-500/10 px-4 py-2 text-sm font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20"
           >
             <Share2 size={18} />
             Share Trade
@@ -291,16 +291,14 @@ const TradeDetail = () => {
             <button
               type="button"
               onClick={() => setShowCohortShareModal(true)}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-4 py-2 text-sm font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 shadow-xs"
+              className="inline-flex min-h-[44px] sm:min-h-[40px] whitespace-nowrap items-center justify-center gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-4 py-2 text-sm font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 shadow-xs"
               title="Broadcast this trade breakdown to your academy cohorts"
             >
               <GraduationCap size={18} />
               Share to Academy
             </button>
           )}
-          <button style={{ display: 'none' }}>
-          </button>
-          <Link to={`/trades/${id}/edit`} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-500 px-4 py-2 text-sm font-bold text-gray-900 hover:bg-green-400">
+          <Link to={`/trades/${id}/edit`} className="inline-flex min-h-[44px] sm:min-h-[40px] whitespace-nowrap items-center justify-center gap-2 rounded-lg bg-green-500 px-4 py-2 text-sm font-bold text-gray-900 hover:bg-green-400">
             <Edit3 size={18} />
             Quick Edit
           </Link>
@@ -308,7 +306,7 @@ const TradeDetail = () => {
             type="button"
             onClick={() => setShowDeleteDialog(true)}
             disabled={deletingTrade}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-2 text-sm font-bold text-red-700 dark:text-red-300 hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex min-h-[44px] sm:min-h-[40px] whitespace-nowrap items-center justify-center gap-2 rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-2 text-sm font-bold text-red-700 dark:text-red-300 hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Trash2 size={18} />
             {deletingTrade ? 'Removing...' : 'Remove'}

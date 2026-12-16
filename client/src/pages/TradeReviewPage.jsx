@@ -53,7 +53,7 @@ const TradeReviewPage = () => {
           <h2 className="text-2xl font-bold text-foreground">Deep Trade Review</h2>
           <p className="text-sm text-muted">Reflect on your execution, mindset, and discipline for <strong>{trade.pair}</strong>.</p>
         </div>
-        <Link to={`/trades/${id}`} className="text-sm text-green-400 hover:text-green-300">Back to trade</Link>
+        <Link to={`/trades/${id}`} className="inline-flex items-center min-h-[44px] sm:min-h-0 text-sm font-medium text-emerald-700 dark:text-green-400 hover:text-emerald-600 dark:hover:text-green-300">Back to trade</Link>
       </div>
 
       <TradeReviewForm trade={trade} activeRules={activeRules} />

@@ -60,6 +60,25 @@ const CookieConsentBanner = () => {
     savePreferences(toggles);
   };
 
+  const isBannerVisible =
+    (showBanner || preferencesOpen) &&
+    !(location.pathname.startsWith('/admin') && !preferencesOpen);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('jahz-modal-visibility', {
+        detail: { open: isBannerVisible, modal: 'cookie-consent' }
+      })
+    );
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent('jahz-modal-visibility', {
+          detail: { open: false, modal: 'cookie-consent' }
+        })
+      );
+    };
+  }, [isBannerVisible]);
+
   if (location.pathname.startsWith('/admin') && !preferencesOpen) return null;
   if (!showBanner && !preferencesOpen) return null;
 
@@ -70,36 +89,36 @@ const CookieConsentBanner = () => {
         <div 
           role="region" 
           aria-label="Cookie consent"
-          className="fixed bottom-0 left-0 right-0 z-50 p-4 sm:p-6 pointer-events-none flex justify-center animate-in slide-in-from-bottom-8 duration-500 ease-out"
+          className="fixed bottom-0 left-0 right-0 z-50 p-3 sm:p-6 pointer-events-none flex justify-center animate-in slide-in-from-bottom-8 duration-500 ease-out"
         >
-          <div className="bg-surface-elevated/95 backdrop-blur-md border border-border shadow-2xl rounded-2xl p-5 sm:p-6 max-w-4xl w-full pointer-events-auto">
-            <div className="flex flex-col md:flex-row items-start md:items-center gap-6">
-              <div className="flex-1">
-                <div className="flex items-center gap-2 mb-2">
-                  <Cookie className="w-5 h-5 text-emerald-500" />
-                  <h2 className="text-lg font-semibold text-foreground">Your Privacy Choices</h2>
+          <div className="bg-surface-elevated/95 backdrop-blur-md border border-border shadow-2xl rounded-2xl p-4 sm:p-6 max-w-4xl w-full pointer-events-auto">
+            <div className="flex flex-col md:flex-row items-start md:items-center gap-4 md:gap-6">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1.5 sm:mb-2">
+                  <Cookie className="w-5 h-5 text-emerald-500 shrink-0" />
+                  <h2 className="text-base sm:text-lg font-semibold text-foreground">Your Privacy Choices</h2>
                 </div>
-                <p className="text-sm text-muted leading-relaxed">
+                <p className="text-xs sm:text-sm text-muted leading-relaxed">
                   JAHZJOURNALS uses cookies and similar technologies to operate the platform, understand usage, and, where permitted, deliver relevant advertising. You can accept all cookies, reject non-essential cookies, or customise your preferences.
                 </p>
               </div>
               
-              <div className="flex flex-col sm:flex-row w-full md:w-auto gap-3 shrink-0">
+              <div className="grid grid-cols-2 sm:flex sm:flex-row w-full md:w-auto gap-2 sm:gap-3 shrink-0">
                 <button
                   onClick={openPreferences}
-                  className="px-4 py-2 text-sm font-medium text-foreground bg-surface-muted border border-border rounded-lg hover:bg-surface-muted/80 transition-colors focus:ring-2 focus:ring-emerald-500 focus:outline-none flex-1 text-center"
+                  className="min-h-[44px] px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-foreground bg-surface-muted border border-border rounded-lg hover:bg-surface-muted/80 transition-colors focus:ring-2 focus:ring-emerald-500 focus:outline-none sm:flex-initial text-center"
                 >
                   Manage Preferences
                 </button>
                 <button
                   onClick={rejectNonEssential}
-                  className="px-4 py-2 text-sm font-medium text-foreground bg-surface-muted border border-border rounded-lg hover:bg-surface-muted/80 transition-colors focus:ring-2 focus:ring-emerald-500 focus:outline-none flex-1 text-center"
+                  className="min-h-[44px] px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-foreground bg-surface-muted border border-border rounded-lg hover:bg-surface-muted/80 transition-colors focus:ring-2 focus:ring-emerald-500 focus:outline-none sm:flex-initial text-center"
                 >
                   Reject Non-Essential
                 </button>
                 <button
                   onClick={acceptAll}
-                  className="px-4 py-2 text-sm font-medium text-slate-950 font-bold bg-emerald-500 rounded-lg hover:bg-emerald-400 transition-colors focus:ring-2 focus:ring-emerald-500 focus:outline-none flex-1 text-center"
+                  className="col-span-2 sm:col-span-1 min-h-[44px] px-4 py-2 text-sm text-slate-950 font-bold bg-emerald-500 rounded-lg hover:bg-emerald-400 transition-colors focus:ring-2 focus:ring-emerald-500 focus:outline-none sm:flex-initial text-center"
                 >
                   Accept All
                 </button>
@@ -126,7 +145,7 @@ const CookieConsentBanner = () => {
               </div>
               <button 
                 onClick={closePreferences}
-                className="text-muted hover:text-foreground transition-colors p-1 rounded-md focus:ring-2 focus:ring-emerald-500 outline-none"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-muted hover:text-foreground transition-colors p-2 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
                 aria-label="Close preferences"
               >
                 <X className="w-6 h-6" />
@@ -212,14 +231,14 @@ const CookieConsentBanner = () => {
 
             <div className="p-4 sm:p-6 border-t border-border bg-surface-muted/40 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="text-sm text-muted flex items-center gap-3 w-full sm:w-auto justify-center sm:justify-start">
-                <Link to="/privacy" className="hover:text-emerald-500 underline underline-offset-2 transition-colors">Privacy Policy</Link>
+                <Link to="/privacy" className="min-h-[44px] inline-flex items-center hover:text-emerald-500 underline underline-offset-2 transition-colors">Privacy Policy</Link>
                 <span>•</span>
-                <Link to="/cookies" className="hover:text-emerald-500 underline underline-offset-2 transition-colors">Cookie Policy</Link>
+                <Link to="/cookies" className="min-h-[44px] inline-flex items-center hover:text-emerald-500 underline underline-offset-2 transition-colors">Cookie Policy</Link>
               </div>
               
               <button
                 onClick={handleSavePreferences}
-                className="w-full sm:w-auto px-6 py-2.5 text-sm font-bold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 transition-colors focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 text-sm font-bold text-slate-950 bg-emerald-500 rounded-lg hover:bg-emerald-400 transition-colors focus:ring-2 focus:ring-emerald-500 focus:outline-none"
               >
                 Save Preferences
               </button>

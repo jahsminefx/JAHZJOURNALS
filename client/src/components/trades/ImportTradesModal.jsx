@@ -20,6 +20,26 @@ const ImportTradesModal = ({ defaultAccountId, isOpen, onClose, onImportSuccess 
     }
   }, [isOpen, accounts.length, accountId]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    window.dispatchEvent(new CustomEvent('jahz-modal-visibility', { detail: { open: true, modal: 'import-trades' } }));
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !isUploading) {
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+      window.dispatchEvent(new CustomEvent('jahz-modal-visibility', { detail: { open: false, modal: 'import-trades' } }));
+    };
+  }, [isOpen, isUploading, onClose]);
+
   if (!isOpen) return null;
 
   const handleFileChange = (e) => {
@@ -69,23 +89,33 @@ const ImportTradesModal = ({ defaultAccountId, isOpen, onClose, onImportSuccess 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md px-4 animate-fade-in">
-      <div className="w-full max-w-md rounded-2xl border border-border bg-surface shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between border-b border-border px-6 py-4 bg-surface-muted/40">
-          <div className="flex items-center gap-2">
-            <FileSpreadsheet className="text-emerald-500" size={20} />
-            <h2 className="text-lg font-bold text-foreground">Import Trade History</h2>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md p-4 animate-fade-in"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="import-trades-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isUploading) onClose?.();
+      }}
+    >
+      <div className="w-full max-w-md max-h-[90dvh] flex flex-col rounded-2xl border border-border bg-surface shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between border-b border-border px-5 sm:px-6 py-4 bg-surface-muted/40 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <FileSpreadsheet className="text-emerald-500 shrink-0" size={20} />
+            <h2 id="import-trades-title" className="text-lg font-bold text-foreground truncate">Import Trade History</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-muted hover:bg-surface-muted hover:text-foreground transition-colors"
+            disabled={isUploading}
+            aria-label="Close modal"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-foreground transition-colors shrink-0"
           >
             <X size={18} />
           </button>
         </div>
 
-        <form onSubmit={handleImport} className="p-6 space-y-5">
+        <form onSubmit={handleImport} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
           <div>
             <label className="block text-xs font-bold text-muted mb-1.5 uppercase tracking-wider">
               Target Account
@@ -131,12 +161,14 @@ const ImportTradesModal = ({ defaultAccountId, isOpen, onClose, onImportSuccess 
               variant="outline"
               onClick={onClose}
               disabled={isUploading}
+              className="min-h-[44px]"
             >
               Cancel
             </Button>
             <Button
               type="submit"
               disabled={isUploading || !file}
+              className="min-h-[44px]"
             >
               {isUploading ? 'Importing...' : 'Start Import'}
             </Button>

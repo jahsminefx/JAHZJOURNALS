@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import DashboardTopBar from './DashboardTopBar';
@@ -10,16 +10,20 @@ import { syncPushSubscription } from '../utils/pushNotificationHelper';
 const Layout = () => {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const location = useLocation();
+  const mainRef = useRef(null);
 
   // Silently sync device push subscription if permission already granted
   useEffect(() => {
     syncPushSubscription().catch(() => {});
   }, []);
 
-  // Scroll restoration on route navigation
+  // Scroll restoration on route navigation (inner scroll container + window)
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [location.pathname]);
+    if (mainRef.current) {
+      mainRef.current.scrollTo({ top: 0, left: 0 });
+    }
+  }, [location.pathname, location.search]);
 
   return (
     <div className="flex flex-col lg:flex-row h-[100dvh] overflow-hidden bg-background text-foreground font-sans antialiased selection:bg-emerald-500/20 selection:text-emerald-300">
@@ -35,7 +39,7 @@ const Layout = () => {
       <FoundingTraderWelcomeModal />
 
       {/* Main Content Area */}
-      <main className="flex-1 min-w-0 overflow-y-auto relative pb-6 pt-2 lg:pt-0">
+      <main ref={mainRef} className="flex-1 min-w-0 overflow-y-auto relative pb-6 pt-2 lg:pt-0">
         <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto space-y-6">
           <PushNotificationBanner />
           <Outlet />

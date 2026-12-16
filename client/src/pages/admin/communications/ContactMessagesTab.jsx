@@ -356,41 +356,43 @@ const ContactMessagesTab = () => {
 
         {/* Search & Select Filters */}
         <div className="flex flex-wrap items-center gap-2 flex-1 lg:max-w-xl">
-          <div className="relative flex-1 min-w-[180px]">
+          <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={15} />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search conversations, customers, subjects..."
-              className="w-full bg-background border border-border rounded-xl pl-9 pr-4 py-2 min-h-[38px] text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-indigo-500 transition-colors"
+              className="w-full bg-background border border-border rounded-xl pl-9 pr-4 py-2 min-h-[44px] sm:min-h-[38px] text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-indigo-500 transition-colors"
             />
           </div>
 
-          <FormSelect
-            value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value)}
-            className="flex-1 sm:flex-initial bg-background border border-border rounded-xl px-2.5 py-2 min-h-[38px] text-xs text-foreground focus:outline-none focus:border-indigo-500 cursor-pointer"
-          >
-            <option value="">All Priorities</option>
-            <option value="URGENT">Urgent</option>
-            <option value="HIGH">High</option>
-            <option value="NORMAL">Normal</option>
-            <option value="LOW">Low</option>
-          </FormSelect>
+          <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto">
+            <FormSelect
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value)}
+              className="w-full sm:w-auto min-w-0 bg-background border border-border rounded-xl px-2.5 py-2 min-h-[44px] sm:min-h-[38px] text-xs text-foreground focus:outline-none focus:border-indigo-500 cursor-pointer"
+            >
+              <option value="">All Priorities</option>
+              <option value="URGENT">Urgent</option>
+              <option value="HIGH">High</option>
+              <option value="NORMAL">Normal</option>
+              <option value="LOW">Low</option>
+            </FormSelect>
 
-          <FormSelect
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="flex-1 sm:flex-initial bg-background border border-border rounded-xl px-2.5 py-2 min-h-[38px] text-xs text-foreground focus:outline-none focus:border-indigo-500 cursor-pointer"
-          >
-            <option value="">All Categories</option>
-            <option value="GENERAL">General Inquiry</option>
-            <option value="TECHNICAL">Technical Support</option>
-            <option value="BILLING">Billing &amp; Accounts</option>
-            <option value="FEATURE_REQUEST">Feature Request</option>
-            <option value="BUG_REPORT">Bug Report</option>
-          </FormSelect>
+            <FormSelect
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="w-full sm:w-auto min-w-0 bg-background border border-border rounded-xl px-2.5 py-2 min-h-[44px] sm:min-h-[38px] text-xs text-foreground focus:outline-none focus:border-indigo-500 cursor-pointer"
+            >
+              <option value="">All Categories</option>
+              <option value="GENERAL">General Inquiry</option>
+              <option value="TECHNICAL">Technical Support</option>
+              <option value="BILLING">Billing &amp; Accounts</option>
+              <option value="FEATURE_REQUEST">Feature Request</option>
+              <option value="BUG_REPORT">Bug Report</option>
+            </FormSelect>
+          </div>
         </div>
       </div>
 

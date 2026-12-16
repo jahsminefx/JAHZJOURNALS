@@ -261,7 +261,7 @@ const BrandSocialLinksPage = () => {
           <h1 className="text-xl sm:text-2xl font-black text-foreground flex items-center gap-2.5">
             Brand &amp; Social Links
           </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl">
+          <p className="text-xs sm:text-sm text-muted-foreground max-w-3xl leading-relaxed">
             Manage the official JAHZJOURNALS YouTube channel, TikTok, X, and Instagram URLs shown across Header, Footer, and Contact pages, plus optional YouTube walkthrough videos on feature pages.
           </p>
         </div>
@@ -275,7 +275,7 @@ const BrandSocialLinksPage = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-3 sm:px-4 py-2 min-h-[38px] rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer ${
+                className={`flex items-center gap-2 px-3 sm:px-4 py-2 min-h-[44px] sm:min-h-[38px] rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer ${
                   active
                     ? 'bg-surface text-emerald-500 shadow-sm border border-border'
                     : 'text-muted-foreground hover:text-foreground'
@@ -294,7 +294,7 @@ const BrandSocialLinksPage = () => {
         <form onSubmit={handleSaveSocialLinks} className="space-y-6">
           <div className="rounded-xl border border-blue-500/25 bg-blue-500/5 p-4 flex items-start gap-3 text-xs text-muted-foreground">
             <Info size={16} className="text-blue-500 shrink-0 mt-0.5" />
-            <div className="space-y-1">
+            <div className="space-y-1 max-w-3xl leading-relaxed">
               <p className="font-semibold text-foreground">
                 Strict Domain &amp; Channel Separation
               </p>
@@ -518,7 +518,7 @@ const BrandSocialLinksPage = () => {
         <form onSubmit={handleSaveFeatureVideos} className="space-y-6">
           <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4 flex items-start gap-3 text-xs text-muted-foreground">
             <Video size={16} className="text-emerald-500 shrink-0 mt-0.5" />
-            <div className="space-y-1">
+            <div className="space-y-1 max-w-3xl leading-relaxed">
               <p className="font-semibold text-foreground">
                 Feature Page Walkthrough Videos (Optional)
               </p>
@@ -544,7 +544,7 @@ const BrandSocialLinksPage = () => {
                   }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div className="space-y-1">
+                    <div className="space-y-1 max-w-3xl leading-relaxed">
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-sm sm:text-base font-bold text-foreground">{meta.label}</h2>
                         <code className="text-[11px] rounded-md bg-surface-muted px-2 py-0.5 text-emerald-500 font-mono border border-border">

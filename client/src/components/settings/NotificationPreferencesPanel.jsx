@@ -415,7 +415,7 @@ const NotificationPreferencesPanel = () => {
                   type="button"
                   onClick={handleEnableBrowserPush}
                   disabled={pushLoading}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-bold text-white transition disabled:opacity-60"
+                  className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-bold text-white transition disabled:opacity-60"
                 >
                   <Bell size={14} />
                   <span>{pushStatus.subscribed ? 'Sync This Device' : 'Enable Browser Push'}</span>
@@ -426,7 +426,7 @@ const NotificationPreferencesPanel = () => {
                       type="button"
                       onClick={handleSendTest}
                       disabled={testLoading}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-muted hover:bg-surface px-3.5 py-2 text-xs font-semibold text-foreground transition disabled:opacity-60"
+                      className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-muted hover:bg-surface px-3.5 py-2 text-xs font-semibold text-foreground transition disabled:opacity-60"
                     >
                       <Send size={13} />
                       <span>{testLoading ? 'Sending...' : 'Send Test'}</span>
@@ -435,7 +435,7 @@ const NotificationPreferencesPanel = () => {
                       type="button"
                       onClick={handleDisableThisBrowserPush}
                       disabled={pushLoading}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-400 transition disabled:opacity-60"
+                      className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-400 transition disabled:opacity-60"
                     >
                       <BellOff size={13} />
                       <span>Disconnect</span>
@@ -463,7 +463,7 @@ const NotificationPreferencesPanel = () => {
             <button
               type="button"
               onClick={loadAll}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-600/30 bg-amber-500/10 px-3 py-1.5 text-[11px] font-bold hover:bg-amber-500/20 transition"
+              className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1.5 rounded-lg border border-amber-600/30 bg-amber-500/10 px-3 py-2 sm:py-1.5 text-xs sm:text-[11px] font-bold hover:bg-amber-500/20 transition"
             >
               <RefreshCw size={12} />
               <span>Refresh Permission Status</span>
@@ -479,11 +479,11 @@ const NotificationPreferencesPanel = () => {
 
         {/* Registered Push Devices List */}
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-semibold text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-muted">
             <span>Connected Push Devices ({pushStatus.subscriptions?.length || 0})</span>
             <span className="inline-flex items-center gap-1 text-[11px]">
-              <CheckCircle2 size={12} className="text-emerald-600 dark:text-emerald-400" />
-              Multi-device supported (single in-app record per alert)
+              <CheckCircle2 size={12} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>Multi-device supported (single in-app record per alert)</span>
             </span>
           </div>
 
@@ -547,8 +547,8 @@ const NotificationPreferencesPanel = () => {
           </div>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
-          <div>
+        <div className="grid gap-4 md:grid-cols-2 min-w-0">
+          <div className="min-w-0">
             <label className="block text-xs font-bold uppercase tracking-wider text-foreground mb-1.5">
               <span className="inline-flex items-center gap-1.5">
                 <Globe size={13} /> Timezone (IANA)
@@ -562,7 +562,7 @@ const NotificationPreferencesPanel = () => {
             />
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-bold uppercase tracking-wider text-foreground mb-1.5">
               Digest Delivery Mode
             </label>
@@ -580,7 +580,7 @@ const NotificationPreferencesPanel = () => {
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-semibold text-foreground">Enable Quiet Hours for Push Alerts</p>
-              <p className="text-xs text-muted">
+              <p className="text-xs text-muted max-w-3xl leading-relaxed">
                 Suppresses non-critical push alerts during sleeping hours in your timezone. Scheduled daily & Sunday reminders falling inside quiet hours are skipped without delayed catch-up.
               </p>
             </div>
@@ -630,7 +630,7 @@ const NotificationPreferencesPanel = () => {
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-sm font-semibold text-foreground">Daily Trading Sanctuary Reminder</p>
-              <p className="text-xs text-muted mt-0.5 leading-relaxed">
+              <p className="text-xs text-muted mt-0.5 max-w-3xl leading-relaxed">
                 Sends once at your chosen local time in <span className="font-semibold text-foreground">{prefs.timezone || 'UTC'}</span> only when you have not logged a trade or daily review yet. Defaults to Monday–Friday trading days; weekends are off by default.
               </p>
             </div>
@@ -654,8 +654,8 @@ const NotificationPreferencesPanel = () => {
             </button>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-[200px_1fr] pt-2 border-t border-border/60 items-start">
-            <label className="block text-xs font-semibold text-foreground">
+          <div className="grid gap-4 sm:grid-cols-[200px_1fr] pt-2 border-t border-border/60 items-start min-w-0">
+            <label className="block text-xs font-semibold text-foreground min-w-0">
               <span className="inline-flex items-center gap-1">
                 <Clock size={12} /> Preferred Reminder Time
               </span>
@@ -668,13 +668,13 @@ const NotificationPreferencesPanel = () => {
               />
             </label>
 
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                 <span className="text-xs font-semibold text-foreground">Active Reminder Days</span>
                 <button
                   type="button"
                   onClick={resetForexDefaultDays}
-                  className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                  className="min-h-[44px] sm:min-h-0 px-2 -mx-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
                 >
                   Mon–Fri Default
                 </button>
@@ -693,7 +693,7 @@ const NotificationPreferencesPanel = () => {
                       aria-pressed={isActive}
                       aria-label={`Toggle ${d.label} reminder`}
                       onClick={() => toggleDailyReminderDay(d.day)}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition disabled:opacity-50 ${
+                      className={`min-h-[44px] sm:min-h-[34px] min-w-[44px] sm:min-w-0 px-3 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition disabled:opacity-50 ${
                         isActive
                           ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
                           : 'bg-surface text-muted border-border hover:text-foreground hover:border-slate-400 dark:hover:border-slate-500'
@@ -715,7 +715,7 @@ const NotificationPreferencesPanel = () => {
               <p className="text-sm font-semibold text-foreground">
                 Sunday Weekly-Planning Reminder (Optional Opt-In)
               </p>
-              <p className="text-xs text-muted mt-0.5 leading-relaxed">
+              <p className="text-xs text-muted mt-0.5 max-w-3xl leading-relaxed">
                 &ldquo;Plan your trading week — Review last week and prepare your rules for the week ahead.&rdquo; Personal self-review reminder only (disabled by default; not a trading signal or financial advice).
               </p>
             </div>
@@ -760,8 +760,8 @@ const NotificationPreferencesPanel = () => {
         </div>
 
         {/* Weekly Performance Review schedule */}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
+        <div className="grid gap-4 sm:grid-cols-2 min-w-0">
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-foreground mb-1.5">
               Weekly Review Day
             </label>
@@ -773,7 +773,7 @@ const NotificationPreferencesPanel = () => {
             />
           </div>
 
-          <label className="block text-xs font-semibold text-foreground">
+          <label className="block text-xs font-semibold text-foreground min-w-0">
             Weekly Review Time
             <input
               type="time"
@@ -787,14 +787,14 @@ const NotificationPreferencesPanel = () => {
         {/* High-impact calendar master & lead time */}
         <div className="rounded-xl border border-border bg-surface-muted/40 p-4 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-semibold text-foreground">High-Impact Economic Calendar Alerts</p>
-              <p className="text-xs text-muted">
+              <p className="text-xs text-muted max-w-3xl leading-relaxed">
                 Monitors your selected currencies and watchlist pairs. Feed delivery depends on upstream calendar updates and is not real-time broker data.
               </p>
             </div>
-            <div className="flex items-center gap-3">
-              <div className="w-44">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="w-full sm:w-44 min-w-0">
                 <CustomSelect
                   value={String(prefs.calendarLeadTimeMinutes ?? 15)}
                   onChange={(val) =>
@@ -924,9 +924,9 @@ const NotificationPreferencesPanel = () => {
                     key={cat.key}
                     className="grid grid-cols-1 md:grid-cols-[1fr_90px_90px_90px] gap-3 items-center px-4 py-3.5 bg-surface hover:bg-surface-muted/30 transition"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-sm font-semibold text-foreground">{cat.label}</p>
-                      <p className="text-xs text-muted mt-0.5 leading-relaxed">{cat.description}</p>
+                      <p className="text-xs text-muted mt-0.5 max-w-3xl leading-relaxed">{cat.description}</p>
                     </div>
 
                     {(['inApp', 'push', 'email']).map((ch) => {
@@ -961,7 +961,7 @@ const NotificationPreferencesPanel = () => {
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition disabled:opacity-60"
+            className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition disabled:opacity-60"
           >
             <Save size={15} />
             <span>{saving ? 'Saving Preferences...' : 'Save Notification Preferences'}</span>

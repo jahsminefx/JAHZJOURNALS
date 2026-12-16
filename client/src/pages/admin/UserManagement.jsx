@@ -403,11 +403,11 @@ const UserManagement = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-border/60">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-border/60">
                   {isSuperAdmin && user.id !== currentUser?.id && (
                     <button
                       onClick={() => executeImpersonation(user)}
-                      className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-red-500 bg-red-500/10 hover:bg-red-500/20 rounded-lg transition"
+                      className="min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-red-500 bg-red-500/10 hover:bg-red-500/20 rounded-lg transition"
                     >
                       <UserSquare2 size={14} /> Login As
                     </button>
@@ -416,7 +416,7 @@ const UserManagement = () => {
                     <button
                       onClick={() => handleToggleUserStatus(user)}
                       disabled={isModifyingStatus === user.id}
-                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-lg transition disabled:opacity-50 ${
+                      className={`min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-lg transition disabled:opacity-50 ${
                         user.isDisabled
                           ? 'text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20'
                           : 'text-amber-500 bg-amber-500/10 hover:bg-amber-500/20'
@@ -428,19 +428,19 @@ const UserManagement = () => {
                   )}
                   <button
                     onClick={() => setSelectedUserTimeline(user)}
-                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20 rounded-lg transition"
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20 rounded-lg transition"
                   >
                     <ScanLine size={14} /> History
                   </button>
                   <button
                     onClick={() => setSelectedUserAi(user)}
-                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-purple-500 bg-purple-500/10 hover:bg-purple-500/20 rounded-lg transition"
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-purple-500 bg-purple-500/10 hover:bg-purple-500/20 rounded-lg transition"
                   >
                     <BrainCircuit size={14} /> AI Usage
                   </button>
                   <button
                     onClick={() => window.location.href = `mailto:${user.email}`}
-                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-foreground bg-surface-muted hover:bg-surface-muted/80 border border-border rounded-lg transition"
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-foreground bg-surface-muted hover:bg-surface-muted/80 border border-border rounded-lg transition"
                   >
                     <Mail size={14} /> Email
                   </button>
@@ -562,9 +562,9 @@ const UserManagement = () => {
                     {format(new Date(user.createdAt), 'MMM dd, yyyy')}
                   </td>
                   <td className="px-6 py-4 text-right">
-                      <div className="flex justify-end gap-2">
+                      <div className="flex justify-end gap-1.5">
                        {isSuperAdmin && user.id !== currentUser?.id && (
-                         <button onClick={() => executeImpersonation(user)} className="p-1.5 text-red-500 hover:bg-red-500/10 rounded-md transition" title="Log in as User (Super Admin)">
+                         <button onClick={() => executeImpersonation(user)} aria-label={`Log in as ${user.name || user.email}`} className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center p-1.5 text-red-500 hover:bg-red-500/10 rounded-md transition" title="Log in as User (Super Admin)">
                            <UserSquare2 size={16} />
                          </button>
                        )}
@@ -572,7 +572,8 @@ const UserManagement = () => {
                          <button
                            onClick={() => handleToggleUserStatus(user)}
                            disabled={isModifyingStatus === user.id}
-                           className={`p-1.5 rounded-md transition disabled:opacity-50 ${
+                           aria-label={user.isDisabled ? `Reactivate ${user.name || user.email}` : `Suspend ${user.name || user.email}`}
+                           className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center p-1.5 rounded-md transition disabled:opacity-50 ${
                              user.isDisabled ? 'text-emerald-500 hover:bg-emerald-500/10' : 'text-amber-500 hover:bg-amber-500/10'
                            }`}
                            title={user.isDisabled ? 'Reactivate User (Super Admin)' : 'Suspend User (Super Admin)'}
@@ -580,13 +581,13 @@ const UserManagement = () => {
                            {user.isDisabled ? <ShieldCheck size={16} /> : <ShieldAlert size={16} />}
                          </button>
                        )}
-                       <button onClick={() => setSelectedUserTimeline(user)} className="p-1.5 text-emerald-500 hover:bg-emerald-500/10 rounded-md transition" title="View User History & Notes">
+                       <button onClick={() => setSelectedUserTimeline(user)} aria-label={`View history for ${user.name || user.email}`} className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center p-1.5 text-emerald-500 hover:bg-emerald-500/10 rounded-md transition" title="View User History & Notes">
                          <ScanLine size={16} />
                        </button>
-                       <button onClick={() => setSelectedUserAi(user)} className="p-1.5 text-purple-500 hover:bg-purple-500/10 rounded-md transition" title="View AI Usage">
+                       <button onClick={() => setSelectedUserAi(user)} aria-label={`View AI usage for ${user.name || user.email}`} className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center p-1.5 text-purple-500 hover:bg-purple-500/10 rounded-md transition" title="View AI Usage">
                          <BrainCircuit size={16} />
                        </button>
-                       <button className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-surface-muted rounded-md" title="Email User" onClick={() => window.location.href = `mailto:${user.email}`}>
+                       <button aria-label={`Email ${user.name || user.email}`} className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center p-1.5 text-muted-foreground hover:text-foreground hover:bg-surface-muted rounded-md" title="Email User" onClick={() => window.location.href = `mailto:${user.email}`}>
                          <Mail size={16} />
                        </button>
                     </div>

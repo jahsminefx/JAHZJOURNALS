@@ -116,13 +116,21 @@ const RecordTransactionModal = ({
 
   useEffect(() => {
     if (!isOpen) return undefined;
+    window.dispatchEvent(new CustomEvent('jahz-modal-visibility', { detail: { open: true, modal: 'record-transaction' } }));
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const handleEsc = (e) => {
       if (e.key === 'Escape' && !submitting) {
         onClose?.();
       }
     };
     window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('keydown', handleEsc);
+      document.body.style.overflow = prevOverflow;
+      window.dispatchEvent(new CustomEvent('jahz-modal-visibility', { detail: { open: false, modal: 'record-transaction' } }));
+    };
   }, [isOpen, submitting, onClose]);
 
   const activeAccount = useMemo(() => {
@@ -285,13 +293,13 @@ const RecordTransactionModal = ({
         if (e.target === e.currentTarget && !submitting) onClose?.();
       }}
     >
-      <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border border-border bg-surface p-5 sm:p-6 shadow-2xl">
-        <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
-          <div className="flex items-center gap-3">
+      <div className="flex flex-col w-full max-w-lg max-h-[92dvh] overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl">
+        <div className="flex items-start justify-between gap-4 border-b border-border p-4 sm:px-6 pb-4 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
               <Coins size={20} />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 id="record-transaction-title" className="text-base sm:text-lg font-black text-foreground">
                 {isEditMode ? 'Edit Transaction' : 'Record Transaction'}
               </h3>
@@ -305,13 +313,14 @@ const RecordTransactionModal = ({
             onClick={onClose}
             disabled={submitting}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-muted hover:bg-surface-muted hover:text-foreground transition"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-foreground transition shrink-0"
           >
             <X size={18} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
           {!fixedAccount && !isEditMode ? (
             <div>
               <label htmlFor="tx-account-select" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-muted">
@@ -505,20 +514,21 @@ const RecordTransactionModal = ({
               {errorMsg}
             </div>
           )}
+          </div>
 
-          <div className="flex flex-col-reverse gap-2.5 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-end">
+          <div className="flex flex-col-reverse gap-2.5 border-t border-border bg-surface-muted/30 p-4 sm:px-6 sm:flex-row sm:items-center sm:justify-end shrink-0">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded-xl border border-border px-4 py-2.5 text-xs font-semibold text-muted hover:bg-surface-muted hover:text-foreground transition"
+              className="min-h-[44px] rounded-xl border border-border px-4 py-2.5 text-xs font-semibold text-muted hover:bg-surface-muted hover:text-foreground transition"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting || !activeAccount}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 transition disabled:opacity-60"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 transition disabled:opacity-60"
             >
               {submitting
                 ? 'Saving...'
