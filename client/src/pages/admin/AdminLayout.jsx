@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, CreditCard, Medal, Gift, BrainCircuit,
   LineChart, BarChart2, DollarSign, LifeBuoy, Megaphone, Flag,
   Activity, ShieldCheck, Settings, LogOut, Bug, Lightbulb, Menu, X, BookOpen,
-  Bell, Sun, Moon, ChevronLeft, ChevronRight, ArrowLeftRight, Share2
+  Bell, Sun, Moon, ChevronLeft, ChevronRight, ArrowLeftRight, Share2, ClipboardList
 } from 'lucide-react';
 import { useAuth } from '../../context/useAuth';
 import { useTheme } from '../../context/ThemeProvider';
@@ -32,6 +32,7 @@ const ROUTE_TITLES = [
   { match: '/admin/support', title: 'Support Tickets' },
   { match: '/admin/bugs', title: 'Bug Reports' },
   { match: '/admin/features', title: 'Feature Requests' },
+  { match: '/admin/surveys', title: 'Feedback Surveys' },
   { match: '/admin', title: 'Super Admin Dashboard' },
 ];
 
@@ -179,6 +180,7 @@ const AdminLayout = () => {
         { label: 'Support Tickets', path: '/admin/support', icon: Flag, roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] },
         { label: 'Bug Reports', path: '/admin/bugs', icon: Bug, roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] },
         { label: 'Feature Requests', path: '/admin/features', icon: Lightbulb, roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] },
+        { label: 'Feedback Surveys', path: '/admin/surveys', icon: ClipboardList, roles: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT'] },
       ],
     },
   ]

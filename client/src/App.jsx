@@ -26,6 +26,7 @@ const Support = lazyWithRetry(() => import('./pages/Support'));
 const SupportTickets = lazyWithRetry(() => import('./pages/admin/SupportTickets'));
 const BugReports = lazyWithRetry(() => import('./pages/admin/BugReports'));
 const FeatureRequests = lazyWithRetry(() => import('./pages/admin/FeatureRequests'));
+const FeedbackSurveysPage = lazyWithRetry(() => import('./pages/admin/FeedbackSurveysPage'));
 const PlatformSettingsHub = lazyWithRetry(() => import('./pages/admin/PlatformSettingsHub'));
 const BrandSocialLinksPage = lazyWithRetry(() => import('./pages/admin/BrandSocialLinksPage'));
 const InfrastructureHub = lazyWithRetry(() => import('./pages/admin/InfrastructureHub'));
@@ -250,6 +251,7 @@ function App() {
                 <Route path="support" element={<SupportTickets />} />
                 <Route path="bugs" element={<BugReports />} />
                 <Route path="features" element={<FeatureRequests />} />
+                <Route path="surveys" element={<FeedbackSurveysPage />} />
                 <Route path="communications/:tab?" element={<CommunicationsHub />} />
               </Route>
             </Route>

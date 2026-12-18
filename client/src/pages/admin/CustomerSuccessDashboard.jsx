@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import api from '../../utils/api';
-import { Activity, Users, AlertCircle, MessageSquare, Ticket, Bug, Lightbulb, LifeBuoy } from 'lucide-react';
+import { Activity, AlertCircle, MessageSquare, Ticket, Bug, Lightbulb, LifeBuoy, ClipboardList } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const CustomerSuccessDashboard = () => {
@@ -20,6 +21,7 @@ const CustomerSuccessDashboard = () => {
       { label: 'Reported Bugs', value: kpis.newBugs, icon: Bug, sub: `Needs Investigation`, color: 'text-red-500', bg: 'bg-red-500/10' },
       { label: 'Feature Ideas', value: kpis.newFeatures, icon: Lightbulb, sub: `Under Review`, color: 'text-purple-500', bg: 'bg-purple-500/10' },
       { label: 'New Contact Messages', value: kpis.newContacts, icon: AlertCircle, sub: `From Contact Form`, color: 'text-pink-500', bg: 'bg-pink-500/10' },
+      { label: 'New Survey Responses', value: kpis.newSurveyResponses || 0, icon: ClipboardList, sub: `View & Tag Themes`, color: 'text-emerald-500', bg: 'bg-emerald-500/10', to: '/admin/surveys' },
       { label: 'Resolved Tickets', value: kpis.resolved, icon: Activity, sub: `${kpis.averageSatisfaction > 0 ? (kpis.averageSatisfaction).toFixed(1) + '/5 ★ CSAT' : 'No ratings yet'}`, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
    ];
 
@@ -31,7 +33,7 @@ const CustomerSuccessDashboard = () => {
                  <LifeBuoy size={24} className="shrink-0" /> <span>Customer Support &amp; Feedback</span>
                </h1>
                <p className="text-emerald-600/80 dark:text-emerald-400/80 text-sm mt-2 font-medium max-w-2xl">
-                 Manage customer support tickets, reported bugs, feature requests, and contact inquiries in one central place.
+                 Manage customer support tickets, reported bugs, feature requests, user feedback surveys, and contact inquiries in one central place.
                </p>
              </div>
          </div>
@@ -39,8 +41,9 @@ const CustomerSuccessDashboard = () => {
          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
             {metrics.map((m, idx) => {
                const Icon = m.icon;
-               return (
-                  <div key={idx} className="p-4 sm:p-6 rounded-xl border border-border bg-surface flex flex-col justify-between hover:shadow-lg transition">
+               const cardClass = "p-4 sm:p-6 rounded-xl border border-border bg-surface flex flex-col justify-between hover:shadow-lg transition";
+               const content = (
+                  <>
                      <div className="flex items-center gap-3 mb-4">
                         <div className={`p-2.5 sm:p-3 rounded-xl shrink-0 ${m.bg} ${m.color}`}><Icon size={20} /></div>
                         <div className="text-xs sm:text-sm font-bold uppercase tracking-wide text-muted-foreground">{m.label}</div>
@@ -49,8 +52,17 @@ const CustomerSuccessDashboard = () => {
                         <div className="text-3xl sm:text-4xl font-black text-foreground">{m.value}</div>
                         <div className={`text-xs font-bold uppercase tracking-widest mt-2 ${m.color}`}>{m.sub}</div>
                      </div>
+                  </>
+               );
+               return m.to ? (
+                  <Link key={idx} to={m.to} className={`${cardClass} hover:border-emerald-500/40`}>
+                     {content}
+                  </Link>
+               ) : (
+                  <div key={idx} className={cardClass}>
+                     {content}
                   </div>
-               )
+               );
             })}
          </div>
 

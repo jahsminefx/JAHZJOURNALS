@@ -162,6 +162,7 @@ app.use('/api/setups', require('./routes/setupRoutes'));
 app.use('/api/notifications', require('./routes/userNotificationRoutes'));
 app.use('/api/push-notifications', require('./routes/pushNotificationRoutes'));
 app.use('/api/calendar', require('./routes/calendarRoutes'));
+app.use('/api/surveys', require('./routes/feedbackSurveyRoutes'));
 app.use('/api/webhooks', require('./routes/webhookRoutes'));
 app.use('/api', require('./routes/miscRoutes'));
 

@@ -61,6 +61,12 @@ const {
 } = require('../controllers/adminCustomerSuccessController');
 
 const {
+  getAdminSurveys,
+  updateAdminSurveyResponse,
+  exportAdminSurveysCsv,
+} = require('../controllers/feedbackSurveyController');
+
+const {
   getContactMessages,
   getContactThread,
   replyToMessage,
@@ -205,6 +211,9 @@ router.get('/support/features', getFeatureRequests);
 router.put('/support/features/:id', updateFeatureRequest);
 router.get('/support/timeline', getInternalUserTimeline);
 router.post('/support/notes', createInternalNote);
+router.get('/support/surveys', getAdminSurveys);
+router.get('/support/surveys/export', exportAdminSurveysCsv);
+router.put('/support/surveys/:id', updateAdminSurveyResponse);
 
 // Platform Configuration Engine (SUPER ADMIN ONLY)
 router.get('/platform/dashboard', authorize('SUPER_ADMIN'), getPlatformDashboard);

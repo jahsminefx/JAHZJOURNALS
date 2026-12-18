@@ -547,6 +547,74 @@ Access your Super Admin Dashboard: ${dashboardUrl}
   return { html, text };
 };
 
+const escapeEmailHtml = (str = '') =>
+  String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+/**
+ * New-User Feedback Survey Email Template (24-36h post signup)
+ */
+const newUserSurveyInviteTemplate = ({ name, surveyUrl, preferencesUrl }) => {
+  const safeName = escapeEmailHtml(name ? String(name).trim() : 'Trader');
+  const url = surveyUrl || 'https://jahzjournal.com/dashboard?survey=NEW_USER';
+  const prefsUrl = preferencesUrl || 'https://jahzjournal.com/settings?section=notifications';
+  const html = `
+${baseHeader}
+  <span class="badge">1-Minute Check-In</span>
+  <h1 class="h1">How's your start with JAHZJOURNALS, ${safeName}?</h1>
+  <p class="p">Thanks for joining JAHZJOURNALS—your dedicated Forex, Gold, and prop-firm trading journal for building discipline and reviewing your edge.</p>
+  <p class="p">Could you spare 60 seconds to answer 4 quick questions about what brought you here, what you want to improve, and whether anything slowed down your signup? If now isn't a good time, you can tap "Remind me later" inside the app and we'll check back in 12 hours.</p>
+  <div class="btn-container">
+    <a href="${url}" target="_blank" class="btn">Share 4 Quick Answers &rarr;</a>
+  </div>
+  <div class="fallback-box">
+    If the button above does not work, open this link in your browser:<br>
+    <a href="${url}" style="color: #38bdf8;">${url}</a>
+  </div>
+  <p class="p" style="font-size: 12px; color: #64748b; margin-top: 20px;">
+    JAHZJOURNALS is a trading journal and analytics workspace, not a signal service or financial adviser. You can manage email reminder preferences anytime in your <a href="${prefsUrl}" style="color: #38bdf8;">Notification Settings</a>.
+  </p>
+${baseFooter}
+  `;
+
+  const text = `Hi ${name ? String(name).trim() : 'Trader'},\n\nThanks for joining JAHZJOURNALS! Could you spare 60 seconds for 4 quick questions about how your start has felt so far?\n\nShare your answers here:\n${url}\n\nNote: If you're busy right now, you can click "Remind me later" inside the prompt and we'll check back after 12 hours.\n\nJAHZJOURNALS is a Forex, Gold, and prop-firm trading journal—not a signal service or financial adviser.`;
+  return { html, text };
+};
+
+/**
+ * Inactive-User Feedback Survey Email Template (5-7d with no trade logged)
+ */
+const inactiveUserSurveyInviteTemplate = ({ name, surveyUrl, preferencesUrl }) => {
+  const safeName = escapeEmailHtml(name ? String(name).trim() : 'Trader');
+  const url = surveyUrl || 'https://jahzjournal.com/dashboard?survey=INACTIVE_USER';
+  const prefsUrl = preferencesUrl || 'https://jahzjournal.com/settings?section=notifications';
+  const html = `
+${baseHeader}
+  <span class="badge">Quick Feedback</span>
+  <h1 class="h1">Need a hand logging your first trade, ${safeName}?</h1>
+  <p class="p">We noticed you signed up for JAHZJOURNALS a few days ago, and you haven't logged your first trade yet—no pressure at all.</p>
+  <p class="p">If something felt confusing, didn't work as expected, or simply wasn't the right timing, we'd genuinely love to hear why. Just 4 quick questions help us make getting started effortless for Forex, Gold, and prop-firm traders.</p>
+  <div class="btn-container">
+    <a href="${url}" target="_blank" class="btn">Tell Us What Got in the Way &rarr;</a>
+  </div>
+  <div class="fallback-box">
+    If the button above does not work, open this link in your browser:<br>
+    <a href="${url}" style="color: #38bdf8;">${url}</a>
+  </div>
+  <p class="p" style="font-size: 12px; color: #64748b; margin-top: 20px;">
+    JAHZJOURNALS is a trading journal and analytics workspace, not a signal service or financial adviser. Manage reminder preferences anytime in your <a href="${prefsUrl}" style="color: #38bdf8;">Notification Settings</a>.
+  </p>
+${baseFooter}
+  `;
+
+  const text = `Hi ${name ? String(name).trim() : 'Trader'},\n\nNo pressure at all—we noticed you haven't logged your first trade in JAHZJOURNALS yet. If anything felt unclear or stopped you from getting started, could you share 4 quick answers?\n\nOpen the 1-minute survey here:\n${url}\n\nYou can also tap "Remind me later" inside the app to pause it for 12 hours.\n\nJAHZJOURNALS is a Forex, Gold, and prop-firm trading journal—not a signal service or financial adviser.`;
+  return { html, text };
+};
+
 module.exports = {
   welcomeVerificationTemplate,
   verificationTemplate,
@@ -555,4 +623,6 @@ module.exports = {
   subscriptionExpiryTemplate,
   weeklyReviewReminderTemplate,
   executiveDigestTemplate,
+  newUserSurveyInviteTemplate,
+  inactiveUserSurveyInviteTemplate,
 };

@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import DashboardTopBar from './DashboardTopBar';
 import FoundingTraderWelcomeModal from './FoundingTraderWelcomeModal';
+import FeedbackSurveyModal from './FeedbackSurveyModal';
 import UnifiedAssistantWidget from './UnifiedAssistantWidget';
 import PushNotificationBanner from './PushNotificationBanner';
 import { syncPushSubscription } from '../utils/pushNotificationHelper';
@@ -37,6 +38,7 @@ const Layout = () => {
       />
 
       <FoundingTraderWelcomeModal />
+      <FeedbackSurveyModal />
 
       {/* Main Content Area */}
       <main ref={mainRef} className="flex-1 min-w-0 overflow-y-auto relative pb-6 pt-2 lg:pt-0">

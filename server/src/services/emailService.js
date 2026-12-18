@@ -7,6 +7,8 @@ const {
   subscriptionConfirmationTemplate,
   subscriptionExpiryTemplate,
   weeklyReviewReminderTemplate,
+  newUserSurveyInviteTemplate,
+  inactiveUserSurveyInviteTemplate,
 } = require('../templates/emailTemplates');
 
 /**
@@ -126,6 +128,34 @@ const sendPromotionNotificationEmail = async (user, promotion) => {
   return await sendEmail({ to: user.email, subject, html, text });
 };
 
+const sendNewUserSurveyInviteEmail = async (user, surveyUrl, preferencesUrl) => {
+  const template = newUserSurveyInviteTemplate({
+    name: user.name,
+    surveyUrl,
+    preferencesUrl,
+  });
+  return await sendEmail({
+    to: user.email,
+    subject: 'Quick question about your start with JAHZJOURNALS (1 min)',
+    html: template.html,
+    text: template.text,
+  });
+};
+
+const sendInactiveUserSurveyInviteEmail = async (user, surveyUrl, preferencesUrl) => {
+  const template = inactiveUserSurveyInviteTemplate({
+    name: user.name,
+    surveyUrl,
+    preferencesUrl,
+  });
+  return await sendEmail({
+    to: user.email,
+    subject: 'Need a hand getting started with JAHZJOURNALS?',
+    html: template.html,
+    text: template.text,
+  });
+};
+
 module.exports = {
   sendEmail,
   sendWelcomeEmail,
@@ -135,4 +165,6 @@ module.exports = {
   sendSubscriptionExpiryEmail,
   sendWeeklyReviewReminderEmail,
   sendPromotionNotificationEmail,
+  sendNewUserSurveyInviteEmail,
+  sendInactiveUserSurveyInviteEmail,
 };

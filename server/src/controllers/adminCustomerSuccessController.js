@@ -26,6 +26,7 @@ const getSupportDashboard = async (req, res) => {
     const newContacts = await prisma.contactMessage.count({ where: { status: 'NEW' } });
     const newBugs = await prisma.bugReport.count({ where: { status: 'NEW' } });
     const newFeatures = await prisma.featureRequest.count({ where: { status: 'UNDER_REVIEW' } });
+    const newSurveyResponses = await prisma.feedbackSurveyResponse.count({ where: { reviewStatus: 'NEW' } });
 
     // Aggregate Ratings natively
     const ratedTickets = await prisma.supportTicket.aggregate({
@@ -36,7 +37,7 @@ const getSupportDashboard = async (req, res) => {
     res.json({
       kpis: {
         totalOpenTickets, waitingAdmin, waitingUser, resolved,
-        newContacts, newBugs, newFeatures,
+        newContacts, newBugs, newFeatures, newSurveyResponses,
         averageSatisfaction: ratedTickets._avg.rating || 0
       }
     });

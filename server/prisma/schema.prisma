@@ -247,6 +247,25 @@ enum AccountTransactionDirection {
   OUTFLOW
 }
 
+enum FeedbackSurveyType {
+  NEW_USER
+  INACTIVE_USER
+}
+
+enum FeedbackSurveyStateStatus {
+  PENDING
+  SNOOZED
+  COMPLETED
+  DISMISSED
+}
+
+enum FeedbackSurveyReviewStatus {
+  NEW
+  REVIEWED
+  ACTIONED
+  ARCHIVED
+}
+
 model User {
   id           String @id @default(uuid())
   name         String
@@ -348,6 +367,8 @@ model User {
   sharedTrades          SharedTrade[]
   sharedDailyReviews    SharedDailyReview[]
   accountTransactions   AccountTransaction[]
+  surveyStates          UserSurveyState[]
+  surveyResponses       FeedbackSurveyResponse[]
 
   @@index([timezone])
 }
@@ -2262,4 +2283,54 @@ model RevokedToken {
 
   @@index([expiresAt])
   @@index([userId])
+}
+
+model UserSurveyState {
+  id                   String                    @id @default(uuid())
+  user                 User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId               String
+  surveyType           FeedbackSurveyType
+  status               FeedbackSurveyStateStatus @default(PENDING)
+  snoozedUntil         DateTime?
+  snoozeCount          Int                       @default(0)
+  firstPromptedAt      DateTime?
+  lastPromptedAt       DateTime?
+  inviteNotificationAt DateTime?
+  inviteEmailSentAt    DateTime?
+  completedAt          DateTime?
+  dismissedAt          DateTime?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+
+  @@unique([userId, surveyType])
+  @@index([surveyType, status])
+  @@index([snoozedUntil])
+}
+
+model FeedbackSurveyResponse {
+  id                 String                     @id @default(uuid())
+  user               User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String
+  surveyType         FeedbackSurveyType
+  answers            Json
+  primaryGoal        String?
+  acquisitionSource  String?
+  primaryTheme       String                     @default("OTHER")
+  themes             String[]                   @default([])
+  themeSource        String                     @default("AUTO")
+  reviewStatus       FeedbackSurveyReviewStatus @default(NEW)
+  staffNote          String?
+  reviewedById       String?
+  reviewedAt         DateTime?
+  tradesAtSubmission Int                        @default(0)
+  hoursSinceSignup   Int                        @default(0)
+  submittedVia       String                     @default("IN_APP_MODAL")
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+
+  @@unique([userId, surveyType])
+  @@index([surveyType, createdAt])
+  @@index([primaryTheme])
+  @@index([reviewStatus])
+  @@index([primaryGoal])
 }

@@ -79,12 +79,18 @@ const Dashboard = () => {
   }, [accountId, startDate, endDate]);
 
   useEffect(() => {
-    const nextParams = new URLSearchParams();
-    if (accountId) nextParams.set('accountId', accountId);
-    if (dateRange) nextParams.set('range', dateRange);
-    if (startDate) nextParams.set('startDate', startDate);
-    if (endDate) nextParams.set('endDate', endDate);
-    setSearchParams(nextParams, { replace: true });
+    setSearchParams((prev) => {
+      const nextParams = new URLSearchParams(prev);
+      nextParams.delete('accountId');
+      nextParams.delete('range');
+      nextParams.delete('startDate');
+      nextParams.delete('endDate');
+      if (accountId) nextParams.set('accountId', accountId);
+      if (dateRange) nextParams.set('range', dateRange);
+      if (startDate) nextParams.set('startDate', startDate);
+      if (endDate) nextParams.set('endDate', endDate);
+      return nextParams.toString() === prev.toString() ? prev : nextParams;
+    }, { replace: true });
   }, [accountId, dateRange, endDate, setSearchParams, startDate]);
 
   useEffect(() => {

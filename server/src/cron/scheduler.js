@@ -5,10 +5,12 @@ const { startSubscriptionCron } = require('../services/subscriptionCron');
 const { sendWeeklyExecutiveDigest } = require('../services/executiveDigestService');
 const { triggerAlertSweepJob } = require('../jobs/queues/economicAlertQueue');
 const { initDailyReminderScheduler } = require('../services/reminderSchedulerService');
+const { dispatchScheduledSurveyInvites } = require('../services/feedbackSurveyService');
 const calendarService = require('../services/calendarService');
 const economicAlertService = require('../services/economicAlertService');
 
 let actualUpdateUnsubscribe = null;
+let surveySchedulerTask = null;
 
 // Schedulers & Background Sweepers
 const startSchedulers = () => {
@@ -87,6 +89,25 @@ const startSchedulers = () => {
       console.error('[CRON] Error during weekly executive digest dispatch:', error);
     }
   });
+
+  // Automated New-User (24-36h) & Inactive-User (5-7d zero trades) Feedback Survey Invites - Hourly at :15
+  if (!surveySchedulerTask) {
+    surveySchedulerTask = cron.schedule('15 * * * *', async () => {
+      try {
+        const result = await dispatchScheduledSurveyInvites();
+        if (
+          result.newUserNotified > 0 ||
+          result.newUserEmailed > 0 ||
+          result.inactiveUserNotified > 0 ||
+          result.inactiveUserEmailed > 0
+        ) {
+          console.log('[CRON] Feedback Survey Invites:', result);
+        }
+      } catch (error) {
+        console.error('[CRON] Error dispatching feedback survey invites:', error);
+      }
+    });
+  }
 };
 
 module.exports = { startSchedulers };
