@@ -370,6 +370,23 @@ model User {
   surveyStates          UserSurveyState[]
   surveyResponses       FeedbackSurveyResponse[]
 
+  communityProfile            CommunityProfile?
+  communityUsernameHistory    CommunityUsernameHistory[]
+  communityMembership         CommunityMembership?
+  communityPosts              CommunityPost[]              @relation("CommunityPostAuthor")
+  communityReplies            CommunityReply[]             @relation("CommunityReplyAuthor")
+  communityReactions          CommunityReaction[]
+  communityReportsFiled       CommunityReport[]            @relation("CommunityReportReporter")
+  communityReportsResolved    CommunityReport[]            @relation("CommunityReportResolver")
+  communityModActionsTaken    CommunityModerationAction[]  @relation("CommunityModActor")
+  communityModActionsTargeted CommunityModerationAction[]  @relation("CommunityModTargetUser")
+  communityMutesReceived      CommunityMute[]              @relation("CommunityMuteUser")
+  communityMutesIssued        CommunityMute[]              @relation("CommunityMuteActor")
+  communityBlocksInitiated    CommunityBlock[]             @relation("CommunityBlocker")
+  communityBlocksReceived     CommunityBlock[]             @relation("CommunityBlocked")
+  communityChannelMutes       CommunityChannelMute[]
+  communityReadStates         CommunityReadState[]
+
   @@index([timezone])
 }
 
@@ -2333,4 +2350,312 @@ model FeedbackSurveyResponse {
   @@index([primaryTheme])
   @@index([reviewStatus])
   @@index([primaryGoal])
+}
+
+// ============================================================
+// JAHZJOURNALS COMMUNITY MODULE
+// ============================================================
+
+enum CommunityDisplayPreference {
+  USERNAME
+  REAL_NAME
+}
+
+enum CommunityRole {
+  MEMBER
+  MODERATOR
+}
+
+enum CommunityAccessStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+}
+
+enum CommunityContentStatus {
+  PUBLISHED
+  HIDDEN
+  REMOVED
+  DELETED
+}
+
+enum CommunityReportCategory {
+  SPAM_SCAM
+  SIGNALS_FINANCIAL_ADVICE
+  HARASSMENT
+  IMPERSONATION
+  INAPPROPRIATE_CONTENT
+  PRIVACY_CONCERN
+  OTHER
+}
+
+enum CommunityReportStatus {
+  OPEN
+  DISMISSED
+  ACTIONED
+}
+
+model CommunityProfile {
+  id                 String                     @id @default(uuid())
+  user               User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String                     @unique
+  username           String
+  usernameNormalized String                     @unique
+  displayPreference  CommunityDisplayPreference @default(USERNAME)
+  bio                String?                    @db.VarChar(240)
+  usernameChangedAt  DateTime?
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+
+  @@index([usernameNormalized])
+}
+
+model CommunityUsernameHistory {
+  id                 String   @id @default(uuid())
+  user               User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId             String?
+  username           String
+  usernameNormalized String   @unique
+  reason             String   @default("USERNAME_CHANGE")
+  createdAt          DateTime @default(now())
+
+  @@index([userId])
+  @@index([usernameNormalized])
+}
+
+model CommunityMembership {
+  id                   String                @id @default(uuid())
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId               String                @unique
+  communityRole        CommunityRole         @default(MEMBER)
+  accessStatus         CommunityAccessStatus @default(ACTIVE)
+  statusReason         String?
+  publicStatusMessage  String?
+  suspendedUntil       DateTime?
+  guidelinesAcceptedAt DateTime?
+  guidelinesVersion    String?
+  assignedById         String?
+  assignedAt           DateTime?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  @@index([communityRole])
+  @@index([accessStatus, suspendedUntil])
+}
+
+model CommunityChannel {
+  id          String    @id @default(uuid())
+  slug        String    @unique
+  name        String
+  description String
+  icon        String?   @default("MessageSquare")
+  sortOrder   Int       @default(0)
+  isActive    Boolean   @default(true)
+  isLocked    Boolean   @default(false)
+  isDefault   Boolean   @default(false)
+  postCount   Int       @default(0)
+  lastPostAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  posts        CommunityPost[]
+  replies      CommunityReply[]
+  channelMutes CommunityChannelMute[]
+  readStates   CommunityReadState[]
+
+  @@index([isActive, sortOrder])
+}
+
+model CommunityPost {
+  id               String                 @id @default(uuid())
+  channel          CommunityChannel       @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channelId        String
+  author           User?                  @relation("CommunityPostAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  authorId         String?
+  title            String                 @db.VarChar(160)
+  body             String                 @db.Text
+  bodyHash         String
+  status           CommunityContentStatus @default(PUBLISHED)
+  isPinned         Boolean                @default(false)
+  isLocked         Boolean                @default(false)
+  replyCount       Int                    @default(0)
+  reactionCount    Int                    @default(0)
+  mentionedUserIds String[]               @default([])
+  editedAt         DateTime?
+  deletedAt        DateTime?
+  deletedById      String?
+  moderatedAt      DateTime?
+  moderatedById    String?
+  moderationLabel  String?
+  moderationNote   String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  replies   CommunityReply[]
+  reactions CommunityReaction[]
+  reports   CommunityReport[]
+
+  @@index([channelId, status, isPinned, createdAt, id])
+  @@index([channelId, createdAt, id])
+  @@index([authorId, createdAt])
+  @@index([status, createdAt])
+  @@index([bodyHash, authorId, createdAt])
+}
+
+model CommunityReply {
+  id               String                 @id @default(uuid())
+  post             CommunityPost          @relation(fields: [postId], references: [id], onDelete: Cascade)
+  postId           String
+  channel          CommunityChannel       @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channelId        String
+  parentReply      CommunityReply?        @relation("CommunityReplyThread", fields: [parentReplyId], references: [id], onDelete: SetNull)
+  parentReplyId    String?
+  childReplies     CommunityReply[]       @relation("CommunityReplyThread")
+  author           User?                  @relation("CommunityReplyAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  authorId         String?
+  body             String                 @db.Text
+  bodyHash         String
+  status           CommunityContentStatus @default(PUBLISHED)
+  reactionCount    Int                    @default(0)
+  mentionedUserIds String[]               @default([])
+  editedAt         DateTime?
+  deletedAt        DateTime?
+  deletedById      String?
+  moderatedAt      DateTime?
+  moderatedById    String?
+  moderationLabel  String?
+  moderationNote   String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  reactions CommunityReaction[]
+  reports   CommunityReport[]
+
+  @@index([postId, status, createdAt, id])
+  @@index([channelId, status, createdAt])
+  @@index([authorId, createdAt])
+  @@index([bodyHash, authorId, createdAt])
+}
+
+model CommunityReaction {
+  id         String          @id @default(uuid())
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  targetType String // 'POST' | 'REPLY'
+  post       CommunityPost?  @relation(fields: [postId], references: [id], onDelete: Cascade)
+  postId     String?
+  reply      CommunityReply? @relation(fields: [replyId], references: [id], onDelete: Cascade)
+  replyId    String?
+  emoji      String // Allowlisted key: LIKE | HELPFUL | INSIGHTFUL | DISCIPLINED | SUPPORT
+  createdAt  DateTime        @default(now())
+
+  @@unique([userId, postId, emoji], name: "uniq_user_post_reaction")
+  @@unique([userId, replyId, emoji], name: "uniq_user_reply_reaction")
+  @@index([postId, emoji])
+  @@index([replyId, emoji])
+}
+
+model CommunityReport {
+  id               String                  @id @default(uuid())
+  reporter         User?                   @relation("CommunityReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  reporterId       String?
+  targetType       String // 'POST' | 'REPLY'
+  post             CommunityPost?          @relation(fields: [postId], references: [id], onDelete: Cascade)
+  postId           String?
+  reply            CommunityReply?         @relation(fields: [replyId], references: [id], onDelete: Cascade)
+  replyId          String?
+  category         CommunityReportCategory
+  details          String?                 @db.VarChar(500)
+  status           CommunityReportStatus   @default(OPEN)
+  resolvedBy       User?                   @relation("CommunityReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolvedById     String?
+  resolvedAt       DateTime?
+  resolutionAction String?
+  resolutionNote   String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  @@index([status, createdAt])
+  @@index([reporterId, createdAt])
+  @@index([postId])
+  @@index([replyId])
+}
+
+model CommunityModerationAction {
+  id           String   @id @default(uuid())
+  actor        User?    @relation("CommunityModActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorId      String?
+  actorRole    String
+  actionType   String
+  targetType   String
+  targetId     String
+  targetUser   User?    @relation("CommunityModTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetUserId String?
+  reason       String?
+  internalNote String?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([targetType, targetId])
+}
+
+model CommunityMute {
+  id           String    @id @default(uuid())
+  user         User      @relation("CommunityMuteUser", fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  mutedBy      User?     @relation("CommunityMuteActor", fields: [mutedById], references: [id], onDelete: SetNull)
+  mutedById    String?
+  reason       String
+  internalNote String?
+  expiresAt    DateTime?
+  isActive     Boolean   @default(true)
+  unmutedAt    DateTime?
+  unmutedById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([userId, isActive, expiresAt])
+}
+
+model CommunityBlock {
+  id        String   @id @default(uuid())
+  blocker   User     @relation("CommunityBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockerId String
+  blocked   User     @relation("CommunityBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  blockedId String
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@index([blockerId])
+  @@index([blockedId])
+}
+
+model CommunityChannelMute {
+  id         String           @id @default(uuid())
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  channel    CommunityChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channelId  String
+  mutedUntil DateTime?
+  createdAt  DateTime         @default(now())
+
+  @@unique([userId, channelId])
+  @@index([userId])
+}
+
+model CommunityReadState {
+  id             String           @id @default(uuid())
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  channel        CommunityChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channelId      String
+  lastReadAt     DateTime         @default(now())
+  lastReadPostId String?
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([userId, channelId])
+  @@index([userId])
 }

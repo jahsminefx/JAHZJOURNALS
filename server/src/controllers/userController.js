@@ -433,6 +433,16 @@ const deleteUserAccount = async (req, res) => {
     }
 
     // Database deletion (Prisma handles cascading)
+    // Reserve community username & disconnect active Community streams before user deletion
+    try {
+      const { reserveUsernameOnAccountDeletion } = require('../services/community/communityIdentityService');
+      const { disconnectUserStreams } = require('../services/community/communityRealtimeService');
+      await reserveUsernameOnAccountDeletion(user.id, prisma);
+      disconnectUserStreams(user.id, 'ACCOUNT_DELETED');
+    } catch (err) {
+      console.warn(`Community cleanup warning during account deletion: ${err.message}`);
+    }
+
     await prisma.user.delete({ where: { id: user.id } });
 
     res.cookie('jwt', '', {

@@ -156,6 +156,66 @@ const requireCohortDiscussionsEnabled = (req, res, next) => {
   return next();
 };
 
+const parseCommunityAllowlist = () => String(process.env.COMMUNITY_ALLOWLIST || '')
+  .split(',')
+  .map((item) => item.trim().toLowerCase())
+  .filter(Boolean);
+
+const getCommunityEnvMode = () => {
+  const raw = normalizeFlagValue(process.env.COMMUNITY_ENABLED);
+  if (raw === 'false' || raw === '0') return 'DISABLED';
+  if (raw === 'true' || raw === '1') return 'ENABLED';
+  if (raw === 'admin_only' || raw === 'staging' || raw === 'allowlist') return 'ALLOWLIST';
+  return 'UNSET_DEFAULT_OFF';
+};
+
+/**
+ * Synchronous check for Community feature flag based on env (+ optional runtime DB config value).
+ * Disabled by default until explicitly enabled via COMMUNITY_ENABLED=true or Super Admin SystemConfig.
+ */
+const isCommunityEnabled = (user = null, runtimeConfig = null) => {
+  const raw = normalizeFlagValue(process.env.COMMUNITY_ENABLED);
+
+  // Hard env kill-switch takes absolute precedence
+  if (raw === 'false' || raw === '0') {
+    return false;
+  }
+
+  if (raw === 'true' || raw === '1') {
+    if (runtimeConfig && runtimeConfig.enabled === false) {
+      return false;
+    }
+    return true;
+  }
+
+  if (raw === 'admin_only' || raw === 'staging' || raw === 'allowlist') {
+    if (!user) return false;
+    const role = String(user.role || '').toUpperCase();
+    if (role === 'SUPER_ADMIN') return true;
+    const allowlist = parseCommunityAllowlist();
+    const userId = String(user.id || '').trim().toLowerCase();
+    const userEmail = String(user.email || '').trim().toLowerCase();
+    if (allowlist.length > 0 && ((userId && allowlist.includes(userId)) || (userEmail && allowlist.includes(userEmail)))) {
+      return true;
+    }
+    return false;
+  }
+
+  // Default when env is unset: disabled unless Super Admin explicitly turned on runtimeConfig.enabled === true
+  if (runtimeConfig && runtimeConfig.enabled === true) {
+    return true;
+  }
+
+  return false;
+};
+
+const getCommunityFlagStatus = (user = null, runtimeConfig = null) => ({
+  envMode: getCommunityEnvMode(),
+  runtimeEnabled: Boolean(runtimeConfig?.enabled === true),
+  enabled: isCommunityEnabled(user, runtimeConfig),
+  allowlistCount: parseCommunityAllowlist().length,
+});
+
 module.exports = {
   getAccountTransactionsFlagMode,
   isAccountTransactionsEnabled,
@@ -168,4 +228,8 @@ module.exports = {
   isCohortDiscussionsEnabled,
   getCohortDiscussionsFlagStatus,
   requireCohortDiscussionsEnabled,
+  parseCommunityAllowlist,
+  getCommunityEnvMode,
+  isCommunityEnabled,
+  getCommunityFlagStatus,
 };

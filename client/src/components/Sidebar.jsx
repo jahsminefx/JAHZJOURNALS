@@ -3,7 +3,7 @@ import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { 
   Home, LineChart, Briefcase, PlusCircle, Calculator, Compass, Settings, 
   LogOut, Wallet, ShieldCheck, Layers, Sparkles, User as UserIcon, X, 
-  ChevronLeft, ChevronRight, HelpCircle, Bell, Tag, CalendarCheck, Calendar, Users, Cloud, GraduationCap, Headphones
+  ChevronLeft, ChevronRight, HelpCircle, Bell, Tag, CalendarCheck, Calendar, Users, Cloud, GraduationCap, Headphones, MessageSquare
 } from 'lucide-react';
 
 import toast from 'react-hot-toast';
@@ -144,6 +144,7 @@ const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
       ? [{ name: 'Mentor Workspace', path: '/mentor-workspace', icon: Users, prefix: '/mentor-workspace' }]
       : []),
     { name: 'My Academies', path: '/student-cohorts', icon: GraduationCap, prefix: '/student-cohorts' },
+    { name: 'Community', path: '/community', icon: MessageSquare, prefix: '/community' },
     { name: 'Offers & Promos', path: '/promotions', icon: Tag, prefix: '/promotions' },
     { name: 'Notifications', path: '/notifications', icon: Bell },
     { name: 'Upgrade Plan', path: '/pricing', icon: Sparkles },

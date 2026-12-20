@@ -41,6 +41,7 @@ import { loadSettings, saveSettings, fetchAndSyncSettings } from '../utils/setti
 import AiUsageDashboard from '../components/settings/AiUsageDashboard';
 import StrategySettings from '../components/settings/StrategySettings';
 import NotificationPreferencesPanel from '../components/settings/NotificationPreferencesPanel';
+import CommunityIdentitySettingsCard from '../components/settings/CommunityIdentitySettingsCard';
 import { useConsent } from '../context/ConsentProvider';
 import { getConsentTimestamp } from '../utils/consentService';
 import {
@@ -632,6 +633,7 @@ const Settings = () => {
   };
 
   const renderProfile = () => (
+    <div className="space-y-5">
     <form onSubmit={handleProfileSave} className="space-y-5">
       <SettingsCard
         title="Profile Settings"
@@ -717,6 +719,8 @@ const Settings = () => {
         </div>
       </SettingsCard>
     </form>
+    <CommunityIdentitySettingsCard />
+    </div>
   );
 
   const renderTrading = () => (

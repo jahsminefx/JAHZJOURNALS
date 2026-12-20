@@ -155,6 +155,18 @@ const CATEGORY_ORDER = [
     description: 'Student shared trades, assignment submissions, and cohort join/leave alerts for mentors.',
   },
   {
+    key: 'community',
+    section: 'CORE',
+    label: 'Community Replies & Mentions',
+    description: 'Replies to your Community posts and direct @username mentions. Never sent for every new post.',
+  },
+  {
+    key: 'community_moderation',
+    section: 'CORE',
+    label: 'Community Safety & Moderation Updates',
+    description: 'Updates on moderation actions affecting your content or reports you submitted.',
+  },
+  {
     key: 'admin_operations',
     section: 'ADMIN_OPS',
     label: 'Super Admin & Platform Operations',

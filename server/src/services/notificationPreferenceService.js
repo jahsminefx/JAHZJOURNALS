@@ -19,6 +19,8 @@ const NOTIFICATION_CATEGORIES = {
   COHORT_MESSAGES: 'cohort_messages',
   COHORT_DISCUSSIONS: 'cohort_discussions',
   COHORT_MENTOR_ACTIVITY: 'cohort_mentor_activity',
+  COMMUNITY: 'community',
+  COMMUNITY_MODERATION: 'community_moderation',
   ADMIN_OPERATIONS: 'admin_operations',
   MARKETING_UPDATES: 'marketing_updates',
 };
@@ -82,6 +84,16 @@ const CATEGORY_METADATA = {
   [NOTIFICATION_CATEGORIES.COHORT_MENTOR_ACTIVITY]: {
     label: 'Mentor Roster, Trade Shares & Submissions',
     description: 'Student shared trades, assignment submissions, and cohort join/leave updates for mentors.',
+    defaults: { inApp: true, push: false, email: false },
+  },
+  [NOTIFICATION_CATEGORIES.COMMUNITY]: {
+    label: 'Community Replies & Mentions',
+    description: 'Replies to your Community posts and direct @username mentions. Never sent for every new post.',
+    defaults: { inApp: true, push: true, email: false },
+  },
+  [NOTIFICATION_CATEGORIES.COMMUNITY_MODERATION]: {
+    label: 'Community Safety & Moderation Updates',
+    description: 'Updates on moderation actions affecting your content or reports you submitted.',
     defaults: { inApp: true, push: false, email: false },
   },
   [NOTIFICATION_CATEGORIES.ADMIN_OPERATIONS]: {

@@ -86,6 +86,9 @@ const PromotionDetailPage = lazyWithRetry(() => import('./pages/PromotionDetailP
 const MentorDashboard = lazyWithRetry(() => import('./pages/MentorDashboard'));
 const JoinCohortPage = lazyWithRetry(() => import('./pages/JoinCohortPage'));
 const StudentCohortsPage = lazyWithRetry(() => import('./pages/StudentCohortsPage'));
+const CommunityHomePage = lazyWithRetry(() => import('./pages/community/CommunityHomePage'));
+const CommunityProfilePage = lazyWithRetry(() => import('./pages/community/CommunityProfilePage'));
+const CommunityModerationPage = lazyWithRetry(() => import('./pages/community/CommunityModerationPage'));
 
 const AiHubPage = lazyWithRetry(() => import('./pages/ai/AiHubPage'));
 const AiTradeReviewsPage = lazyWithRetry(() => import('./pages/ai/AiTradeReviewsPage'));
@@ -208,6 +211,10 @@ function App() {
                 <Route path="/promotions/:id" element={<PromotionDetailPage />} />
                 <Route path="/student-cohorts" element={<StudentCohortsPage />} />
                 <Route path="/my-cohorts" element={<StudentCohortsPage />} />
+                <Route path="/community" element={<CommunityHomePage />} />
+                <Route path="/community/moderation" element={<CommunityModerationPage isAdminShell={false} />} />
+                <Route path="/community/:channelSlug" element={<CommunityHomePage />} />
+                <Route path="/u/:username" element={<CommunityProfilePage />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/support" element={<Support />} />
 
@@ -241,6 +248,7 @@ function App() {
                   <Route path="blog" element={<BlogManagement />} />
                   <Route path="blog/new" element={<BlogEditorPage />} />
                   <Route path="blog/edit/:id" element={<BlogEditorPage />} />
+                  <Route path="community" element={<CommunityModerationPage isAdminShell={true} />} />
                 </Route>
                 <Route element={<AdminRoute allowedRoles={['SUPER_ADMIN']} />}>
                   <Route path="platform/:tab?" element={<PlatformSettingsHub />} />

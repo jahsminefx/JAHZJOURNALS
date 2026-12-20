@@ -154,6 +154,8 @@ app.use('/api/daily-reviews', require('./routes/dailyReviewRoutes'));
 app.use('/api/shared', require('./routes/socialShareRoutes'));
 app.use('/api/ai', require('./routes/aiRoutes'));
 app.use('/api/mentors', require('./routes/mentorRoutes'));
+app.use('/api/community', require('./routes/communityRoutes'));
+app.use('/api/admin/community', require('./routes/adminCommunityRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/subscriptions', require('./routes/subscriptionRoutes'));
 app.use('/api/promotions', require('./routes/traderPromotionRoutes'));
