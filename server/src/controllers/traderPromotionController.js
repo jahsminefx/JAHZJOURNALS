@@ -182,13 +182,18 @@ const getPromotionDetails = async (req, res) => {
       }
     });
 
-    if (!promotion || (promotion.requiresInvite && promotion.slug !== id)) {
+    if (!promotion) {
       return res.status(404).json({ message: 'Promotion not found.' });
     }
 
     const previousRedemption = await prisma.subscriptionHistory.findFirst({
       where: { userId, promotionId: promotion.id, source: 'PROMOTION' }
     });
+
+    const isStaff = ['SUPER_ADMIN', 'ADMIN'].includes(req.user.role);
+    if (promotion.requiresInvite && !previousRedemption && !isStaff) {
+      return res.status(404).json({ message: 'Promotion not found.' });
+    }
 
     let status = 'ACTIVE';
     if (previousRedemption) {

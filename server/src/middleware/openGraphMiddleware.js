@@ -1,4 +1,5 @@
 const prisma = require('../config/prisma');
+const { extractLocalScreenshotPath } = require('../controllers/socialShareController');
 
 const CRAWLER_USER_AGENTS = /facebookexternalhit|twitterbot|whatsapp|telegrambot|linkedinbot|discordbot|slackbot|bingbot|googlebot/i;
 
@@ -42,9 +43,14 @@ const handleSharedOpenGraphMeta = async (req, res, next) => {
       const title = escapeHtml(`${t.pair} ${t.direction} Trade Result — JAHZJOURNALS`);
       const pnlFormatted = `${t.profitLossAmount >= 0 ? '+' : ''}${t.tradingAccount?.currency === 'NGN' ? '₦' : t.tradingAccount?.currency === 'GBP' ? '£' : t.tradingAccount?.currency === 'EUR' ? '€' : '$'}${Math.abs(t.profitLossAmount).toLocaleString()} ${t.tradingAccount?.currency || 'USD'}`;
       const description = escapeHtml(`Result: ${t.result} | P/L: ${pnlFormatted} | Pips: ${t.pips || 0} | R:R: 1:${t.riskRewardRatio || 0}. Verified trade result tracked with JAHZJOURNALS.`);
-      const image = (sharedTrade.includeScreenshot && t.screenshots[0]?.imageUrl)
-        ? escapeHtml(t.screenshots[0].imageUrl)
-        : escapeHtml(`${req.protocol}://${req.get('host')}/assets/jahzjournals-social-banner.png`);
+      const rawScreenshotUrl = sharedTrade.includeScreenshot ? t.screenshots[0]?.imageUrl : null;
+      const isLocalShot = Boolean(extractLocalScreenshotPath(rawScreenshotUrl));
+      const safeImageUrl = rawScreenshotUrl
+        ? (isLocalShot
+            ? `${req.protocol}://${req.get('host')}/api/shared/trade/${encodeURIComponent(shareToken)}/screenshot`
+            : rawScreenshotUrl)
+        : `${req.protocol}://${req.get('host')}/assets/jahzjournals-social-banner.png`;
+      const image = escapeHtml(safeImageUrl);
       const canonicalOgUrl = escapeHtml(`${req.protocol}://${req.get('host')}${req.originalUrl}`);
 
       if (isCrawler) {

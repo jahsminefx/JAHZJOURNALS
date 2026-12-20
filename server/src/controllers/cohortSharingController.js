@@ -1451,6 +1451,33 @@ const markFeedItemRead = async (req, res) => {
     }
 
     if (itemType === 'TRADE_SHARE') {
+      const shareItem = await prisma.cohortTradeShare.findUnique({
+        where: { id: itemId },
+        select: {
+          id: true,
+          mentorGroupId: true,
+          mentorGroup: { select: { mentorId: true } },
+        },
+      });
+      if (!shareItem) {
+        return res.status(404).json({ message: 'Shared trade item not found.' });
+      }
+      const isStaffOrMentor =
+        req.user.role === 'SUPER_ADMIN' || shareItem.mentorGroup?.mentorId === req.user.id;
+      if (!isStaffOrMentor) {
+        const activeMember = await prisma.mentorStudent.findFirst({
+          where: {
+            mentorGroupId: shareItem.mentorGroupId,
+            studentId: req.user.id,
+            status: 'ACTIVE',
+          },
+          select: { id: true },
+        });
+        if (!activeMember) {
+          return res.status(403).json({ message: 'You are not authorized to access this cohort item.' });
+        }
+      }
+
       await prisma.cohortFeedReadState.upsert({
         where: {
           userId_itemType_tradeShareId: {
@@ -1467,6 +1494,33 @@ const markFeedItemRead = async (req, res) => {
         },
       });
     } else {
+      const announcementItem = await prisma.cohortAnnouncement.findUnique({
+        where: { id: itemId },
+        select: {
+          id: true,
+          mentorGroupId: true,
+          mentorGroup: { select: { mentorId: true } },
+        },
+      });
+      if (!announcementItem) {
+        return res.status(404).json({ message: 'Cohort announcement not found.' });
+      }
+      const isStaffOrMentor =
+        req.user.role === 'SUPER_ADMIN' || announcementItem.mentorGroup?.mentorId === req.user.id;
+      if (!isStaffOrMentor) {
+        const activeMember = await prisma.mentorStudent.findFirst({
+          where: {
+            mentorGroupId: announcementItem.mentorGroupId,
+            studentId: req.user.id,
+            status: 'ACTIVE',
+          },
+          select: { id: true },
+        });
+        if (!activeMember) {
+          return res.status(403).json({ message: 'You are not authorized to access this cohort item.' });
+        }
+      }
+
       await prisma.cohortFeedReadState.upsert({
         where: {
           userId_itemType_announcementId: {
@@ -2030,7 +2084,12 @@ const shareStudentTradeWithCohort = async (req, res) => {
     try {
       membership = await assertActiveStudentInCohort(groupId, studentId);
     } catch (authErr) {
-      return res.status(authErr.statusCode || 403).json({ message: authErr.message });
+      const status = Number.isInteger(authErr?.statusCode) && authErr.statusCode >= 400 && authErr.statusCode < 500
+        ? authErr.statusCode
+        : 500;
+      return res.status(status).json({
+        message: status < 500 ? authErr.message : 'Unable to verify cohort membership.',
+      });
     }
 
     // Verify student owns the trade
@@ -2161,7 +2220,12 @@ const updateStudentTradeShare = async (req, res) => {
     try {
       await assertActiveStudentInCohort(existing.mentorGroupId, req.user.id);
     } catch (authErr) {
-      return res.status(authErr.statusCode || 403).json({ message: authErr.message });
+      const status = Number.isInteger(authErr?.statusCode) && authErr.statusCode >= 400 && authErr.statusCode < 500
+        ? authErr.statusCode
+        : 500;
+      return res.status(status).json({
+        message: status < 500 ? authErr.message : 'Unable to verify cohort membership.',
+      });
     }
 
     const cleanNote = note !== undefined ? String(note || '').trim() || null : existing.note;

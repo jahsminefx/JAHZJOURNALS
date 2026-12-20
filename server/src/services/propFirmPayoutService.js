@@ -4,6 +4,7 @@ const { isAccountTransactionsEnabled } = require('../config/featureFlags');
 const { ensureOpeningBalanceBaseline } = require('./accountTransactionService');
 const { reconcileAccountBalance } = require('./accountBalanceService');
 const { roundMoney } = require('../utils/accountLedgerMath');
+const { sanitizeExternalUrl } = require('../utils/urlValidation');
 
 /**
  * List all payouts for a prop firm account
@@ -154,6 +155,10 @@ async function requestPayout(tradingAccountId, userId, payload) {
  * Update payout status (e.g. approve, mark paid, reject, or upload certificate)
  */
 async function updatePayout(payoutId, userId, payload) {
+  const safeCertificateUrl = payload?.certificateUrl !== undefined
+    ? sanitizeExternalUrl(payload.certificateUrl, { allowRelative: false, fieldName: 'Certificate URL' })
+    : undefined;
+
   let metaForNotification = null;
   const updated = await prisma.$transaction(async (tx) => {
     const existing = await tx.propFirmPayout.findFirst({
@@ -186,7 +191,7 @@ async function updatePayout(payoutId, userId, payload) {
         ...(payload.scheduledDate && { scheduledDate: new Date(payload.scheduledDate) }),
         ...(payload.processedDate && { processedDate: new Date(payload.processedDate) }),
         ...(payload.transactionReference && { transactionReference: payload.transactionReference }),
-        ...(payload.certificateUrl && { certificateUrl: payload.certificateUrl }),
+        ...(safeCertificateUrl !== undefined && { certificateUrl: safeCertificateUrl }),
         ...(payload.notes && { notes: payload.notes }),
       },
     });

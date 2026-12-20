@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../utils/api';
+import { useAuth } from '../../context/useAuth';
 import toast from 'react-hot-toast';
 import {
   BookOpen, Plus, Search, Filter, Eye, Star, Edit, Trash2,
@@ -10,6 +11,8 @@ import {
 import { FormSelect } from '../../components/common/CustomSelect';
 
 const BlogManagement = () => {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const navigate = useNavigate();
 
   const [metrics, setMetrics] = useState(null);
@@ -150,15 +153,17 @@ const BlogManagement = () => {
           >
             <RefreshCw size={16} />
           </button>
-          <button
-            onClick={handleDispatchUnreadReminders}
-            disabled={dispatchingReminders}
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-lg border border-border bg-surface hover:bg-surface-muted text-foreground text-xs sm:text-sm font-semibold transition disabled:opacity-50"
-            title="Dispatch browser push reminders for unread articles to traders"
-          >
-            <Bell size={16} className={dispatchingReminders ? 'animate-bounce text-emerald-400 shrink-0' : 'text-emerald-400 shrink-0'} />
-            <span>{dispatchingReminders ? 'Dispatching...' : 'Remind Unread'}</span>
-          </button>
+          {isSuperAdmin && (
+            <button
+              onClick={handleDispatchUnreadReminders}
+              disabled={dispatchingReminders}
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-lg border border-border bg-surface hover:bg-surface-muted text-foreground text-xs sm:text-sm font-semibold transition disabled:opacity-50"
+              title="Dispatch browser push reminders for unread articles to traders"
+            >
+              <Bell size={16} className={dispatchingReminders ? 'animate-bounce text-emerald-400 shrink-0' : 'text-emerald-400 shrink-0'} />
+              <span>{dispatchingReminders ? 'Dispatching...' : 'Remind Unread'}</span>
+            </button>
+          )}
           <Link
             to="/admin/blog/new"
             className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-lg bg-emerald-500 text-gray-950 font-bold text-xs sm:text-sm hover:bg-emerald-400 transition shadow-lg shadow-emerald-500/10"
@@ -415,13 +420,15 @@ const BlogManagement = () => {
                       >
                         <Edit size={15} />
                       </Link>
-                      <button
-                        onClick={() => setDeleteModal({ open: true, article, loading: false })}
-                        title="Delete article"
-                        className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center border border-border text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition"
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      {isSuperAdmin && (
+                        <button
+                          onClick={() => setDeleteModal({ open: true, article, loading: false })}
+                          title="Delete article"
+                          className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center border border-border text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -566,13 +573,15 @@ const BlogManagement = () => {
                             <Edit size={16} />
                           </Link>
 
-                          <button
-                            onClick={() => setDeleteModal({ open: true, article, loading: false })}
-                            title="Delete article"
-                            className="p-1.5 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                          {isSuperAdmin && (
+                            <button
+                              onClick={() => setDeleteModal({ open: true, article, loading: false })}
+                              title="Delete article"
+                              className="p-1.5 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

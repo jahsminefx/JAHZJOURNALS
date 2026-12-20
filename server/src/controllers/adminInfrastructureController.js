@@ -2,6 +2,7 @@ const prisma = require('../config/prisma');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
+const { logAudit } = require('../services/auditService');
 
 // We cache metrics slightly to prevent DDOSing if multiple admins hold dashboards open.
 let _cachedMetrics = null;
@@ -104,6 +105,14 @@ const dismissErrorLog = async (req, res) => {
         } else {
             _dismissedLogs.add(Number(id) || id);
         }
+        await logAudit({
+          adminId: req.user.id,
+          action: 'DISMISS_INFRASTRUCTURE_ERROR_LOG',
+          resource: 'InfrastructureErrorLog',
+          resourceId: String(id),
+          newValue: JSON.stringify({ logId: id }),
+          ipAddress: req.ip,
+        });
         res.json({ success: true, message: 'Log dismissed successfully' });
     } catch (e) {
         res.status(500).json({ message: 'Failed to dismiss log' });

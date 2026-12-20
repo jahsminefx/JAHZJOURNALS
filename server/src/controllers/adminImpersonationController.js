@@ -9,7 +9,7 @@ const generateToken = require('../utils/generateToken');
 const impersonateUser = async (req, res) => {
     try {
         const targetUserId = req.params.id;
-        const { reason } = req.body;
+        const { reason } = req.body || {};
 
         if (!reason || typeof reason !== 'string' || !reason.trim()) {
             return res.status(400).json({ message: 'A structured Audit Reason is required to impersonate a user.' });
@@ -91,7 +91,8 @@ const revertImpersonation = async (req, res) => {
             !admin ||
             admin.isDisabled ||
             admin.role !== 'SUPER_ADMIN' ||
-            (req.user.impersonatorTokenVersion !== undefined && admin.tokenVersion !== req.user.impersonatorTokenVersion);
+            req.user.impersonatorTokenVersion === undefined ||
+            admin.tokenVersion !== req.user.impersonatorTokenVersion;
 
         if (invalidAdminSession) {
             res.cookie('jwt', '', { ...getClearCookieOptions() });

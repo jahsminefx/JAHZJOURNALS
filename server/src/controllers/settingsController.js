@@ -90,6 +90,16 @@ const updateSettingsSection = async (req, res, sectionFields) => {
       return res.status(400).json({ message: 'No valid settings provided to update.' });
     }
 
+    if (dataToUpdate.defaultTradingAccountId) {
+      const ownedAccount = await prisma.tradingAccount.findFirst({
+        where: { id: dataToUpdate.defaultTradingAccountId, userId: req.user.id },
+        select: { id: true },
+      });
+      if (!ownedAccount) {
+        return res.status(400).json({ message: 'Selected default trading account does not belong to you.' });
+      }
+    }
+
     const settings = await prisma.userSettings.upsert({
       where: { userId: req.user.id },
       update: dataToUpdate,

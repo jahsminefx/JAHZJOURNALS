@@ -20,6 +20,9 @@ const {
   notifyMentorRosterEvent,
 } = require('../services/cohortNotificationService');
 const { sendEmail } = require('../services/emailService');
+const notificationService = require('../services/communications/notificationService');
+const { getCanonicalPublicAppUrl } = require('../utils/publicAppUrl');
+const { sanitizeExternalUrl } = require('../utils/urlValidation');
 const { getPaystackSecret, resolveClientUrl } = require('./subscriptionController');
 const { logAudit } = require('../services/auditService');
 
@@ -80,19 +83,23 @@ const createGroup = async (req, res) => {
       ? allowedPairs.split(',').map(p => p.trim().toUpperCase()).filter(Boolean)
       : [];
 
+    const safeLogoUrl = sanitizeExternalUrl(logoUrl, { allowRelative: true, fieldName: 'Logo URL' });
+    const safeTelegramLink = sanitizeExternalUrl(telegramLink, { allowRelative: false, fieldName: 'Telegram Link' });
+    const safeDiscordLink = sanitizeExternalUrl(discordLink, { allowRelative: false, fieldName: 'Discord Link' });
+
     const group = await prisma.mentorGroup.create({
       data: {
         mentorId: req.user.id,
         name: name.trim(),
         description: description?.trim() || null,
-        logoUrl: logoUrl?.trim() || null,
+        logoUrl: safeLogoUrl,
         academyName: academyName?.trim() || null,
         benefits: cleanBenefits,
         targetMarkets: targetMarkets?.trim() || null,
         skillLevel: skillLevel?.trim() || null,
         duration: duration?.trim() || null,
-        telegramLink: telegramLink?.trim() || null,
-        discordLink: discordLink?.trim() || null,
+        telegramLink: safeTelegramLink,
+        discordLink: safeDiscordLink,
         customBadge: customBadge?.trim() || null,
         sessionSchedule: sessionSchedule !== undefined ? sessionSchedule?.trim() || null : null,
         isPaid: Boolean(isPaid),
@@ -111,6 +118,9 @@ const createGroup = async (req, res) => {
 
     res.status(201).json(group);
   } catch (error) {
+    if (error?.statusCode === 400) {
+      return res.status(400).json({ message: error.message });
+    }
     console.error('createGroup error:', error);
     res.status(500).json({ message: 'Unable to create cohort.' });
   }
@@ -149,19 +159,29 @@ const updateGroup = async (req, res) => {
 
     const nextSchedule = sessionSchedule !== undefined ? sessionSchedule?.trim() || null : group.sessionSchedule;
 
+    const nextLogoUrl = logoUrl !== undefined
+      ? sanitizeExternalUrl(logoUrl, { allowRelative: true, fieldName: 'Logo URL' })
+      : group.logoUrl;
+    const nextTelegramLink = telegramLink !== undefined
+      ? sanitizeExternalUrl(telegramLink, { allowRelative: false, fieldName: 'Telegram Link' })
+      : group.telegramLink;
+    const nextDiscordLink = discordLink !== undefined
+      ? sanitizeExternalUrl(discordLink, { allowRelative: false, fieldName: 'Discord Link' })
+      : group.discordLink;
+
     const updated = await prisma.mentorGroup.update({
       where: { id: groupId },
       data: {
         name: name !== undefined ? name.trim() : group.name,
         description: description !== undefined ? description?.trim() || null : group.description,
-        logoUrl: logoUrl !== undefined ? logoUrl?.trim() || null : group.logoUrl,
+        logoUrl: nextLogoUrl,
         academyName: academyName !== undefined ? academyName?.trim() || null : group.academyName,
         benefits: cleanBenefits,
         targetMarkets: targetMarkets !== undefined ? targetMarkets?.trim() || null : group.targetMarkets,
         skillLevel: skillLevel !== undefined ? skillLevel?.trim() || null : group.skillLevel,
         duration: duration !== undefined ? duration?.trim() || null : group.duration,
-        telegramLink: telegramLink !== undefined ? telegramLink?.trim() || null : group.telegramLink,
-        discordLink: discordLink !== undefined ? discordLink?.trim() || null : group.discordLink,
+        telegramLink: nextTelegramLink,
+        discordLink: nextDiscordLink,
         customBadge: customBadge !== undefined ? customBadge?.trim() || null : group.customBadge,
         sessionSchedule: nextSchedule,
         isPaid: isPaid !== undefined ? Boolean(isPaid) : group.isPaid,
@@ -194,6 +214,9 @@ const updateGroup = async (req, res) => {
 
     res.json(updated);
   } catch (error) {
+    if (error?.statusCode === 400) {
+      return res.status(400).json({ message: error.message });
+    }
     console.error('updateGroup error:', error);
     res.status(500).json({ message: 'Failed to update cohort.' });
   }
@@ -576,7 +599,7 @@ const inviteStudent = async (req, res) => {
     }
 
     // Send invitation email
-    const clientUrl = resolveClientUrl(req);
+    const clientUrl = getCanonicalPublicAppUrl();
     const inviteUrl = `${clientUrl}/cohorts/join/${groupId}?token=${token}`;
 
     const emailSubject = `Invitation to join ${group.academyName || group.name} on JAHZJOURNALS`;
@@ -678,7 +701,7 @@ const resendInvitation = async (req, res) => {
       data: { status: 'PENDING', expiresAt, updatedAt: new Date() }
     });
 
-    const clientUrl = resolveClientUrl(req);
+    const clientUrl = getCanonicalPublicAppUrl();
     const inviteUrl = `${clientUrl}/cohorts/join/${invitation.mentorGroupId}?token=${updated.token}`;
 
     sendEmail({

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
+import { useAuth } from '../../context/useAuth';
 import toast from 'react-hot-toast';
 import { dialog } from '../common/dialog';
 import { X, Save, Trash2, Archive, Calendar, Users, Eye, Anchor, Crown, Zap, Activity } from 'lucide-react';
@@ -7,6 +8,8 @@ import { format } from 'date-fns';
 import { FormSelect } from '../common/CustomSelect';
 
 const PromotionModal = ({ promotionId, onClose, onMutate }) => {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [formData, setFormData] = useState({
     name: '', slug: '', description: '', planGranted: 'STARTER', applicablePlans: ['STARTER', 'PRO'], category: 'MARKETING',
     discountType: 'PERCENTAGE_DISCOUNT', discountPercent: '50',
@@ -46,6 +49,7 @@ const PromotionModal = ({ promotionId, onClose, onMutate }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!isSuperAdmin) return;
     try {
       setSaving(true);
       const payload = {
@@ -353,16 +357,24 @@ const PromotionModal = ({ promotionId, onClose, onMutate }) => {
               )}
             </div>
             <div className="flex flex-col-reverse sm:flex-row w-full sm:w-auto gap-3">
-              {isEditing && (
-                <button type="button" onClick={handleDelete} className="px-5 py-3 text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-500/10 rounded-xl flex items-center justify-center gap-2 font-bold transition w-full sm:w-auto">
-                   <Trash2 size={18} /> Delete Promotion
+              {isSuperAdmin ? (
+                <>
+                  {isEditing && (
+                    <button type="button" onClick={handleDelete} className="px-5 py-3 text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-500/10 rounded-xl flex items-center justify-center gap-2 font-bold transition w-full sm:w-auto">
+                       <Trash2 size={18} /> Delete Promotion
+                    </button>
+                  )}
+                  <button disabled={saving} type="submit" className="relative w-full sm:w-auto group overflow-hidden bg-emerald-500 text-gray-950 px-6 sm:px-8 py-3 rounded-xl font-black tracking-wide hover:shadow-[0_0_20px_rgba(16,185,129,0.4)] disabled:opacity-50 transition-all flex items-center justify-center gap-2">
+                     <div className="absolute inset-0 w-1/4 h-full bg-white/30 -skew-x-[30deg] -translate-x-[150%] group-hover:translate-x-[400%] transition-transform duration-700 ease-in-out" />
+                     <Save size={18} className="relative z-10" /> 
+                     <span className="relative z-10">{saving ? 'Saving...' : isEditing ? 'Save Changes' : 'Create Promotion'}</span>
+                  </button>
+                </>
+              ) : (
+                <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-xl border border-border text-sm font-semibold text-muted-foreground hover:text-foreground transition">
+                  Close (Read-Only View)
                 </button>
               )}
-              <button disabled={saving} type="submit" className="relative w-full sm:w-auto group overflow-hidden bg-emerald-500 text-gray-950 px-6 sm:px-8 py-3 rounded-xl font-black tracking-wide hover:shadow-[0_0_20px_rgba(16,185,129,0.4)] disabled:opacity-50 transition-all flex items-center justify-center gap-2">
-                 <div className="absolute inset-0 w-1/4 h-full bg-white/30 -skew-x-[30deg] -translate-x-[150%] group-hover:translate-x-[400%] transition-transform duration-700 ease-in-out" />
-                 <Save size={18} className="relative z-10" /> 
-                 <span className="relative z-10">{saving ? 'Saving...' : isEditing ? 'Save Changes' : 'Create Promotion'}</span>
-              </button>
             </div>
           </div>
 

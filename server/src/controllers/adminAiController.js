@@ -1,5 +1,41 @@
+const { z } = require('zod');
 const prisma = require('../config/prisma');
 const { logAudit } = require('../services/auditService');
+
+const AI_FEATURE_ACCESS_VALUE = z.union([
+  z.enum([
+    'EVERYONE',
+    'STARTER_AND_ABOVE',
+    'PRO_AND_ABOVE',
+    'PRO_ONLY',
+    'PRO_SYNC_ONLY',
+    'MENTORS_ONLY',
+    'MENTOR_ALL',
+    'MEGA_MENTORS_ONLY',
+    'FOUNDING_TRADERS_ONLY',
+    'DISABLED',
+  ]),
+  z.boolean(),
+]);
+
+const updateAiConfigSchema = z.object({
+  activeProvider: z.enum(['openrouter', 'openai']).optional(),
+  enabledFeatures: z.object({
+    tradeReview: AI_FEATURE_ACCESS_VALUE.optional(),
+    edgeFinder: AI_FEATURE_ACCESS_VALUE.optional(),
+    weeklyCoach: AI_FEATURE_ACCESS_VALUE.optional(),
+    visionAi: AI_FEATURE_ACCESS_VALUE.optional(),
+    chat: AI_FEATURE_ACCESS_VALUE.optional(),
+    journaling: AI_FEATURE_ACCESS_VALUE.optional(),
+    planGenerator: AI_FEATURE_ACCESS_VALUE.optional(),
+    psychology: AI_FEATURE_ACCESS_VALUE.optional(),
+    tradeCapture: AI_FEATURE_ACCESS_VALUE.optional(),
+  }).strict().optional(),
+  limits: z.object({
+    maxTokens: z.coerce.number().int().min(100).max(200000).optional(),
+    maxHourlyGlobal: z.coerce.number().int().min(1).max(1000000).optional(),
+  }).strict().optional(),
+}).strict();
 
 let queues;
 try {
@@ -186,9 +222,34 @@ const getAiConfig = async (req, res) => {
 
 const updateAiConfig = async (req, res) => {
   try {
+    const parsed = updateAiConfigSchema.safeParse(req.body || {});
+    if (!parsed.success || Object.keys(parsed.data).length === 0) {
+      return res.status(400).json({ message: 'Invalid AI configuration payload.' });
+    }
+
     const configRoot = await prisma.systemConfig.findUnique({ where: { key: 'AI_CONFIG' } });
-    const payload = req.body;
-    
+    const existingVal = (configRoot && typeof configRoot.value === 'object' && configRoot.value) || {};
+    const payload = {
+      ...existingVal,
+      ...parsed.data,
+      ...(parsed.data.enabledFeatures
+        ? {
+            enabledFeatures: {
+              ...(existingVal.enabledFeatures || {}),
+              ...parsed.data.enabledFeatures,
+            },
+          }
+        : {}),
+      ...(parsed.data.limits
+        ? {
+            limits: {
+              ...(existingVal.limits || {}),
+              ...parsed.data.limits,
+            },
+          }
+        : {}),
+    };
+
     const newConfig = await prisma.systemConfig.upsert({
       where: { key: 'AI_CONFIG' },
       update: { value: payload, updatedBy: req.user.email },

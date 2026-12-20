@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
+import { useAuth } from '../../context/useAuth';
 import toast from 'react-hot-toast';
 import { Search, Filter, Gift, Archive, Plus, Activity, Rocket, Zap, ChevronRight, BarChart2, Copy, Check } from 'lucide-react';
 import { format } from 'date-fns';
@@ -23,6 +24,8 @@ const formatPlanName = (plan) => {
 };
 
 const PromotionManagement = () => {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [metrics, setMetrics] = useState(null);
   const [promotions, setPromotions] = useState([]);
   const [total, setTotal] = useState(0);
@@ -108,22 +111,26 @@ const PromotionManagement = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-          <button
-            onClick={handleSweepExpired}
-            disabled={sweeping}
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 dark:text-amber-400 border border-amber-500/30 font-bold rounded-xl transition-all disabled:opacity-50 active:scale-95 text-xs sm:text-sm"
-            title="Force-downgrade any users whose promotions have ended back to Free"
-          >
-            <Zap size={16} className={sweeping ? 'animate-spin shrink-0' : 'shrink-0'} />
-            <span>{sweeping ? 'Sweeping...' : 'Sweep Expired'}</span>
-          </button>
-          <button
-            onClick={() => { setSelectedPromoId(null); setModalOpen(true); }}
-            className="flex-1 sm:flex-initial group relative flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black rounded-xl transition-all shadow-sm text-xs sm:text-sm"
-          >
-            <Plus size={18} className="shrink-0" />
-            <span>New Promotion</span>
-          </button>
+          {isSuperAdmin && (
+            <button
+              onClick={handleSweepExpired}
+              disabled={sweeping}
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 dark:text-amber-400 border border-amber-500/30 font-bold rounded-xl transition-all disabled:opacity-50 active:scale-95 text-xs sm:text-sm"
+              title="Force-downgrade any users whose promotions have ended back to Free"
+            >
+              <Zap size={16} className={sweeping ? 'animate-spin shrink-0' : 'shrink-0'} />
+              <span>{sweeping ? 'Sweeping...' : 'Sweep Expired'}</span>
+            </button>
+          )}
+          {isSuperAdmin && (
+            <button
+              onClick={() => { setSelectedPromoId(null); setModalOpen(true); }}
+              className="flex-1 sm:flex-initial group relative flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black rounded-xl transition-all shadow-sm text-xs sm:text-sm"
+            >
+              <Plus size={18} className="shrink-0" />
+              <span>New Promotion</span>
+            </button>
+          )}
         </div>
       </div>
 

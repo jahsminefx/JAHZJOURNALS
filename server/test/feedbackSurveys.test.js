@@ -144,6 +144,7 @@ test('User Feedback Survey System - Timing, 12h Snooze, Idempotency, Classificat
         `Bearer ${signJwt(traderUser, {
           isImpersonating: true,
           impersonatorId: superAdminUser.id,
+          impersonatorTokenVersion: superAdminUser.tokenVersion ?? 0,
         })}`
       );
     assert.equal(impersonatingRes.status, 200);

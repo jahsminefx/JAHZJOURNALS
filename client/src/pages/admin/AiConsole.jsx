@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
+import { useAuth } from '../../context/useAuth';
 import toast from 'react-hot-toast';
 import { Activity, Search, Server, Cpu, Layers, DollarSign, Settings, ShieldCheck, Zap } from 'lucide-react';
 import { format } from 'date-fns';
@@ -227,6 +228,8 @@ const ExplorerTab = () => {
 };
 
 const ConfigTab = () => {
+   const { user } = useAuth();
+   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
    const [config, setConfig] = useState(null);
    const [saving, setSaving] = useState(false);
 
@@ -235,6 +238,7 @@ const ConfigTab = () => {
    }, []);
 
    const saveConstraints = async () => {
+     if (!isSuperAdmin) return;
      try {
        setSaving(true);
        await api.put('/admin/ai/config', config);
@@ -250,12 +254,17 @@ const ConfigTab = () => {
 
    return (
      <div className="space-y-6 animate-in fade-in">
+        {!isSuperAdmin && (
+          <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs font-semibold text-amber-600 dark:text-amber-400">
+            Read-only view: Super Admin permissions are required to update global AI settings.
+          </div>
+        )}
         <div className="p-6 rounded-xl border border-border bg-surface">
            <h3 className="font-bold border-b border-border pb-4 mb-6 flex items-center gap-2"><Zap size={18} className="text-purple-500"/> AI Provider Routing</h3>
            <div className="grid sm:grid-cols-2 gap-6">
              <div className="space-y-2">
                <label className="text-xs font-bold uppercase text-muted-foreground">Primary AI Provider</label>
-               <FormSelect value={config.activeProvider} onChange={e => setConfig({ ...config, activeProvider: e.target.value })} className="w-full bg-surface-muted border border-border rounded-lg outline-none focus:border-purple-500 px-4 py-2 font-bold text-sm">
+               <FormSelect disabled={!isSuperAdmin} value={config.activeProvider} onChange={e => setConfig({ ...config, activeProvider: e.target.value })} className="w-full bg-surface-muted border border-border rounded-lg outline-none focus:border-purple-500 px-4 py-2 font-bold text-sm">
                   <option value="openrouter">OpenRouter (Recommended - Multi-Model)</option>
                   <option value="openai">OpenAI (Direct API)</option>
                </FormSelect>
@@ -279,6 +288,7 @@ const ConfigTab = () => {
                 <div key={key} className="flex flex-col gap-2 p-4 border border-border rounded-lg bg-surface-muted/30">
                    <div className="capitalize text-sm font-bold tracking-wide text-foreground">{key.replace(/([A-Z])/g, ' $1').trim()}</div>
                    <FormSelect 
+                     disabled={!isSuperAdmin}
                      value={typeof value === 'boolean' ? (value ? 'EVERYONE' : 'DISABLED') : value} 
                      onChange={e => setConfig({
                         ...config, 
@@ -303,11 +313,13 @@ const ConfigTab = () => {
            </div>
         </div>
 
-        <div className="flex justify-end">
-           <button disabled={saving} onClick={saveConstraints} className="px-6 py-2.5 bg-purple-600 text-white dark:bg-purple-500 dark:text-gray-950 font-black tracking-wide rounded-xl hover:bg-purple-500 dark:hover:bg-purple-400 disabled:opacity-50 transition">
-              {saving ? 'Saving...' : 'Save AI Settings'}
-           </button>
-        </div>
+        {isSuperAdmin && (
+          <div className="flex justify-end">
+             <button disabled={saving} onClick={saveConstraints} className="px-6 py-2.5 bg-purple-600 text-white dark:bg-purple-500 dark:text-gray-950 font-black tracking-wide rounded-xl hover:bg-purple-500 dark:hover:bg-purple-400 disabled:opacity-50 transition">
+                {saving ? 'Saving...' : 'Save AI Settings'}
+             </button>
+          </div>
+        )}
      </div>
    )
 };

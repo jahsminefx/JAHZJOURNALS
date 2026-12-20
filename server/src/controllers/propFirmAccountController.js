@@ -189,7 +189,7 @@ const addProgressSnapshot = async (req, res) => {
 
     const { evaluateAndNotifyPropFirmRisk } = require('../services/propFirmNotificationService');
     evaluateAndNotifyPropFirmRisk({
-      tradingAccountId: account.tradingAccountId,
+      tradingAccountId: req.params.id,
       userId: req.user.id,
     }).catch((e) => console.warn('[PropFirmSnapshot] Alert warning:', e.message));
 

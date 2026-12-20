@@ -524,6 +524,18 @@ const initializeSubscription = async (req, res) => {
       });
 
       if (promo) {
+        if (promo.requiresInvite) {
+          const inviteGrant = await prisma.subscriptionHistory.findFirst({
+            where: { userId: req.user.id, promotionId: promo.id },
+            select: { id: true },
+          });
+          if (!inviteGrant) {
+            return res.status(403).json({
+              message: 'This promotion is invite-only and requires a personal invitation.',
+            });
+          }
+        }
+
         const now = new Date();
         const isNotExpired = !promo.endsAt || new Date(promo.endsAt) >= now;
         const isStarted = !promo.startsAt || new Date(promo.startsAt) <= now;
@@ -817,67 +829,120 @@ const handlePaystackWebhook = async (req, res) => {
       const metadata = event.data.metadata || {};
 
       if (metadata.paymentType === 'COHORT_ENROLLMENT' && metadata.groupId && metadata.studentId) {
-        const reference = String(event.data.reference || '');
+        const reference = String(event.data.reference || '').trim();
         const paidAmount = Number(event.data.amount || 0) / 100;
-        const feePercent = 1.5;
-        const platformFeeAmount = paidAmount * (feePercent / 100);
-        const mentorPayoutAmount = paidAmount - platformFeeAmount;
         const currency = String(event.data.currency || 'NGN').toUpperCase();
 
-        await prisma.payment.upsert({
-          where: { reference },
-          update: {
-            amount: paidAmount,
-            currency,
-            provider: 'PAYSTACK',
-            status: 'SUCCESS',
-            paidAt: event.data.paid_at ? new Date(event.data.paid_at) : new Date(),
-          },
-          create: {
-            userId: metadata.studentId,
-            amount: paidAmount,
-            currency,
-            provider: 'PAYSTACK',
-            reference,
-            status: 'SUCCESS',
-            paidAt: event.data.paid_at ? new Date(event.data.paid_at) : new Date(),
-          },
-        }).catch(() => {});
+        const group = await prisma.mentorGroup.findUnique({
+          where: { id: metadata.groupId },
+          select: { id: true, price: true, currency: true },
+        });
 
-        await prisma.userSettings.upsert({
-          where: { userId: metadata.studentId },
-          update: { shareTradesWithMentor: true },
-          create: { userId: metadata.studentId, shareTradesWithMentor: true },
-        }).catch(() => {});
+        let cohortValid = Boolean(group && reference);
+        if (cohortValid && Number(group.price || 0) > 0) {
+          const groupCurrency = String(group.currency || 'NGN').toUpperCase();
+          let requiredPrice = Number(group.price || 0);
+          if (groupCurrency !== currency) {
+            if (groupCurrency === 'USD' && currency === 'NGN') {
+              const usdToNgnRate = Number(process.env.PAYSTACK_USD_NGN_RATE) || 1600;
+              requiredPrice = Math.round(requiredPrice * usdToNgnRate);
+            } else {
+              const currencyService = require('../services/fx/currencyService');
+              const fx = await currencyService.getExchangeRateDetails(groupCurrency, currency);
+              if (!fx?.rate) {
+                cohortValid = false;
+              } else {
+                requiredPrice = Math.round(requiredPrice * fx.rate * 0.98);
+              }
+            }
+          }
+          if (cohortValid && paidAmount < requiredPrice) {
+            console.warn('[Paystack Webhook] Underpaid cohort enrollment rejected:', { groupId: metadata.groupId, reference });
+            cohortValid = false;
+          }
+        }
 
-        await prisma.mentorStudent.upsert({
-          where: {
-            mentorGroupId_studentId: {
+        if (cohortValid) {
+          const [existingPayment, existingMembershipRef, existingSubscriptionRef, existingHistoryRef] = await Promise.all([
+            prisma.payment.findUnique({ where: { reference } }),
+            prisma.mentorStudent.findFirst({ where: { paymentReference: reference } }),
+            prisma.subscription.findFirst({ where: { paymentReference: reference }, select: { id: true } }),
+            prisma.subscriptionHistory.findFirst({ where: { paymentReference: reference }, select: { id: true } }),
+          ]);
+
+          if (
+            (existingPayment && existingPayment.userId !== metadata.studentId) ||
+            existingSubscriptionRef ||
+            existingHistoryRef ||
+            (existingMembershipRef &&
+              (existingMembershipRef.studentId !== metadata.studentId ||
+                existingMembershipRef.mentorGroupId !== metadata.groupId))
+          ) {
+            console.warn('[Paystack Webhook] Conflicting payment reference for cohort enrollment:', reference);
+            cohortValid = false;
+          }
+        }
+
+        if (cohortValid) {
+          const feePercent = 1.5;
+          const platformFeeAmount = paidAmount * (feePercent / 100);
+          const mentorPayoutAmount = paidAmount - platformFeeAmount;
+
+          await prisma.payment.upsert({
+            where: { reference },
+            update: {
+              amount: paidAmount,
+              currency,
+              provider: 'PAYSTACK',
+              status: 'SUCCESS',
+              paidAt: event.data.paid_at ? new Date(event.data.paid_at) : new Date(),
+            },
+            create: {
+              userId: metadata.studentId,
+              amount: paidAmount,
+              currency,
+              provider: 'PAYSTACK',
+              reference,
+              status: 'SUCCESS',
+              paidAt: event.data.paid_at ? new Date(event.data.paid_at) : new Date(),
+            },
+          }).catch(() => {});
+
+          await prisma.userSettings.upsert({
+            where: { userId: metadata.studentId },
+            update: { shareTradesWithMentor: true },
+            create: { userId: metadata.studentId, shareTradesWithMentor: true },
+          }).catch(() => {});
+
+          await prisma.mentorStudent.upsert({
+            where: {
+              mentorGroupId_studentId: {
+                mentorGroupId: metadata.groupId,
+                studentId: metadata.studentId,
+              },
+            },
+            update: {
+              status: 'ACTIVE',
+              paidAmount,
+              currency,
+              platformFeeAmount,
+              mentorPayoutAmount,
+              paymentReference: reference,
+              paidAt: new Date(),
+            },
+            create: {
               mentorGroupId: metadata.groupId,
               studentId: metadata.studentId,
+              status: 'ACTIVE',
+              paidAmount,
+              currency,
+              platformFeeAmount,
+              mentorPayoutAmount,
+              paymentReference: reference,
+              paidAt: new Date(),
             },
-          },
-          update: {
-            status: 'ACTIVE',
-            paidAmount,
-            currency,
-            platformFeeAmount,
-            mentorPayoutAmount,
-            paymentReference: reference,
-            paidAt: new Date(),
-          },
-          create: {
-            mentorGroupId: metadata.groupId,
-            studentId: metadata.studentId,
-            status: 'ACTIVE',
-            paidAmount,
-            currency,
-            platformFeeAmount,
-            mentorPayoutAmount,
-            paymentReference: reference,
-            paidAt: new Date(),
-          },
-        }).catch((err) => console.warn('Cohort webhook fulfillment warning:', err?.message));
+          }).catch((err) => console.warn('Cohort webhook fulfillment warning:', err?.message));
+        }
       } else {
         const result = await fulfillSubscriptionPayment(event.data, {
           isHistoricalSync: false,

@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Users, Globe, Edit3, Trash2, Calendar, Target, Megaphone, X, Send } from 'lucide-react';
 import api from '../../../utils/api';
+import { useAuth } from '../../../context/useAuth';
 import toast from 'react-hot-toast';
 import { dialog } from '../../../components/common/dialog';
 import { FormSelect } from '../../../components/common/CustomSelect';
 
 const AnnouncementsTab = () => {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [announcements, setAnnouncements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -132,12 +135,14 @@ const AnnouncementsTab = () => {
           <p className="text-xs text-muted-foreground mt-0.5">Publish global announcements, maintenance alerts, and product updates.</p>
         </div>
 
-        <button 
-          onClick={() => handleOpenModal()}
-          className="w-full sm:w-auto justify-center flex items-center gap-2 px-4 py-2.5 min-h-[40px] bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold rounded-xl text-xs sm:text-sm transition shadow-sm"
-        >
-          <Plus size={18} /> New Announcement
-        </button>
+        {isSuperAdmin && (
+          <button 
+            onClick={() => handleOpenModal()}
+            className="w-full sm:w-auto justify-center flex items-center gap-2 px-4 py-2.5 min-h-[40px] bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold rounded-xl text-xs sm:text-sm transition shadow-sm"
+          >
+            <Plus size={18} /> New Announcement
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -151,12 +156,14 @@ const AnnouncementsTab = () => {
               <Megaphone size={40} className="mb-3 opacity-40 text-indigo-500" />
               <p className="text-sm font-semibold text-foreground">No Announcements Created Yet</p>
               <p className="text-xs text-muted-foreground mt-1 max-w-sm">Draft announcements to broadcast platform updates or scheduled maintenance.</p>
-              <button 
-                onClick={() => handleOpenModal()}
-                className="mt-4 text-xs text-emerald-500 font-bold hover:underline"
-              >
-                + Draft your first update
-              </button>
+              {isSuperAdmin && (
+                <button 
+                  onClick={() => handleOpenModal()}
+                  className="mt-4 text-xs text-emerald-500 font-bold hover:underline"
+                >
+                  + Draft your first update
+                </button>
+              )}
             </div>
           ) : (
             announcements.map((a) => (
@@ -174,22 +181,24 @@ const AnnouncementsTab = () => {
                     <h3 className="text-base font-bold text-foreground break-words">{a.title}</h3>
                   </div>
 
-                  <div className="flex gap-1.5 shrink-0">
-                    <button 
-                      onClick={() => handleOpenModal(a)}
-                      className="p-2 text-muted-foreground hover:text-foreground bg-surface rounded-xl transition border border-border"
-                      title="Edit Announcement"
-                    >
-                      <Edit3 size={15} />
-                    </button>
-                    <button 
-                      onClick={() => handleDelete(a.id)}
-                      className="p-2 text-muted-foreground hover:text-rose-500 bg-surface rounded-xl transition border border-border"
-                      title="Delete Announcement"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
+                  {isSuperAdmin && (
+                    <div className="flex gap-1.5 shrink-0">
+                      <button 
+                        onClick={() => handleOpenModal(a)}
+                        className="p-2 text-muted-foreground hover:text-foreground bg-surface rounded-xl transition border border-border"
+                        title="Edit Announcement"
+                      >
+                        <Edit3 size={15} />
+                      </button>
+                      <button 
+                        onClick={() => handleDelete(a.id)}
+                        className="p-2 text-muted-foreground hover:text-rose-500 bg-surface rounded-xl transition border border-border"
+                        title="Delete Announcement"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <p className="text-xs text-foreground/85 leading-relaxed whitespace-pre-wrap break-words">{a.content}</p>

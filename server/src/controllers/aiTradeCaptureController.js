@@ -63,6 +63,9 @@ const handleChatTradeCapture = async (req, res) => {
   try {
     const files = req.files || (req.file ? [req.file] : []);
     let { message = '', currentDraft = {}, mockExtraction = null } = req.body;
+    if (process.env.NODE_ENV === 'production') {
+      mockExtraction = null;
+    }
 
     if (typeof mockExtraction === 'string') {
       try {

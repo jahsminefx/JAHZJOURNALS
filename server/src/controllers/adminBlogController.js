@@ -749,6 +749,15 @@ exports.uploadCoverImage = async (req, res) => {
         transformation: [{ quality: 'auto', fetch_format: 'auto' }],
       });
 
+      await logAudit({
+        adminId: req.user.id,
+        action: 'UPLOAD_BLOG_COVER_IMAGE',
+        resource: 'BlogPost',
+        resourceId: result.public_id || publicId,
+        newValue: JSON.stringify({ storage: 'cloudinary' }),
+        ipAddress: req.ip,
+      });
+
       return res.json({
         success: true,
         url: result.secure_url || result.url,
@@ -771,6 +780,15 @@ exports.uploadCoverImage = async (req, res) => {
     const host = req.get('host');
     const protocol = req.protocol;
     const fileUrl = `${protocol}://${host}/uploads/blog/${fileName}`;
+
+    await logAudit({
+      adminId: req.user.id,
+      action: 'UPLOAD_BLOG_COVER_IMAGE',
+      resource: 'BlogPost',
+      resourceId: fileName,
+      newValue: JSON.stringify({ storage: 'local', fileName }),
+      ipAddress: req.ip,
+    });
 
     return res.json({
       success: true,

@@ -176,7 +176,7 @@ const sweepAndDowngradeExpiredPromotions = async (options = {}) => {
 
       if (!hasValidActiveSub) {
         const priorInactiveSub = await prisma.subscription.findFirst({
-          where: { userId: u.id, status: { in: ['CANCELLED', 'EXPIRED'] } },
+          where: { userId: u.id, status: { in: ['CANCELLED', 'EXPIRED', 'INACTIVE'] } },
           select: { id: true }
         });
 

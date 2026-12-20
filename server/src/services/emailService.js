@@ -1,5 +1,6 @@
 const { sendBrevoEmail, hashRecipient } = require('./brevoClient');
 const sendLegacyNodemailer = require('../utils/sendEmail');
+const { getCanonicalPublicAppUrl } = require('../utils/publicAppUrl');
 const {
   welcomeVerificationTemplate,
   verificationTemplate,
@@ -107,7 +108,7 @@ const sendWeeklyReviewReminderEmail = async (user, dashboardUrl) => {
 };
 
 const sendPromotionNotificationEmail = async (user, promotion) => {
-  const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+  const clientUrl = getCanonicalPublicAppUrl();
   const promoUrl = `${clientUrl}/pricing`;
   const subject = `🎉 New JAHZJOURNALS Promotion: ${promotion.name}`;
   const html = `

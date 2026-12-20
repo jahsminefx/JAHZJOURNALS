@@ -54,7 +54,7 @@ const maintenanceMiddleware = async (req, res, next) => {
   }
 
   const rawPath = req.originalUrl || req.url || req.path || '';
-  const pathname = rawPath.split('?')[0];
+  const pathname = rawPath.split('?')[0].replace(/\/+$/, '') || '/';
 
   const isHealthCheck = pathname === '/api/health' || pathname === '/health' || pathname === '/';
   const isRecoveryAuth =
@@ -89,6 +89,29 @@ const maintenanceMiddleware = async (req, res, next) => {
         tokenVersion === user.tokenVersion &&
         ['SUPER_ADMIN', 'ADMIN'].includes(user.role)
       ) {
+        if (decoded.isImpersonating) {
+          if (!decoded.impersonatorId || decoded.impersonatorTokenVersion === undefined) {
+            return res.status(503).json({
+              maintenance: true,
+              message: 'JAHZJOURNALS is currently undergoing scheduled maintenance. Please try again shortly.',
+            });
+          }
+          const impersonator = await prisma.user.findUnique({
+            where: { id: decoded.impersonatorId },
+            select: { id: true, role: true, isDisabled: true, tokenVersion: true },
+          });
+          if (
+            !impersonator ||
+            impersonator.isDisabled ||
+            impersonator.role !== 'SUPER_ADMIN' ||
+            impersonator.tokenVersion !== decoded.impersonatorTokenVersion
+          ) {
+            return res.status(503).json({
+              maintenance: true,
+              message: 'JAHZJOURNALS is currently undergoing scheduled maintenance. Please try again shortly.',
+            });
+          }
+        }
         return next();
       }
     } catch (_) {

@@ -401,6 +401,13 @@ const updateUserStatus = async (req, res) => {
       ipAddress: req.ip,
     });
 
+    if (isDisabled) {
+      try {
+        const { disconnectUserStreams } = require('../services/community/communityRealtimeService');
+        disconnectUserStreams(id, 'ACCOUNT_DISABLED');
+      } catch (_) {}
+    }
+
     res.json({
       message: isDisabled ? 'User account disabled successfully' : 'User account enabled successfully',
       user,

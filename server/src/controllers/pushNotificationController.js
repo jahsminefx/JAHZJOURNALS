@@ -78,10 +78,10 @@ exports.subscribe = async (req, res) => {
     });
   } catch (err) {
     console.error('Error in subscribe controller:', err);
-    if (err.statusCode === 403) {
-      return res.status(403).json({ message: err.message });
+    if (Number.isInteger(err?.statusCode) && err.statusCode >= 400 && err.statusCode < 500) {
+      return res.status(err.statusCode).json({ message: err.message });
     }
-    return res.status(400).json({ message: err.message || 'Failed to save push subscription' });
+    return res.status(500).json({ message: 'Failed to save push subscription' });
   }
 };
 

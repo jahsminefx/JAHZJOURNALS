@@ -15,6 +15,19 @@ const updateFeatureRequestSchema = z.object({
   estimatedRelease: z.string().trim().max(80).nullable().optional(),
 }).strict();
 
+const updateSupportTicketSchema = z.object({
+  status: z.enum(['NEW', 'OPEN', 'PENDING', 'WAITING_ON_USER', 'RESOLVED', 'CLOSED']).optional(),
+  priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT', 'CRITICAL']).optional(),
+  assignedTo: z.string().trim().max(120).nullable().optional(),
+  rating: z.coerce.number().int().min(1).max(5).nullable().optional(),
+  feedback: z.string().trim().max(2000).nullable().optional(),
+}).strict();
+
+const createInternalNoteSchema = z.object({
+  userId: z.string().trim().min(1).max(120),
+  content: z.string().trim().min(1).max(2000),
+}).strict();
+
 // Dashboard KPIs
 const getSupportDashboard = async (req, res) => {
   try {
@@ -80,12 +93,22 @@ const getSupportTickets = async (req, res) => {
 const updateSupportTicket = async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, priority, assignedTo, rating, feedback } = req.body;
+    const parsed = updateSupportTicketSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ message: 'Invalid support ticket update fields.' });
+    }
+    if (Object.keys(parsed.data).length === 0) {
+      return res.status(400).json({ message: 'No valid update fields supplied.' });
+    }
 
     const oldTicket = await prisma.supportTicket.findUnique({ where: { id } });
+    if (!oldTicket) {
+      return res.status(404).json({ message: 'Support ticket not found.' });
+    }
+
     const ticket = await prisma.supportTicket.update({
       where: { id },
-      data: { status, priority, assignedTo, rating, feedback }
+      data: parsed.data,
     });
 
     await logAudit({
@@ -94,7 +117,7 @@ const updateSupportTicket = async (req, res) => {
       resource: 'SupportTicket',
       resourceId: id,
       oldValue: oldTicket.status,
-      newValue: status,
+      newValue: JSON.stringify(parsed.data),
       ipAddress: req.ip
     });
 
@@ -252,7 +275,23 @@ const getInternalUserTimeline = async (req, res) => {
 
 const createInternalNote = async (req, res) => {
    try {
-      const { userId, content } = req.body;
+      const parsed = createInternalNoteSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ message: 'Valid userId and non-empty note content are required.' });
+      }
+      const { userId, content } = parsed.data;
+
+      const targetUser = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, role: true },
+      });
+      if (!targetUser) {
+        return res.status(404).json({ message: 'User profile unavailable' });
+      }
+      if (req.user.role === 'SUPPORT' && targetUser.role === 'SUPER_ADMIN') {
+        return res.status(403).json({ message: 'Insufficient permissions to append notes to a Super Admin profile.' });
+      }
+
       const note = await prisma.internalNote.create({
          data: {
             userId,

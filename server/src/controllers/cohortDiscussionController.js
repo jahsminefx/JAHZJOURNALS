@@ -29,6 +29,20 @@ const {
 
 const STUDENT_EDIT_WINDOW_MINUTES = 15;
 
+const sendDiscussionError = (res, error, fallbackMessage) => {
+  const status = Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500
+    ? error.statusCode
+    : 500;
+  if (status >= 500) {
+    console.error('[CohortDiscussion Error]', error?.message || error);
+    return res.status(500).json({ message: fallbackMessage });
+  }
+  return res.status(status).json({
+    error: error?.code || undefined,
+    message: error?.message || fallbackMessage,
+  });
+};
+
 // Rate limiters dedicated to cohort discussions
 const discussionWriteLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -443,9 +457,7 @@ const getDiscussionWorkspace = async (req, res) => {
       },
     });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to load cohort discussion.' });
+    return sendDiscussionError(res, error, 'Failed to load cohort discussion.');
   }
 };
 
@@ -507,9 +519,7 @@ const updateDiscussionSettings = async (req, res) => {
 
     return res.json({ message: 'Discussion settings updated.', cohort: updated });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to update discussion settings.' });
+    return sendDiscussionError(res, error, 'Failed to update discussion settings.');
   }
 };
 
@@ -575,9 +585,7 @@ const getThreadDetail = async (req, res) => {
       replies: replies.map((r) => serializeReply(r, group, access, thread)),
     });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to load thread detail.' });
+    return sendDiscussionError(res, error, 'Failed to load thread detail.');
   }
 };
 
@@ -686,9 +694,7 @@ const createThread = async (req, res) => {
       thread: serializeThread(thread, group, access),
     });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to create discussion thread.' });
+    return sendDiscussionError(res, error, 'Failed to create discussion thread.');
   }
 };
 
@@ -813,9 +819,7 @@ const updateThread = async (req, res) => {
       thread: serializeThread(updated, group, access),
     });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to update discussion thread.' });
+    return sendDiscussionError(res, error, 'Failed to update discussion thread.');
   }
 };
 
@@ -984,9 +988,7 @@ const moderateThread = async (req, res) => {
       thread: serializeThread(updated, group, access),
     });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to moderate thread.' });
+    return sendDiscussionError(res, error, 'Failed to moderate thread.');
   }
 };
 
@@ -1040,9 +1042,7 @@ const deleteOwnThread = async (req, res) => {
 
     return res.json({ message: 'Discussion post deleted.' });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to delete thread.' });
+    return sendDiscussionError(res, error, 'Failed to delete thread.');
   }
 };
 
@@ -1149,9 +1149,7 @@ const createReply = async (req, res) => {
       reply: serializeReply(reply, group, access, thread),
     });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to post reply.' });
+    return sendDiscussionError(res, error, 'Failed to post reply.');
   }
 };
 
@@ -1217,9 +1215,7 @@ const updateReply = async (req, res) => {
       reply: serializeReply(updated, group, access, existing.thread),
     });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to update reply.' });
+    return sendDiscussionError(res, error, 'Failed to update reply.');
   }
 };
 
@@ -1297,9 +1293,7 @@ const moderateReply = async (req, res) => {
       reply: serializeReply(updated, group, access, existing.thread),
     });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to moderate reply.' });
+    return sendDiscussionError(res, error, 'Failed to moderate reply.');
   }
 };
 
@@ -1352,9 +1346,7 @@ const deleteOwnReply = async (req, res) => {
 
     return res.json({ message: 'Reply deleted.' });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to delete reply.' });
+    return sendDiscussionError(res, error, 'Failed to delete reply.');
   }
 };
 
@@ -1448,9 +1440,7 @@ const createReport = async (req, res) => {
       },
     });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to submit report.' });
+    return sendDiscussionError(res, error, 'Failed to submit report.');
   }
 };
 
@@ -1483,9 +1473,7 @@ const listReports = async (req, res) => {
 
     return res.json({ reports });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to load moderation reports.' });
+    return sendDiscussionError(res, error, 'Failed to load moderation reports.');
   }
 };
 
@@ -1601,9 +1589,7 @@ const resolveReport = async (req, res) => {
 
     return res.json({ message: 'Report resolved.', report: updated });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to resolve report.' });
+    return sendDiscussionError(res, error, 'Failed to resolve report.');
   }
 };
 
@@ -1626,9 +1612,7 @@ const listMutes = async (req, res) => {
     });
     return res.json({ mutes });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to load mutes.' });
+    return sendDiscussionError(res, error, 'Failed to load mutes.');
   }
 };
 
@@ -1716,9 +1700,7 @@ const muteStudent = async (req, res) => {
 
     return res.status(201).json({ message: 'Student muted from cohort discussion.', mute });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to mute student.' });
+    return sendDiscussionError(res, error, 'Failed to mute student.');
   }
 };
 
@@ -1766,9 +1748,7 @@ const unmuteStudent = async (req, res) => {
 
     return res.json({ message: 'Student unmuted.', mute: updated });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to unmute student.' });
+    return sendDiscussionError(res, error, 'Failed to unmute student.');
   }
 };
 
@@ -1794,9 +1774,7 @@ const listModerationLogs = async (req, res) => {
 
     return res.json({ logs });
   } catch (error) {
-    return res
-      .status(error.statusCode || 500)
-      .json({ error: error.code || undefined, message: error.message || 'Failed to load moderation history.' });
+    return sendDiscussionError(res, error, 'Failed to load moderation history.');
   }
 };
 

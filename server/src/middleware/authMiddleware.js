@@ -44,7 +44,9 @@ const protect = async (req, res, next) => {
           subscriptionPlan: true,
           subscriptionStatus: true,
           isDisabled: true,
+          emailVerified: true,
           tokenVersion: true,
+          createdAt: true,
           hasUsedMentorTrial: true,
           mentorTrialExpiresAt: true,
           mentorTier: true,
@@ -57,11 +59,29 @@ const protect = async (req, res, next) => {
         return res.status(401).json({ message: 'We couldn\'t recognize your credentials.' });
       }
 
-      // IMPERSONATION VECTOR (PHASE 9)
+      // IMPERSONATION VECTOR (PHASE 9) — validate live impersonator SA session in DB
       if (decoded.isImpersonating) {
-         req.user.isImpersonating = true;
-         req.user.impersonatorId = decoded.impersonatorId;
-         req.user.impersonatorTokenVersion = decoded.impersonatorTokenVersion;
+        if (!decoded.impersonatorId || decoded.impersonatorTokenVersion === undefined) {
+          return res.status(401).json({ message: 'Administrator impersonation session is no longer valid. Please log in again.' });
+        }
+
+        const impersonator = await prisma.user.findUnique({
+          where: { id: decoded.impersonatorId },
+          select: { id: true, role: true, isDisabled: true, tokenVersion: true },
+        });
+
+        if (
+          !impersonator ||
+          impersonator.isDisabled ||
+          impersonator.role !== 'SUPER_ADMIN' ||
+          impersonator.tokenVersion !== decoded.impersonatorTokenVersion
+        ) {
+          return res.status(401).json({ message: 'Administrator impersonation session is no longer valid. Please log in again.' });
+        }
+
+        req.user.isImpersonating = true;
+        req.user.impersonatorId = decoded.impersonatorId;
+        req.user.impersonatorTokenVersion = decoded.impersonatorTokenVersion;
       }
 
       const tokenVersion = decoded.tokenVersion !== undefined ? decoded.tokenVersion : 0;
@@ -108,7 +128,9 @@ const optionalProtect = async (req, res, next) => {
         role: true,
         subscriptionPlan: true,
         subscriptionStatus: true,
+        emailVerified: true,
         tokenVersion: true,
+        createdAt: true,
         hasUsedMentorTrial: true,
         mentorTrialExpiresAt: true,
         mentorTier: true,
@@ -121,6 +143,27 @@ const optionalProtect = async (req, res, next) => {
       const tokenVersion = decoded.tokenVersion !== undefined ? decoded.tokenVersion : 0;
       if (tokenVersion !== req.user.tokenVersion) {
         req.user = null;
+      } else if (decoded.isImpersonating) {
+        if (!decoded.impersonatorId || decoded.impersonatorTokenVersion === undefined) {
+          req.user = null;
+        } else {
+          const impersonator = await prisma.user.findUnique({
+            where: { id: decoded.impersonatorId },
+            select: { id: true, role: true, isDisabled: true, tokenVersion: true },
+          });
+          if (
+            !impersonator ||
+            impersonator.isDisabled ||
+            impersonator.role !== 'SUPER_ADMIN' ||
+            impersonator.tokenVersion !== decoded.impersonatorTokenVersion
+          ) {
+            req.user = null;
+          } else {
+            req.user.isImpersonating = true;
+            req.user.impersonatorId = decoded.impersonatorId;
+            req.user.impersonatorTokenVersion = decoded.impersonatorTokenVersion;
+          }
+        }
       }
     }
   } catch (error) {

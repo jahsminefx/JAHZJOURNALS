@@ -41,9 +41,9 @@ const registerUser = async (req, res) => {
     const isBetaOrWaitlist =
       rawMode === 'CLOSED_BETA' ||
       rawMode === 'WAITLIST' ||
-      rawMode === true ||
       launchCfgVal.registrationEnabled === false;
 
+    let validBetaPromo = null;
     if (isBetaOrWaitlist) {
       const rawPromo = typeof req.body.promoCode === 'string' ? req.body.promoCode.trim() : '';
       if (!rawPromo) {
@@ -53,10 +53,11 @@ const registerUser = async (req, res) => {
       }
 
       const now = new Date();
-      const validPromo = await prisma.promotion.findFirst({
+      validBetaPromo = await prisma.promotion.findFirst({
         where: {
           slug: rawPromo.toLowerCase(),
           isActive: true,
+          OR: [{ category: 'BETA' }, { requiresInvite: true }],
           AND: [
             { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
             { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
@@ -64,7 +65,11 @@ const registerUser = async (req, res) => {
         },
       });
 
-      if (!validPromo) {
+      if (
+        !validBetaPromo ||
+        (validBetaPromo.maxRedemptions !== null &&
+          validBetaPromo.currentRedemptions >= validBetaPromo.maxRedemptions)
+      ) {
         return res.status(403).json({ message: 'The Beta Access code provided is either invalid or has expired.' });
       }
     }
@@ -78,21 +83,45 @@ const registerUser = async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
 
-    const user = await prisma.user.create({
-      data: {
-        name: name.trim(),
-        email: normalizedEmail,
-        passwordHash,
-        mainTradingPairs: [],
-        subscriptions: {
-          create: {
-            plan: 'FREE',
-            status: 'ACTIVE',
-            source: 'ADMIN',
+    const user = await prisma.$transaction(async (tx) => {
+      if (validBetaPromo) {
+        if (validBetaPromo.maxRedemptions !== null) {
+          const claimed = await tx.promotion.updateMany({
+            where: {
+              id: validBetaPromo.id,
+              currentRedemptions: { lt: validBetaPromo.maxRedemptions },
+            },
+            data: { currentRedemptions: { increment: 1 } },
+          });
+          if (claimed.count === 0) {
+            const err = new Error('The Beta Access code provided has reached its maximum redemptions.');
+            err.statusCode = 403;
+            throw err;
           }
+        } else {
+          await tx.promotion.update({
+            where: { id: validBetaPromo.id },
+            data: { currentRedemptions: { increment: 1 } },
+          });
         }
-      },
-      select: userProfileSelect,
+      }
+
+      return tx.user.create({
+        data: {
+          name: name.trim(),
+          email: normalizedEmail,
+          passwordHash,
+          mainTradingPairs: [],
+          subscriptions: {
+            create: {
+              plan: 'FREE',
+              status: 'ACTIVE',
+              source: 'ADMIN',
+            },
+          },
+        },
+        select: userProfileSelect,
+      });
     });
 
     if (user) {
@@ -127,6 +156,9 @@ const registerUser = async (req, res) => {
       res.status(400).json({ message: 'We couldn\'t create your account right now.' });
     }
   } catch (error) {
+    if (error?.statusCode === 403) {
+      return res.status(403).json({ message: error.message });
+    }
     console.error(error);
     res.status(500).json({ message: 'Our servers hit a snag setting up your sanctuary. Please try again.' });
   }

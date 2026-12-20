@@ -1,6 +1,7 @@
 const prisma = require('../config/prisma');
 const { sendEmail } = require('./emailService');
 const { executiveDigestTemplate } = require('../templates/emailTemplates');
+const { getCanonicalPublicAppUrl } = require('../utils/publicAppUrl');
 
 /**
  * Gathers system, trading, user, and financial metrics for the last 7 days.
@@ -13,7 +14,7 @@ async function getExecutiveDigestMetrics() {
   const dateOptions = { month: 'short', day: 'numeric', year: 'numeric' };
   const periodStart = sevenDaysAgo.toLocaleDateString('en-US', dateOptions);
   const periodEnd = now.toLocaleDateString('en-US', dateOptions);
-  const dashboardUrl = (process.env.CLIENT_URL || 'https://jahzjournal.com').replace(/\/$/, '') + '/admin';
+  const dashboardUrl = `${getCanonicalPublicAppUrl()}/admin`;
 
   // 1. Measure DB query latency
   const dbStart = Date.now();

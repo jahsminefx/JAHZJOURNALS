@@ -2,10 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { Mailbox, Plus, Send, Trash2, CheckCircle2, Clock, Users, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../../utils/api';
+import { useAuth } from '../../../context/useAuth';
 import { dialog } from '../../../components/common/dialog';
 import { FormSelect } from '../../../components/common/CustomSelect';
 
 const EmailCampaignsTab = () => {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [campaigns, setCampaigns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [sendingId, setSendingId] = useState(null);
@@ -154,7 +157,7 @@ const EmailCampaignsTab = () => {
               </div>
 
               <div className="flex items-center gap-2 w-full md:w-auto justify-end shrink-0">
-                {c.status !== 'SENT' && (
+                {isSuperAdmin && c.status !== 'SENT' && (
                   <button
                     onClick={() => handleSend(c.id)}
                     disabled={sendingId === c.id}
@@ -163,13 +166,15 @@ const EmailCampaignsTab = () => {
                     <Send size={14} /> {sendingId === c.id ? 'Sending...' : 'Send Campaign'}
                   </button>
                 )}
-                <button
-                  onClick={() => handleDelete(c.id)}
-                  className="p-2 text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 rounded-xl transition border border-border"
-                  title="Delete Campaign"
-                >
-                  <Trash2 size={16} />
-                </button>
+                {isSuperAdmin && (
+                  <button
+                    onClick={() => handleDelete(c.id)}
+                    className="p-2 text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 rounded-xl transition border border-border"
+                    title="Delete Campaign"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
               </div>
             </div>
           ))}

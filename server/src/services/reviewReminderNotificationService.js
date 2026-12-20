@@ -11,6 +11,7 @@ const {
   parseHHMMToMinutes,
 } = require('./notificationPreferenceService');
 const { sendWeeklyReviewReminderEmail } = require('./emailService');
+const { getCanonicalPublicAppUrl } = require('../utils/publicAppUrl');
 
 const SCHEDULE_WINDOW_MINUTES = 15;
 let scheduledSweepInFlight = false;
@@ -279,7 +280,7 @@ const sendWeeklyReviewReminderForUser = async (userId, options = {}) => {
   }
 
   const weekKey = getIsoWeekKey(clock);
-  const dashboardUrl = `${process.env.FRONTEND_URL || 'https://jahzjournal.com'}/weekly-review`;
+  const dashboardUrl = `${getCanonicalPublicAppUrl()}/weekly-review`;
 
   return dispatchToUser({
     userId,

@@ -129,6 +129,7 @@ const resolveUser = async (userIdOrUser, txOrPrisma = prisma) => {
       role: true,
       subscriptionPlan: true,
       subscriptionStatus: true,
+      hasUsedMentorTrial: true,
       mentorTrialExpiresAt: true,
       mentorTier: true,
     },

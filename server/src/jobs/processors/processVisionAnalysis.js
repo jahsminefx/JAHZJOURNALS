@@ -1,7 +1,6 @@
 const fs = require('fs/promises');
 const path = require('path');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../../config/prisma');
 const { getProvider } = require('../../ai/providers/providerFactory');
 const { validateStructuredOutput } = require('../../ai/utils/validateStructuredOutput');
 const { z } = require('zod');

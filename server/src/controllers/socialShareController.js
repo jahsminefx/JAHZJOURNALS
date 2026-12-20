@@ -7,16 +7,33 @@ const { calculatePips } = require('../utils/pipCalculator');
 
 const SCREENSHOTS_ROOT = path.resolve(__dirname, '..', '..', 'uploads', 'screenshots');
 
-const resolveSharedScreenshotFile = async (imageUrl) => {
-  if (!imageUrl || typeof imageUrl !== 'string') return null;
-  let pathname = imageUrl.trim();
-  if (/^https?:\/\//i.test(pathname)) {
-    return null;
+const safePathSegment = (value) => String(value || 'unknown').replace(/[^a-z0-9_-]/gi, '_');
+
+const extractLocalScreenshotPath = (rawUrl) => {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/uploads/screenshots/')) {
+    return trimmed.split('?')[0];
   }
-  if (!pathname.startsWith('/uploads/screenshots/')) {
-    return null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.pathname && parsed.pathname.startsWith('/uploads/screenshots/')) {
+        return parsed.pathname;
+      }
+    } catch (_) {
+      return null;
+    }
   }
-  const relativePart = pathname.slice('/uploads/screenshots/'.length);
+  return null;
+};
+
+const resolveSharedScreenshotFile = async (imageUrl, expectedOwnerUserId = null) => {
+  const localPath = extractLocalScreenshotPath(imageUrl);
+  if (!localPath) return null;
+
+  const relativePart = localPath.slice('/uploads/screenshots/'.length);
   let decoded;
   try {
     decoded = decodeURIComponent(relativePart);
@@ -29,6 +46,9 @@ const resolveSharedScreenshotFile = async (imageUrl) => {
   const trimmed = decoded.replace(/^\/+/, '');
   const segments = trimmed.split('/').filter(Boolean);
   if (segments.length < 2) return null;
+  if (expectedOwnerUserId && segments[0] !== safePathSegment(expectedOwnerUserId)) {
+    return null;
+  }
 
   const resolvedPath = path.resolve(SCREENSHOTS_ROOT, trimmed);
   if (!resolvedPath.startsWith(SCREENSHOTS_ROOT + path.sep)) {
@@ -44,7 +64,7 @@ const resolveSharedScreenshotFile = async (imageUrl) => {
 
 const toPublicTradeScreenshotUrl = (rawUrl, shareToken) => {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
-  if (rawUrl.startsWith('/uploads/screenshots/')) {
+  if (extractLocalScreenshotPath(rawUrl)) {
     return `/api/shared/trade/${encodeURIComponent(shareToken)}/screenshot`;
   }
   return rawUrl;
@@ -52,7 +72,7 @@ const toPublicTradeScreenshotUrl = (rawUrl, shareToken) => {
 
 const toPublicDailyScreenshotUrl = (rawUrl, shareToken, tradeId) => {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
-  if (rawUrl.startsWith('/uploads/screenshots/')) {
+  if (extractLocalScreenshotPath(rawUrl)) {
     return `/api/shared/daily-review/${encodeURIComponent(shareToken)}/screenshots/${encodeURIComponent(tradeId)}`;
   }
   return rawUrl;
@@ -514,7 +534,7 @@ const getPublicSharedTradeScreenshot = async (req, res) => {
     }
 
     const rawUrl = sharedTrade.trade.screenshots?.[0]?.imageUrl;
-    const resolvedPath = await resolveSharedScreenshotFile(rawUrl);
+    const resolvedPath = await resolveSharedScreenshotFile(rawUrl, sharedTrade.userId);
     if (!resolvedPath) {
       return res.status(404).json({ message: 'Shared screenshot not found.' });
     }
@@ -552,7 +572,7 @@ const getPublicSharedDailyReviewScreenshot = async (req, res) => {
 
     const targetTrade = (summaryData?.trades || []).find((t) => t.id === tradeId);
     const rawUrl = targetTrade?.screenshots?.[0]?.imageUrl;
-    const resolvedPath = await resolveSharedScreenshotFile(rawUrl);
+    const resolvedPath = await resolveSharedScreenshotFile(rawUrl, dr.userId);
     if (!resolvedPath) {
       return res.status(404).json({ message: 'Shared screenshot not found.' });
     }
@@ -566,6 +586,7 @@ const getPublicSharedDailyReviewScreenshot = async (req, res) => {
 };
 
 module.exports = {
+  extractLocalScreenshotPath,
   shareTrade,
   updateTradeShare,
   revokeTradeShare,

@@ -2,8 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { Settings, ShieldCheck, Mail, CheckCircle2, Zap, Send, BarChart3, Clock, Eye, RefreshCw, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../../utils/api';
+import { useAuth } from '../../../context/useAuth';
 
 const SettingsTab = () => {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [testing, setTesting] = useState(false);
@@ -117,13 +120,15 @@ const SettingsTab = () => {
               <p className="text-xs text-muted-foreground">Manage Brevo API status, executive digest briefings, and retention rules.</p>
             </div>
           </div>
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="w-full sm:w-auto px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-xs shadow-sm transition disabled:opacity-50 shrink-0"
-          >
-            {saving ? 'Saving...' : 'Save Changes'}
-          </button>
+          {isSuperAdmin && (
+            <button
+              onClick={handleSave}
+              disabled={saving}
+              className="w-full sm:w-auto px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-xs shadow-sm transition disabled:opacity-50 shrink-0"
+            >
+              {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+          )}
         </div>
 
         <div className="space-y-6">
@@ -162,22 +167,30 @@ const SettingsTab = () => {
                   Sends automated 7-day retrospective metrics directly to your inbox.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleLoadPreview}
-                    disabled={loadingPreview}
-                    className="flex-1 sm:flex-initial justify-center px-3 py-2 bg-surface hover:bg-surface-muted text-foreground border border-border text-xs font-bold rounded-lg transition flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    <Eye size={13} /> {loadingPreview ? 'Loading...' : 'Preview Metrics'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSendDigestNow}
-                    disabled={sendingDigest}
-                    className="flex-1 sm:flex-initial justify-center px-3 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 border border-emerald-500/30 text-xs font-bold rounded-lg transition flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    <Send size={13} /> {sendingDigest ? 'Dispatching...' : 'Send Digest Now'}
-                  </button>
+                  {isSuperAdmin ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleLoadPreview}
+                        disabled={loadingPreview}
+                        className="flex-1 sm:flex-initial justify-center px-3 py-2 bg-surface hover:bg-surface-muted text-foreground border border-border text-xs font-bold rounded-lg transition flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <Eye size={13} /> {loadingPreview ? 'Loading...' : 'Preview Metrics'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSendDigestNow}
+                        disabled={sendingDigest}
+                        className="flex-1 sm:flex-initial justify-center px-3 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 border border-emerald-500/30 text-xs font-bold rounded-lg transition flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <Send size={13} /> {sendingDigest ? 'Dispatching...' : 'Send Digest Now'}
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      Super Admin role required to preview or send digest
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -280,9 +293,10 @@ const SettingsTab = () => {
                 </label>
                 <input
                   type="number"
+                  disabled={!isSuperAdmin}
                   value={form.autoArchiveDays}
                   onChange={(e) => setForm({ ...form, autoArchiveDays: parseInt(e.target.value) || 30 })}
-                  className="w-full bg-background border border-border rounded-xl px-4 py-2 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
+                  className="w-full bg-background border border-border rounded-xl px-4 py-2 text-xs text-foreground focus:border-emerald-500 focus:outline-none disabled:opacity-60"
                 />
               </div>
 
@@ -292,9 +306,10 @@ const SettingsTab = () => {
                 </label>
                 <input
                   type="number"
+                  disabled={!isSuperAdmin}
                   value={form.autoDeleteAnnouncementsMonths}
                   onChange={(e) => setForm({ ...form, autoDeleteAnnouncementsMonths: parseInt(e.target.value) || 6 })}
-                  className="w-full bg-background border border-border rounded-xl px-4 py-2 text-xs text-foreground focus:border-emerald-500 focus:outline-none"
+                  className="w-full bg-background border border-border rounded-xl px-4 py-2 text-xs text-foreground focus:border-emerald-500 focus:outline-none disabled:opacity-60"
                 />
               </div>
             </div>

@@ -192,9 +192,7 @@ const checkMt5SyncAllowed = async (req, res, next) => {
       return next();
     }
 
-    const isMentor = req.user?.role === 'MENTOR' || userPlanKey === 'MENTOR';
-
-    if (isMentor) {
+    if (userPlanKey === 'MENTOR') {
       if (req.user?.mentorTier === 'MEGA' || req.user?.mentorTier === 'MEGA_PRO_SYNC' || planConfig.mt5Sync) {
         return next();
       }

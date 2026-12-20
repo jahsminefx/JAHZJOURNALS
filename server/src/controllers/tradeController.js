@@ -3,6 +3,7 @@ const { calculatePips } = require('../utils/pipCalculator');
 const { parseRiskRewardInput, resolveTradePlannedRiskReward } = require('../utils/tradeCalculations');
 const { classifyTrade } = require('../services/tradeClassificationService');
 const { buildAudienceSafeTradeSnapshot } = require('./cohortSharingController');
+const { sanitizeTradingAccountDto } = require('../utils/accountDto');
 
 const prisma = require('../config/prisma');
 
@@ -414,6 +415,7 @@ const getTradeById = async (req, res) => {
 
     res.json({
       ...trade,
+      tradingAccount: sanitizeTradingAccountDto(trade.tradingAccount),
       riskGuardViolations,
     });
   } catch (error) {
@@ -1084,7 +1086,7 @@ const captureTradeFromScreenshot = async (req, res) => {
       imageBuffer: req.file.buffer,
       mimeType: req.file.mimetype || 'image/png',
       userThresholdAmount,
-      mockExtraction: req.body?.mockExtraction || null,
+      mockExtraction: process.env.NODE_ENV === 'production' ? null : (req.body?.mockExtraction || null),
     });
 
     await prisma.aiRequest.update({

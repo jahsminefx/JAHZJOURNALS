@@ -21,7 +21,7 @@ const pricingCatalogue = require('../src/config/pricingCatalogue');
 const paymentGatewayFactory = require('../src/services/billing/paymentGatewayFactory');
 const stripeAdapter = require('../src/services/billing/stripeAdapter');
 const paystackAdapter = require('../src/services/billing/paystackAdapter');
-const { PLANS } = require('../src/config/plans');
+const { PLANS, MENTOR_TIERS } = require('../src/config/plans');
 const { PLAN_RANK } = require('../src/controllers/subscriptionController');
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
@@ -57,12 +57,20 @@ test('2. Pricing Catalogue — Active Nigerian Prices & Approved Pro Sync NGN Fi
   assert.equal(ngnPro.amountInMinor, 850000); // ₦8,500.00
   assert.equal(ngnPro.checkoutAvailable, true);
 
-  // Pro Sync in Nigeria: Approved equivalent of USD $27 at fixed baseline ₦1,407.41 -> ₦38,000 (3,800,000 kobo)
+  // Starter Sync in Nigeria: ₦38,000 (3,800,000 kobo)
+  const ngnStarterSync = pricingCatalogue.getPriceById('price_ngn_starter_sync_monthly');
+  assert.ok(ngnStarterSync);
+  assert.equal(ngnStarterSync.planId, 'STARTER_SYNC');
+  assert.equal(ngnStarterSync.currency, 'NGN');
+  assert.equal(ngnStarterSync.amountInMinor, 3800000);
+  assert.equal(ngnStarterSync.checkoutAvailable, true);
+
+  // Pro Sync in Nigeria: ₦72,000 (7,200,000 kobo)
   const ngnProSync = pricingCatalogue.getPriceById('price_ngn_pro_sync_monthly');
   assert.ok(ngnProSync);
   assert.equal(ngnProSync.planId, 'PRO_SYNC');
   assert.equal(ngnProSync.currency, 'NGN');
-  assert.equal(ngnProSync.amountInMinor, 3800000); // ₦38,000.00
+  assert.equal(ngnProSync.amountInMinor, 7200000); // ₦72,000.00
   assert.equal(ngnProSync.checkoutAvailable, true);
   assert.equal(ngnProSync.isReferenceOnly, false);
 });
@@ -144,7 +152,7 @@ test('5. Anti-Tampering Price & Region Validation', () => {
     planId: 'PRO_SYNC',
     countryCode: 'NG',
     currency: 'NGN',
-    amountInMinor: 3800000,
+    amountInMinor: 7200000,
   });
   assert.equal(validNgn.valid, true);
 
@@ -253,22 +261,23 @@ test('8. Plan Entitlements & MT5 Sync Gating', () => {
   assert.equal(PLANS.STARTER.mt5Sync, false);
   assert.equal(PLANS.PRO.mt5Sync, false);
 
-  // Sync tiers must have live MT5 sync
+  // Sync tiers & Mega Mentor tiers must have live MT5 sync
+  assert.equal(PLANS.ELITE, undefined);
+  assert.equal(PLANS.STARTER_SYNC.mt5Sync, true);
   assert.equal(PLANS.SYNC_PLUS.mt5Sync, true);
   assert.equal(PLANS.PRO_SYNC.mt5Sync, true);
-  assert.equal(PLANS.ELITE.mt5Sync, true);
-  assert.equal(PLANS.MENTOR.mt5Sync, true);
-
-  // Elite has unlimited screenshots
-  assert.equal(PLANS.ELITE.screenshotLimit, Infinity);
+  assert.equal(PLANS.PRO_SYNC.cloudSyncAccountLimit, 5);
+  assert.equal(MENTOR_TIERS.MEGA.mt5Sync, true);
+  assert.equal(MENTOR_TIERS.MEGA_PRO_SYNC.mt5Sync, true);
+  assert.equal(PLANS.MENTOR.screenshotLimit, Infinity);
 
   // Plan Hierarchy
   assert.ok(PLAN_RANK.FREE < PLAN_RANK.STARTER);
   assert.ok(PLAN_RANK.STARTER < PLAN_RANK.PRO);
-  assert.ok(PLAN_RANK.PRO < PLAN_RANK.SYNC_PLUS);
-  assert.ok(PLAN_RANK.SYNC_PLUS <= PLAN_RANK.PRO_SYNC);
-  assert.ok(PLAN_RANK.PRO_SYNC < PLAN_RANK.ELITE);
-  assert.ok(PLAN_RANK.ELITE < PLAN_RANK.MENTOR);
+  assert.ok(PLAN_RANK.PRO < PLAN_RANK.STARTER_SYNC);
+  assert.ok(PLAN_RANK.STARTER_SYNC <= PLAN_RANK.SYNC_PLUS);
+  assert.ok(PLAN_RANK.SYNC_PLUS < PLAN_RANK.PRO_SYNC);
+  assert.ok(PLAN_RANK.PRO_SYNC < PLAN_RANK.MENTOR);
 });
 
 test('9. WebhookEvent Database Idempotency Handling', async () => {

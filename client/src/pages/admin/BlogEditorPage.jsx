@@ -159,8 +159,9 @@ const BlogEditorPage = () => {
   // Sync content into visual editor on initial load, article change, and tab switch
   useEffect(() => {
     if (!loading && activeTab === 'editor' && visualEditorRef.current) {
-      if (visualEditorRef.current.innerHTML !== content) {
-        visualEditorRef.current.innerHTML = content;
+      const safeContent = sanitizeArticleHtml(content || '');
+      if (visualEditorRef.current.innerHTML !== safeContent) {
+        visualEditorRef.current.innerHTML = safeContent;
       }
     }
   }, [activeTab, loading, id]);

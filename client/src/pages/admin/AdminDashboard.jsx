@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../utils/api';
+import { useAuth } from '../../context/useAuth';
 import toast from 'react-hot-toast';
 import { 
   Users, CreditCard, Activity, TrendingUp, AlertTriangle, GraduationCap,
@@ -9,6 +10,8 @@ import {
 } from 'lucide-react';
 
 const AdminDashboard = () => {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const navigate = useNavigate();
   const [metrics, setMetrics] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -108,15 +111,17 @@ const AdminDashboard = () => {
 
         {/* Global Action Buttons */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={handleSweepExpired}
-            disabled={sweeping}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-400 border border-amber-500/30 transition shadow-xs disabled:opacity-50 active:scale-95"
-            title="Force-downgrade any users whose promotional upgrades have expired"
-          >
-            <Clock size={14} className={sweeping ? 'animate-spin' : ''} />
-            {sweeping ? 'Sweeping Promos...' : 'Sweep Expired Promos'}
-          </button>
+          {isSuperAdmin && (
+            <button
+              onClick={handleSweepExpired}
+              disabled={sweeping}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-400 border border-amber-500/30 transition shadow-xs disabled:opacity-50 active:scale-95"
+              title="Force-downgrade any users whose promotional upgrades have expired"
+            >
+              <Clock size={14} className={sweeping ? 'animate-spin' : ''} />
+              {sweeping ? 'Sweeping Promos...' : 'Sweep Expired Promos'}
+            </button>
+          )}
 
           <button
             onClick={() => fetchMetrics(true)}
