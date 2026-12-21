@@ -32,7 +32,15 @@ export default defineConfig({
         navigateFallback: null,
         maximumFileSizeToCacheInBytes: 5000000,
         // Never precache versioned HTML/JS/CSS bundles so active tabs or reloads never hit deleted hashes
-        globPatterns: ['favicon.{ico,svg}', 'logo-mark.png', 'icons.svg', 'manifest.webmanifest'],
+        globPatterns: [
+          'favicon.{ico,svg}',
+          'favicon-{16x16,32x32}.png',
+          'apple-touch-icon.png',
+          'icon-{192,512}.png',
+          'logo-mark.png',
+          'icons.svg',
+          'manifest.webmanifest',
+        ],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -41,20 +49,9 @@ export default defineConfig({
           }
         ]
       },
-      manifest: {
-        name: 'JahzJournal',
-        short_name: 'JahzJournal',
-        description: 'A soulful, celestial digital sanctuary for journaling, trading, and analytics.',
-        theme_color: '#030712',
-        background_color: '#030712',
-        display: 'standalone',
-        orientation: 'portrait',
-        icons: [
-          { src: '/logo-mark.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-          { src: '/logo-mark.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
-          { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' }
-        ]
-      }
+      // Use client/public/manifest.webmanifest as the single source of truth so VitePWA
+      // does not overwrite it or inject a duplicate <link rel="manifest"> tag.
+      manifest: false,
     })
   ],
 })

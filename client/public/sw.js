@@ -7,8 +7,8 @@ self.addEventListener('push', (event) => {
         const title = data.title || 'JAHZJOURNALS';
         const options = {
             body: data.body || data.message || 'You have a new trading update.',
-            icon: data.icon || '/logo-mark.png',
-            badge: data.badge || '/logo-mark.png',
+            icon: data.icon || '/icon-192.png',
+            badge: data.badge || '/favicon-32x32.png',
             tag: data.tag || data.category || 'jahzjournals-notification',
             renotify: Boolean(data.renotify),
             requireInteraction: Boolean(data.requireInteraction),
