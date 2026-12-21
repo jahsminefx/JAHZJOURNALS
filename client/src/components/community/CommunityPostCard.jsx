@@ -75,7 +75,7 @@ const CommunityPostCard = ({
               {author.username && author.displayName !== author.username && (
                 <span className="text-xs text-muted truncate max-w-[140px]">@{author.username}</span>
               )}
-              <CommunityBadge badge={author.badge} />
+              <CommunityBadge badge={author.badge} badges={author.badges} />
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted mt-0.5">
               <span>{formatRelativeTime(post.createdAt)}</span>

@@ -738,4 +738,81 @@ test.describe('JAHZJOURNALS Community — Unit, Security, RBAC & Integration Sui
     assert.equal(typeof GUIDELINES_VERSION, 'string');
     assert.ok(GUIDELINES_VERSION.length > 0);
   });
+
+  test('12. Only SUPER_ADMIN can claim @jahzjournals; Admin, Mod, and Mentor badges all render and stack cleanly', async () => {
+    // Generic validation still blocks @jahzjournals and all other reserved names
+    assert.equal(validateUsername('jahzjournals').valid, false);
+    assert.equal(validateUsername('admin', { allowSuperAdminReserved: true }).valid, false);
+    assert.equal(validateUsername('jahz', { allowSuperAdminReserved: true }).valid, false);
+    assert.equal(validateUsername('moderator', { allowSuperAdminReserved: true }).valid, false);
+    assert.equal(validateUsername('jahzjournals', { allowSuperAdminReserved: true }).valid, true);
+
+    // Ensure no leftover profile holds jahzjournals in test DB
+    const existingReserved = await prisma.communityProfile.findUnique({
+      where: { usernameNormalized: 'jahzjournals' },
+    });
+    const testUser = existingReserved ? null : superAdmin;
+
+    // Non-SUPER_ADMIN users (Trader and ordinary ADMIN) MUST be blocked
+    for (const nonSa of [traderB, adminNoMod]) {
+      const checkRes = await request(app)
+        .get('/api/community/usernames/check')
+        .query({ username: 'jahzjournals' })
+        .set(authHeader(nonSa));
+      assert.equal(checkRes.status, 200);
+      assert.equal(checkRes.body.available, false);
+      assert.equal(checkRes.body.code, 'USERNAME_RESERVED');
+
+      const claimRes = await request(app)
+        .patch('/api/community/me/profile')
+        .set(authHeader(nonSa))
+        .send({ username: 'jahzjournals', acceptGuidelines: true });
+      assert.ok([400, 409].includes(claimRes.status), `Expected 400 or 409, got ${claimRes.status}`);
+      assert.equal(claimRes.body.error, 'USERNAME_RESERVED');
+    }
+
+    if (testUser) {
+      // SUPER_ADMIN CAN check and claim @jahzjournals
+      const saCheck = await request(app)
+        .get('/api/community/usernames/check')
+        .query({ username: 'jahzjournals' })
+        .set(authHeader(superAdmin));
+      assert.equal(saCheck.status, 200);
+      assert.equal(saCheck.body.available, true);
+
+      const saClaim = await request(app)
+        .patch('/api/community/me/profile')
+        .set(authHeader(superAdmin))
+        .send({ username: 'jahzjournals', acceptGuidelines: true });
+      assert.equal(saClaim.status, 200);
+      assert.equal(saClaim.body.profile.username, 'jahzjournals');
+
+      // SUPER_ADMIN public profile shows ADMIN badge
+      const saPub = await request(app)
+        .get('/api/community/users/jahzjournals')
+        .set(authHeader(traderB));
+      assert.equal(saPub.status, 200);
+      assert.equal(saPub.body.profile.badge?.type, 'ADMIN');
+      assert.equal(saPub.body.profile.badge?.label, 'Admin');
+      assert.ok(Array.isArray(saPub.body.profile.badges));
+      assert.ok(saPub.body.profile.badges.some((b) => b.type === 'ADMIN'));
+      assertNoPrivateFields(saPub.body, [superAdmin.email]);
+    }
+
+    // Mentor promoted to MODERATOR keeps BOTH Mod AND Mentor badges
+    await prisma.communityMembership.upsert({
+      where: { userId: mentorActive.id },
+      update: { communityRole: 'MODERATOR' },
+      create: { userId: mentorActive.id, communityRole: 'MODERATOR', accessStatus: 'ACTIVE' },
+    });
+    const mentorProfile = await prisma.communityProfile.findUnique({ where: { userId: mentorActive.id } });
+    const mentorPub = await request(app)
+      .get(`/api/community/users/${mentorProfile.username}`)
+      .set(authHeader(traderB));
+    assert.equal(mentorPub.status, 200);
+    const badgeTypes = (mentorPub.body.profile.badges || []).map((b) => b.type);
+    assert.ok(badgeTypes.includes('MODERATOR'), `Expected MODERATOR badge, got ${JSON.stringify(badgeTypes)}`);
+    assert.ok(badgeTypes.includes('MENTOR'), `Expected MENTOR badge, got ${JSON.stringify(badgeTypes)}`);
+    assert.equal(mentorPub.body.profile.badge?.type, 'MODERATOR');
+  });
 });

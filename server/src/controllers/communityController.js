@@ -220,7 +220,7 @@ const serializePostDto = (post, viewer, reactionSummary = {}, myReactions = []) 
     reactionCount: post.reactionCount ?? 0,
     reactions: reactionSummary,
     myReactions,
-    author: isDeleted ? { displayName: 'Member', username: null, avatarUrl: null, badge: null, isDeleted: true } : serializePublicAuthor(post.author),
+    author: isDeleted ? { displayName: 'Member', username: null, avatarUrl: null, badge: null, badges: [], isDeleted: true } : serializePublicAuthor(post.author),
     isOwn,
     canEdit: post.status === 'PUBLISHED' && isOwn && !viewer.isMuted && !post.isLocked && withinEditWindow,
     canDelete: post.status === 'PUBLISHED' && isOwn && !viewer.isMuted,
@@ -256,7 +256,7 @@ const serializeReplyDto = (reply, viewer, post, reactionSummary = {}, myReaction
     reactionCount: reply.reactionCount ?? 0,
     reactions: reactionSummary,
     myReactions,
-    author: isDeleted ? { displayName: 'Member', username: null, avatarUrl: null, badge: null, isDeleted: true } : serializePublicAuthor(reply.author),
+    author: isDeleted ? { displayName: 'Member', username: null, avatarUrl: null, badge: null, badges: [], isDeleted: true } : serializePublicAuthor(reply.author),
     isOwn,
     canEdit: reply.status === 'PUBLISHED' && isOwn && !viewer.isMuted && !post?.isLocked && withinEditWindow,
     canDelete: reply.status === 'PUBLISHED' && isOwn && !viewer.isMuted,
@@ -1880,6 +1880,7 @@ const suggestMentions = async (req, res) => {
           displayName: safe.displayName,
           avatarUrl: safe.avatarUrl,
           badge: safe.badge,
+          badges: safe.badges,
         };
       }),
     });

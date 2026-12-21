@@ -932,7 +932,7 @@ const CommunityHomePage = () => {
                       <CommunityAvatar src={s.avatarUrl} name={s.displayName} size="sm" />
                       <span className="font-bold text-foreground truncate">{s.displayName}</span>
                       <span className="text-muted truncate">@{s.username}</span>
-                      <CommunityBadge badge={s.badge} />
+                      <CommunityBadge badge={s.badge} badges={s.badges} />
                     </button>
                   ))}
                 </div>

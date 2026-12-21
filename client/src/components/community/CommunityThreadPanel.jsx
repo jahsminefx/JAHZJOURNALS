@@ -348,7 +348,7 @@ const CommunityThreadPanel = ({
                             ) : (
                               <span className="text-xs sm:text-sm font-bold text-muted">{author.displayName}</span>
                             )}
-                            <CommunityBadge badge={author.badge} />
+                            <CommunityBadge badge={author.badge} badges={author.badges} />
                             <span className="text-[11px] text-muted">{formatRelativeTime(reply.createdAt)}</span>
                             {reply.editedAt && <span className="text-[11px] italic text-muted">(edited)</span>}
                           </div>
@@ -530,7 +530,7 @@ const CommunityThreadPanel = ({
                         <div className="font-bold text-foreground truncate">{s.displayName}</div>
                         <div className="text-[11px] text-muted truncate">@{s.username}</div>
                       </div>
-                      <CommunityBadge badge={s.badge} />
+                      <CommunityBadge badge={s.badge} badges={s.badges} />
                     </button>
                   ))}
                 </div>

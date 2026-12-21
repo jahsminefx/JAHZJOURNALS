@@ -139,10 +139,18 @@ const BLOCKED_USERNAME_PATTERNS = [
 const ASCII_USERNAME_REGEX = /^[a-zA-Z0-9_]{3,20}$/;
 
 /**
+ * Reserved usernames that ONLY a verified SUPER_ADMIN account may claim.
+ * Remains strictly blocked for every other user role.
+ */
+const SUPER_ADMIN_ALLOWED_USERNAMES = new Set([
+  'jahzjournals',
+]);
+
+/**
  * Validates and normalizes a community username.
  * Enforces ASCII letters, digits, underscores only (rejecting spaces, dots, emojis, Unicode lookalikes).
  */
-const validateUsername = (raw) => {
+const validateUsername = (raw, { allowSuperAdminReserved = false } = {}) => {
   if (typeof raw !== 'string') {
     return { valid: false, error: 'Username must be a text string.' };
   }
@@ -173,16 +181,21 @@ const validateUsername = (raw) => {
     return { valid: false, error: 'Username cannot contain only numbers.' };
   }
 
-  if (RESERVED_USERNAMES.has(normalized)) {
-    return { valid: false, error: 'This username is reserved and cannot be claimed.' };
-  }
+  const isSuperAdminException =
+    allowSuperAdminReserved && SUPER_ADMIN_ALLOWED_USERNAMES.has(normalized);
 
-  for (const pattern of BLOCKED_USERNAME_PATTERNS) {
-    if (pattern.test(normalized)) {
-      return {
-        valid: false,
-        error: 'This username is not permitted. Please choose a different username.',
-      };
+  if (!isSuperAdminException) {
+    if (RESERVED_USERNAMES.has(normalized)) {
+      return { valid: false, error: 'This username is reserved and cannot be claimed.' };
+    }
+
+    for (const pattern of BLOCKED_USERNAME_PATTERNS) {
+      if (pattern.test(normalized)) {
+        return {
+          valid: false,
+          error: 'This username is not permitted. Please choose a different username.',
+        };
+      }
     }
   }
 
@@ -267,13 +280,15 @@ const extractMentions = (raw) => {
 const usernameSchema = z
   .string({ required_error: 'Username is required.' })
   .superRefine((val, ctx) => {
-    const res = validateUsername(val);
+    // Authorization for SUPER_ADMIN_ALLOWED_USERNAMES is strictly enforced against the DB
+    // inside checkUsernameAvailability() and upsertCommunityProfile().
+    const res = validateUsername(val, { allowSuperAdminReserved: true });
     if (!res.valid) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.error });
     }
   })
   .transform((val) => {
-    const res = validateUsername(val);
+    const res = validateUsername(val, { allowSuperAdminReserved: true });
     return res.username;
   });
 
@@ -580,6 +595,7 @@ module.exports = {
   REPLY_EDIT_WINDOW_MINUTES,
   MAX_MENTIONS_PER_CONTENT,
   RESERVED_USERNAMES,
+  SUPER_ADMIN_ALLOWED_USERNAMES,
   validateUsername,
   sanitizeCommunityText,
   containsDisallowedUrl,

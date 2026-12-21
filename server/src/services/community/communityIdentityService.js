@@ -65,6 +65,28 @@ const resolvePublicDisplayName = (user, profile) => {
 };
 
 /**
+ * Resolves the ordered list of approved public Community badges for a member.
+ * Supports stacking (e.g. a Mentor who is also an assigned Moderator sees both Mod & Mentor).
+ * Never exposes private roles (TRADER, STUDENT, SUPPORT, ADMIN without super-admin authority),
+ * cohorts, or subscription billing details.
+ */
+const resolvePublicBadges = (user) => {
+  if (!user || user.isDisabled) return [];
+  const badges = [];
+  const role = String(user.role || '').toUpperCase();
+  if (role === 'SUPER_ADMIN') {
+    badges.push({ type: 'ADMIN', label: 'Admin' });
+  }
+  if (user.communityMembership?.communityRole === 'MODERATOR') {
+    badges.push({ type: 'MODERATOR', label: 'Mod' });
+  }
+  if (hasActiveMentorBadge(user)) {
+    badges.push({ type: 'MENTOR', label: 'Mentor' });
+  }
+  return badges;
+};
+
+/**
  * Serializes a minimal, privacy-safe public author DTO for posts/replies/mentions.
  * Guarantees no email, phone, account balance, subscription, cohort, or role permissions leak.
  */
@@ -75,26 +97,20 @@ const serializePublicAuthor = (user) => {
       username: null,
       avatarUrl: null,
       badge: null,
+      badges: [],
       isDeleted: true,
     };
   }
 
   const profile = user.communityProfile || null;
-  const isMentor = hasActiveMentorBadge(user);
-  const isCommunityMod = user.communityMembership?.communityRole === 'MODERATOR';
-
-  let badge = null;
-  if (isMentor) {
-    badge = { type: 'MENTOR', label: 'Mentor' };
-  } else if (isCommunityMod) {
-    badge = { type: 'MODERATOR', label: 'Mod' };
-  }
+  const badges = resolvePublicBadges(user);
 
   return {
     displayName: resolvePublicDisplayName(user, profile),
     username: profile?.username || null,
     avatarUrl: user.avatarUrl || null,
-    badge,
+    badge: badges[0] || null,
+    badges,
     isDeleted: false,
   };
 };
@@ -108,16 +124,14 @@ const serializePublicProfile = (user, { isSelf = false, isBlockedByMe = false } 
   }
 
   const profile = user.communityProfile;
+  const badges = resolvePublicBadges(user);
   const base = {
     username: profile.username,
     displayName: resolvePublicDisplayName(user, profile),
     avatarUrl: user.avatarUrl || null,
     bio: profile.bio || '',
-    badge: hasActiveMentorBadge(user)
-      ? { type: 'MENTOR', label: 'Mentor' }
-      : user.communityMembership?.communityRole === 'MODERATOR'
-        ? { type: 'MODERATOR', label: 'Mod' }
-        : null,
+    badge: badges[0] || null,
+    badges,
     joinedAt: profile.createdAt || user.createdAt,
     isSelf,
     isBlockedByMe,
@@ -149,11 +163,24 @@ const getUsernameChangeEligibility = (profile, now = new Date()) => {
 
 /**
  * Checks whether a username is available (format, reserved names, active profiles, history table).
+ * Only a verified DB SUPER_ADMIN account may pass the SUPER_ADMIN_ALLOWED_USERNAMES exception.
  */
 const checkUsernameAvailability = async (rawUsername, currentUserId = null, db = prisma) => {
-  const validation = validateUsername(rawUsername);
+  let allowSuperAdminReserved = false;
+  if (currentUserId) {
+    const caller = await db.user.findUnique({
+      where: { id: currentUserId },
+      select: { role: true, isDisabled: true },
+    });
+    allowSuperAdminReserved = Boolean(
+      caller && !caller.isDisabled && String(caller.role || '').toUpperCase() === 'SUPER_ADMIN'
+    );
+  }
+
+  const validation = validateUsername(rawUsername, { allowSuperAdminReserved });
   if (!validation.valid) {
-    return { available: false, reason: validation.error, code: 'INVALID_USERNAME' };
+    const code = /reserved/i.test(validation.error || '') ? 'USERNAME_RESERVED' : 'INVALID_USERNAME';
+    return { available: false, reason: validation.error, code };
   }
 
   const { usernameNormalized } = validation;
@@ -205,7 +232,7 @@ const upsertCommunityProfile = async ({
   return db.$transaction(async (tx) => {
     const user = await tx.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, emailVerified: true, isDisabled: true },
+      select: { id: true, name: true, role: true, emailVerified: true, isDisabled: true },
     });
 
     if (!user || user.isDisabled) {
@@ -213,6 +240,8 @@ const upsertCommunityProfile = async ({
       err.statusCode = 404;
       throw err;
     }
+
+    const isSuperAdmin = String(user.role || '').toUpperCase() === 'SUPER_ADMIN';
 
     const existing = await tx.communityProfile.findUnique({
       where: { userId },
@@ -270,11 +299,11 @@ const upsertCommunityProfile = async ({
     };
 
     if (username !== undefined) {
-      const validation = validateUsername(username);
+      const validation = validateUsername(username, { allowSuperAdminReserved: isSuperAdmin });
       if (!validation.valid) {
         const err = new Error(validation.error);
         err.statusCode = 400;
-        err.code = 'INVALID_USERNAME';
+        err.code = /reserved/i.test(validation.error || '') ? 'USERNAME_RESERVED' : 'INVALID_USERNAME';
         throw err;
       }
 

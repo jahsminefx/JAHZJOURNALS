@@ -113,7 +113,7 @@ const CommunityProfilePage = () => {
                   <h1 className="text-xl sm:text-2xl font-black text-foreground break-words">
                     {profile.displayName}
                   </h1>
-                  <CommunityBadge badge={profile.badge} />
+                  <CommunityBadge badge={profile.badge} badges={profile.badges} />
                 </div>
                 <p className="text-sm font-semibold text-muted mt-0.5 truncate">@{profile.username}</p>
               </div>
