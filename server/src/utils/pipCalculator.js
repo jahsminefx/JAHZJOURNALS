@@ -10,6 +10,8 @@
  * @param {number|string} [params.pips] Pre-existing pips value if explicitly provided
  * @returns {number|null} Calculated or provided pips rounded to 1 decimal place, or null if invalid
  */
+const { getInstrumentConfig, normalizeInstrumentKey } = require('../services/instrumentService');
+
 const calculatePips = ({ pair, direction, entryPrice, exitPrice, pips } = {}) => {
   if (pips !== undefined && pips !== null && pips !== '' && !isNaN(Number(pips))) {
     return Math.round(Number(pips) * 10) / 10;
@@ -22,27 +24,32 @@ const calculatePips = ({ pair, direction, entryPrice, exitPrice, pips } = {}) =>
     return null;
   }
 
-  const pairStr = String(pair).toUpperCase().trim();
-  let pipSize = 0.0001; // Default Forex pip size
+  const pairStr = normalizeInstrumentKey(pair);
+  const configured = getInstrumentConfig(pairStr);
+  let pipSize = configured?.pipSize || 0.0001; // Default Forex pip size
 
-  if (pairStr.includes('JPY')) {
-    pipSize = 0.01;
-  } else if (pairStr.startsWith('XAU') || pairStr.includes('GOLD')) {
-    pipSize = 0.1;
-  } else if (pairStr.startsWith('XAG') || pairStr.includes('SILVER')) {
-    pipSize = 0.01;
-  } else if (
-    pairStr.includes('BTC') ||
-    pairStr.includes('ETH') ||
-    pairStr.includes('US30') ||
-    pairStr.includes('NAS100') ||
-    pairStr.includes('SPX') ||
-    pairStr.includes('GER30') ||
-    pairStr.includes('DE30') ||
-    pairStr.includes('UK100') ||
-    pairStr.includes('US500')
-  ) {
-    pipSize = 1.0;
+  if (!configured) {
+    if (pairStr.includes('JPY')) {
+      pipSize = 0.01;
+    } else if (pairStr.startsWith('XAU') || pairStr.includes('GOLD') || pairStr.startsWith('XPT') || pairStr.includes('PLATINUM')) {
+      pipSize = 0.1;
+    } else if (pairStr.startsWith('XAG') || pairStr.includes('SILVER')) {
+      pipSize = 0.01;
+    } else if (
+      pairStr.includes('BTC') ||
+      pairStr.includes('US30') ||
+      pairStr.includes('NAS100') ||
+      pairStr.includes('SPX') ||
+      pairStr.includes('US2000') ||
+      pairStr.includes('GER40') ||
+      pairStr.includes('UK100') ||
+      pairStr.includes('FRA40') ||
+      pairStr.includes('JP225') ||
+      pairStr.includes('AUS200') ||
+      pairStr.includes('HK50')
+    ) {
+      pipSize = 1.0;
+    }
   }
 
   const diff = String(direction).toUpperCase().trim() === 'BUY' ? exit - entry : entry - exit;

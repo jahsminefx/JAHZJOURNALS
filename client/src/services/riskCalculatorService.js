@@ -1,6 +1,6 @@
 import { getInstrumentSpec, SPECIFICATION_SOURCES } from '../config/instrumentSpecs.js';
 import { validateCustomBrokerSpec } from '../config/brokerSpecs.js';
-import { getExchangeRateDetails } from './currencyConversionService.js';
+import { getExchangeRateDetails, getCurrencySymbol } from './currencyConversionService.js';
 import { calculateRiskReward } from '../utils/tradeCalculations.js';
 
 /**
@@ -16,15 +16,116 @@ const toPreciseNumber = (val, decimals = 2) => {
   return Number.parseFloat(Number(val).toFixed(decimals));
 };
 
+export const getStepDecimals = (step = 0.01) => {
+  const num = Number(step);
+  if (!Number.isFinite(num) || num <= 0) return 2;
+  const str = num.toString().toLowerCase();
+  if (str.includes('e-')) {
+    const [base, exp] = str.split('e-');
+    const baseDecimals = (base.split('.')[1] || '').length;
+    return Math.min(8, baseDecimals + parseInt(exp, 10));
+  }
+  const parts = str.split('.');
+  return parts[1] ? Math.min(8, parts[1].length) : 0;
+};
+
 /**
- * Floor rounding to step precision (e.g., 0.01, 0.1, 0.001)
+ * Floor rounding to step precision (e.g., 1.0, 0.1, 0.01, 0.001, 0.0001)
  * Guarantees lot size rounding NEVER increases risk above max intended risk.
  */
 export const floorToStep = (value, step = 0.01) => {
-  if (!value || value <= 0 || !step || step <= 0) return 0;
-  const precision = Math.round(1 / step);
-  const normalized = Math.round(value * 1e8) / 1e8;
-  return Math.floor(normalized * precision) / precision;
+  const numVal = Number(value);
+  const numStep = Number(step);
+  if (!Number.isFinite(numVal) || numVal <= 0 || !Number.isFinite(numStep) || numStep <= 0) return 0;
+  const decimals = getStepDecimals(numStep);
+  const stepsCount = Math.floor((numVal / numStep) + 1e-9);
+  const floored = stepsCount * numStep;
+  return Number(floored.toFixed(decimals));
+};
+
+export const resolveEffectiveCommissionPerLot = (commissionPerLot = 0, commissionType = 'ROUND_TRIP') => {
+  const base = Math.max(0, Number(commissionPerLot) || 0);
+  return String(commissionType || 'ROUND_TRIP').toUpperCase() === 'PER_SIDE' ? base * 2 : base;
+};
+
+/**
+ * Resolves the active daily loss limit as a CURRENCY AMOUNT matching backend riskCalculationService.
+ * NEVER compares a percentage setting directly against a monetary risk amount.
+ */
+export const resolveDailyLossLimitAmount = ({ account = null, userSettings = null, referenceBalance = null } = {}) => {
+  const propFirm = account?.propFirmAccount || null;
+
+  if (propFirm && propFirm.dailyLossEnabled === false) {
+    return { enabled: false, limitAmount: null, limitPercent: null, source: 'DISABLED' };
+  }
+
+  const baseBal = Number(
+    referenceBalance ??
+    account?.startingBalance ??
+    account?.currentBalance ??
+    0
+  );
+  const safeBalance = Number.isFinite(baseBal) && baseBal > 0 ? baseBal : 0;
+
+  if (account?.propFirmCompliance?.dailyLoss) {
+    const dl = account.propFirmCompliance.dailyLoss;
+    if (dl.enabled === false) {
+      return { enabled: false, limitAmount: null, limitPercent: null, source: 'DISABLED' };
+    }
+    if (dl.limitAmount !== null && dl.limitAmount !== undefined && Number(dl.limitAmount) > 0) {
+      return {
+        enabled: true,
+        limitAmount: Number(Number(dl.limitAmount).toFixed(2)),
+        limitPercent: dl.limitPercent ?? null,
+        source: 'PROP_FIRM_COMPLIANCE',
+      };
+    }
+  }
+
+  if (propFirm?.dailyLossAmount !== null && propFirm?.dailyLossAmount !== undefined && Number(propFirm.dailyLossAmount) > 0) {
+    const amt = Number(propFirm.dailyLossAmount);
+    return {
+      enabled: true,
+      limitAmount: Number(amt.toFixed(2)),
+      limitPercent: safeBalance > 0 ? Number(((amt / safeBalance) * 100).toFixed(2)) : null,
+      source: 'PROP_FIRM_AMOUNT',
+    };
+  }
+
+  // Legacy propFirm.dailyLossLimit used in unit tests (currency amount on propFirmAccount only)
+  if (propFirm?.dailyLossLimit !== null && propFirm?.dailyLossLimit !== undefined && Number(propFirm.dailyLossLimit) > 0) {
+    const amt = Number(propFirm.dailyLossLimit);
+    return {
+      enabled: true,
+      limitAmount: Number(amt.toFixed(2)),
+      limitPercent: safeBalance > 0 ? Number(((amt / safeBalance) * 100).toFixed(2)) : null,
+      source: 'PROP_FIRM_AMOUNT',
+    };
+  }
+
+  const percentCandidates = [
+    { value: propFirm?.dailyLossPercent, source: 'PROP_FIRM_PERCENT' },
+    { value: account?.maxDailyLossPercent, source: 'ACCOUNT_MAX_DAILY_LOSS_PERCENT' },
+    { value: userSettings?.dailyDrawdownLimit, source: 'USER_DAILY_DRAWDOWN_LIMIT_PERCENT' },
+    { value: userSettings?.dailyLossLimit, source: 'USER_DAILY_LOSS_LIMIT_PERCENT' },
+  ];
+
+  for (const candidate of percentCandidates) {
+    const pct = Number(candidate.value);
+    if (candidate.value !== null && candidate.value !== undefined && candidate.value !== '' && Number.isFinite(pct) && pct > 0) {
+      if (safeBalance <= 0) {
+        return { enabled: true, limitAmount: null, limitPercent: pct, source: candidate.source };
+      }
+      return {
+        enabled: true,
+        limitAmount: Number(((safeBalance * pct) / 100).toFixed(2)),
+        limitPercent: pct,
+        source: candidate.source,
+      };
+    }
+  }
+
+  return { enabled: false, limitAmount: null, limitPercent: null, source: 'NONE' };
 };
 
 /**
@@ -38,6 +139,7 @@ export const calculatePositionSize = ({
   stopLoss = 0,
   takeProfit = 0,
   stopLossPipsInput = null,
+  takeProfitPipsInput = null,
   direction = 'BUY',
   pair = 'EURUSD',
   accountCurrency = 'USD',
@@ -47,6 +149,7 @@ export const calculatePositionSize = ({
   spreadPips = 0,
   slippagePips = 0,
   commissionPerLot = 0,
+  commissionType = 'ROUND_TRIP',
   marketData = null,
   brokerProfile = null,
 }) => {
@@ -72,8 +175,10 @@ export const calculatePositionSize = ({
 
   // 2. Target Capital at Risk Calculation
   let targetCapitalAtRisk = 0;
+  let effectiveRiskPercent = numericRiskPercent;
   if (riskAmountInput !== null && riskAmountInput !== undefined && riskAmountInput !== '') {
-    targetCapitalAtRisk = Math.max(0, Number(riskAmountInput));
+    targetCapitalAtRisk = Math.max(0, Number(riskAmountInput) || 0);
+    effectiveRiskPercent = numericBalance > 0 ? toPreciseNumber((targetCapitalAtRisk / numericBalance) * 100, 2) : 0;
   } else {
     targetCapitalAtRisk = (numericBalance * numericRiskPercent) / 100;
   }
@@ -123,35 +228,59 @@ export const calculatePositionSize = ({
   });
 
   // 5. Pip & Tick Values in Account Currency
-  let calculationMethod = 'STANDARD_CONTRACT';
-  let pipValuePerLotInQuote = (isCustomSpec && customSpec.contractSize && customSpec.pipSize)
-    ? (Number(customSpec.contractSize) * Number(customSpec.pipSize))
-    : (spec.pipValue || (spec.contractSize * spec.pipSize));
-  let pipValuePerLotInAccount = pipValuePerLotInQuote * rateDetails.rate;
+  // Use BROKER_TICK_VALUE mode ONLY when user explicitly supplies a custom tickValue override.
+  // Otherwise derive tickValue & pipValue cleanly from contractSize * tickSize / contractSize * pipSize
+  // so changing Custom Contract Size alone ALWAYS recalculates lot size and P&L consistently.
+  const hasExplicitCustomTickValue = Boolean(
+    isCustomSpec &&
+    customSpec.tickValue !== undefined &&
+    customSpec.tickValue !== null &&
+    customSpec.tickValue !== '' &&
+    Number(customSpec.tickValue) > 0
+  );
 
-  let tickValuePerLotInQuote = (isCustomSpec && customSpec.tickValue)
-    ? Number(customSpec.tickValue)
-    : ((isCustomSpec && customSpec.contractSize && customSpec.tickSize)
-      ? (Number(customSpec.contractSize) * Number(customSpec.tickSize))
-      : (spec.tickValue || (spec.contractSize * spec.tickSize)));
+  let calculationMethod = hasExplicitCustomTickValue ? 'BROKER_TICK_VALUE' : 'STANDARD_CONTRACT';
+  let tickValuePerLotInQuote;
+  let pipValuePerLotInQuote;
 
-  let tickValuePerLotInAccount = tickValuePerLotInQuote * rateDetails.rate;
+  const effContractSize = Number(spec.contractSize) || 100000;
+  const effPipSize = Number(spec.pipSize) || 0.0001;
+  const effTickSize = Number(spec.tickSize) || effPipSize;
+
+  if (hasExplicitCustomTickValue) {
+    tickValuePerLotInQuote = Number(customSpec.tickValue);
+    pipValuePerLotInQuote = tickValuePerLotInQuote * (effPipSize / effTickSize);
+  } else if (isCustomSpec) {
+    tickValuePerLotInQuote = effContractSize * effTickSize;
+    pipValuePerLotInQuote = effContractSize * effPipSize;
+  } else {
+    pipValuePerLotInQuote = spec.pipValue || (effContractSize * effPipSize);
+    tickValuePerLotInQuote = spec.tickValue || (effContractSize * effTickSize);
+  }
+
+  const pipValuePerLotInAccount = pipValuePerLotInQuote * rateDetails.rate;
+  const tickValuePerLotInAccount = tickValuePerLotInQuote * rateDetails.rate;
 
   // 6. V3 Execution Costs per 1.00 Lot
   const numSpreadPips = Math.max(0, Number(spreadPips) || 0);
   const numSlippagePips = Math.max(0, Number(slippagePips) || 0);
   const numCommissionPerLot = Math.max(0, Number(commissionPerLot) || 0);
+  const effectiveCommissionType = String(commissionType || brokerProfile?.commissionType || 'ROUND_TRIP').toUpperCase();
+  const effectiveCommissionPerLot = resolveEffectiveCommissionPerLot(numCommissionPerLot, effectiveCommissionType);
+  const valuationMode = hasExplicitCustomTickValue
+    ? 'EXPLICIT_TICK_VALUE'
+    : (isCustomSpec ? 'DERIVED_CUSTOM_CONTRACT' : 'STANDARD_CONTRACT');
 
-  // Total Execution Cost Per Lot (Stop Distance + Spread + Slippage + Commission)
+  // Total Execution Cost Per Lot (Stop Distance + Spread + Slippage + Round-Trip Commission)
   const totalPipsDistance = stopLossPips + numSpreadPips + numSlippagePips;
-  const costPerLotInAccount = (totalPipsDistance * pipValuePerLotInAccount) + numCommissionPerLot;
+  const costPerLotInAccount = (totalPipsDistance * pipValuePerLotInAccount) + effectiveCommissionPerLot;
 
   let rawLotSize = 0;
 
-  if (spec.tickValue && spec.tickSize && stopTicks > 0 && tickValuePerLotInAccount > 0 && targetCapitalAtRisk > 0 && !isInvalidSetup) {
+  if (hasExplicitCustomTickValue && effTickSize > 0 && stopTicks > 0 && tickValuePerLotInAccount > 0 && targetCapitalAtRisk > 0 && !isInvalidSetup) {
     calculationMethod = 'BROKER_TICK_VALUE';
-    const totalTicksDistance = stopTicks + (numSpreadPips * (spec.pipSize / spec.tickSize)) + (numSlippagePips * (spec.pipSize / spec.tickSize));
-    const tickCostPerLot = (totalTicksDistance * tickValuePerLotInAccount) + numCommissionPerLot;
+    const totalTicksDistance = stopTicks + (numSpreadPips * (effPipSize / effTickSize)) + (numSlippagePips * (effPipSize / effTickSize));
+    const tickCostPerLot = (totalTicksDistance * tickValuePerLotInAccount) + effectiveCommissionPerLot;
     if (tickCostPerLot > 0) rawLotSize = targetCapitalAtRisk / tickCostPerLot;
   } else if (stopLossPips > 0 && costPerLotInAccount > 0 && targetCapitalAtRisk > 0 && !isInvalidSetup) {
     calculationMethod = 'STANDARD_CONTRACT';
@@ -159,9 +288,10 @@ export const calculatePositionSize = ({
   }
 
   // 7. Dynamic Lot Step Floor Rounding & Min/Max Lot Enforcement
-  const lotStep = spec.lotStep || 0.01;
-  const minLot = spec.minLot || 0.01;
-  const maxLot = spec.maxLot || 100.0;
+  const lotStep = Number(spec.lotStep) || 0.01;
+  const minLot = Number(spec.minLot) || 0.01;
+  const maxLot = Number(spec.maxLot) || 100.0;
+  const lotDecimals = Math.max(2, getStepDecimals(lotStep));
 
   let safeLotSize = floorToStep(rawLotSize, lotStep);
   let isBelowMinLot = false;
@@ -171,7 +301,7 @@ export const calculatePositionSize = ({
 
   if (rawLotSize > 0 && safeLotSize < minLot) {
     isBelowMinLot = true;
-    minLotViolationMessage = `Calculated position size (${toPreciseNumber(rawLotSize, 4)} lots) is below your broker's minimum lot size (${minLot} lots).`;
+    minLotViolationMessage = `Calculated position size (${toPreciseNumber(rawLotSize, Math.max(4, lotDecimals))} lots) is below your broker's minimum lot size (${minLot} lots).`;
     safeLotSize = 0; // Block execution safely
   } else if (safeLotSize > maxLot) {
     isCappedAtMaxLot = true;
@@ -183,14 +313,17 @@ export const calculatePositionSize = ({
   const actualPriceRisk = toPreciseNumber(stopLossPips * pipValuePerLotInAccount * safeLotSize, 2);
   const actualSpreadCost = toPreciseNumber(numSpreadPips * pipValuePerLotInAccount * safeLotSize, 2);
   const actualSlippageCost = toPreciseNumber(numSlippagePips * pipValuePerLotInAccount * safeLotSize, 2);
-  const actualCommissionCost = toPreciseNumber(numCommissionPerLot * safeLotSize, 2);
+  const actualCommissionCost = toPreciseNumber(effectiveCommissionPerLot * safeLotSize, 2);
 
   const estimatedTotalRisk = toPreciseNumber(actualPriceRisk + actualSpreadCost + actualSlippageCost + actualCommissionCost, 2);
   const unusedRiskBuffer = toPreciseNumber(targetCapitalAtRisk - estimatedTotalRisk, 2);
   const riskUtilizationPercent = targetCapitalAtRisk > 0 ? toPreciseNumber((estimatedTotalRisk / targetCapitalAtRisk) * 100, 1) : 0;
 
-  // 9. Units & Fractional Lots
-  const units = Math.round(safeLotSize * (spec.unitsPerLot || spec.contractSize));
+  // 9. Units & Fractional Lots (strictly uses active custom contractSize when overridden!)
+  const effUnitsPerLot = isCustomSpec && customSpec?.contractSize && Number(customSpec.contractSize) > 0
+    ? Number(customSpec.contractSize)
+    : (spec.unitsPerLot || effContractSize);
+  const units = Math.round(safeLotSize * effUnitsPerLot);
   const miniLots = toPreciseNumber(safeLotSize * 10, 1);
   const microLots = toPreciseNumber(safeLotSize * 100, 0);
 
@@ -198,8 +331,15 @@ export const calculatePositionSize = ({
   let takeProfitPips = 0;
   let potentialProfitAmount = 0;
   let isInvalidTP = false;
+  let riskRewardRatio = null;
 
-  if (numEntry > 0 && numTP > 0) {
+  if (takeProfitPipsInput !== null && takeProfitPipsInput !== undefined && takeProfitPipsInput !== '' && Number(takeProfitPipsInput) > 0) {
+    takeProfitPips = Number(takeProfitPipsInput);
+    potentialProfitAmount = toPreciseNumber(takeProfitPips * pipValuePerLotInAccount * safeLotSize, 2);
+    if (stopLossPips > 0) {
+      riskRewardRatio = toPreciseNumber(takeProfitPips / stopLossPips, 2);
+    }
+  } else if (numEntry > 0 && numTP > 0) {
     let tpPriceDistance = 0;
     if (direction === 'BUY') {
       tpPriceDistance = numTP - numEntry;
@@ -209,21 +349,19 @@ export const calculatePositionSize = ({
       if (tpPriceDistance <= 0) isInvalidTP = true;
     }
     if (tpPriceDistance > 0) {
-      takeProfitPips = tpPriceDistance / spec.pipSize;
+      takeProfitPips = tpPriceDistance / effPipSize;
       potentialProfitAmount = toPreciseNumber(takeProfitPips * pipValuePerLotInAccount * safeLotSize, 2);
     }
+    const rrData = calculateRiskReward(direction, numEntry, numSL, numTP);
+    riskRewardRatio = rrData.riskRewardRatio;
   }
-
-  // 11. Risk Reward Ratio
-  const rrData = calculateRiskReward(direction, numEntry, numSL, numTP);
-  const riskRewardRatio = rrData.riskRewardRatio;
 
   return {
     spec,
     isCustomSpec,
     customSpecValidation,
     balance: numericBalance,
-    riskPercent: numericRiskPercent,
+    riskPercent: effectiveRiskPercent,
     targetCapitalAtRisk: toPreciseNumber(targetCapitalAtRisk, 2),
 
     // Executable Risk Breakdown V3
@@ -242,12 +380,15 @@ export const calculatePositionSize = ({
     spreadPips: numSpreadPips,
     slippagePips: numSlippagePips,
     commissionPerLot: numCommissionPerLot,
+    effectiveCommissionPerLot,
+    commissionType: effectiveCommissionType,
+    valuationMode,
 
     pipValuePerLotInQuote: toPreciseNumber(pipValuePerLotInQuote, 4),
     pipValuePerLot: toPreciseNumber(pipValuePerLotInAccount, 4),
     tickValuePerLot: toPreciseNumber(tickValuePerLotInAccount, 4),
-    rawLotSize: toPreciseNumber(rawLotSize, 4),
-    safeLotSize: toPreciseNumber(safeLotSize, 2),
+    rawLotSize: toPreciseNumber(rawLotSize, Math.max(4, lotDecimals)),
+    safeLotSize: Number(safeLotSize.toFixed(lotDecimals)),
     lotStep,
     minLot,
     maxLot,
@@ -272,12 +413,33 @@ export const calculatePositionSize = ({
   };
 };
 
+const resolveEffectivePipValueInQuote = (spec, customSpec, isCustomSpec) => {
+  const effContractSize = Number(spec.contractSize) || 100000;
+  const effPipSize = Number(spec.pipSize) || 0.0001;
+  const effTickSize = Number(spec.tickSize) || effPipSize;
+  const hasExplicitCustomTickValue = Boolean(
+    isCustomSpec &&
+    customSpec?.tickValue !== undefined &&
+    customSpec?.tickValue !== null &&
+    customSpec?.tickValue !== '' &&
+    Number(customSpec.tickValue) > 0
+  );
+  if (hasExplicitCustomTickValue) {
+    return Number(customSpec.tickValue) * (effPipSize / effTickSize);
+  }
+  if (isCustomSpec) {
+    return effContractSize * effPipSize;
+  }
+  return spec.pipValue || (effContractSize * effPipSize);
+};
+
 /**
  * Reverse Calculator: "What Stop Loss Can I Afford?"
  */
 export const calculateReverseStopLoss = ({
   balance = 10000,
   riskPercent = 1.0,
+  riskAmountInput = null,
   lotSize = 0.5,
   pair = 'EURUSD',
   entryPrice = 1.1000,
@@ -287,36 +449,43 @@ export const calculateReverseStopLoss = ({
   manualConversionRate = null,
 }) => {
   let spec = getInstrumentSpec(pair);
+  let isCustomSpec = false;
   if (customSpec && validateCustomBrokerSpec(customSpec).isValid) {
     spec = { ...spec, ...customSpec };
+    isCustomSpec = true;
   }
 
-  const capitalAtRisk = (balance * riskPercent) / 100;
+  const numLot = Number(lotSize) || 0;
+  const numEntry = Number(entryPrice) || 0;
+  const capitalAtRisk = (riskAmountInput !== null && riskAmountInput !== undefined && riskAmountInput !== '')
+    ? Math.max(0, Number(riskAmountInput) || 0)
+    : (Math.max(0, Number(balance) || 0) * Math.max(0, Number(riskPercent) || 0)) / 100;
+
   const rateDetails = getExchangeRateDetails({
     accountCurrency,
     quoteCurrency: spec.quoteCurrency,
     manualRate: manualConversionRate,
-    entryPrice,
+    entryPrice: numEntry,
     pairSymbol: spec.symbol,
   });
 
-  const pipValueInAccount = (spec.pipValue || (spec.contractSize * spec.pipSize)) * rateDetails.rate;
+  const pipValueInAccount = resolveEffectivePipValueInQuote(spec, customSpec, isCustomSpec) * rateDetails.rate;
 
-  if (lotSize <= 0 || pipValueInAccount <= 0) return { maxStopLossPips: 0, suggestedStopLossPrice: null };
+  if (numLot <= 0 || pipValueInAccount <= 0) return { maxStopLossPips: 0, suggestedStopLossPrice: null, capitalAtRisk: toPreciseNumber(capitalAtRisk, 2) };
 
-  const maxStopLossPips = capitalAtRisk / (lotSize * pipValueInAccount);
+  const maxStopLossPips = capitalAtRisk / (numLot * pipValueInAccount);
   const pipsDistance = maxStopLossPips * spec.pipSize;
 
-  let suggestedStopLossPrice = 0;
-  if (direction === 'BUY') {
-    suggestedStopLossPrice = entryPrice - pipsDistance;
-  } else {
-    suggestedStopLossPrice = entryPrice + pipsDistance;
+  let suggestedStopLossPrice = null;
+  if (numEntry > 0) {
+    suggestedStopLossPrice = direction === 'BUY'
+      ? numEntry - pipsDistance
+      : numEntry + pipsDistance;
   }
 
   return {
     maxStopLossPips: toPreciseNumber(maxStopLossPips, 1),
-    suggestedStopLossPrice: toPreciseNumber(suggestedStopLossPrice, spec.pricePrecision || 5),
+    suggestedStopLossPrice: suggestedStopLossPrice !== null ? toPreciseNumber(suggestedStopLossPrice, spec.pricePrecision ?? 5) : null,
     capitalAtRisk: toPreciseNumber(capitalAtRisk, 2),
   };
 };
@@ -329,6 +498,7 @@ export const calculateReverseRisk = ({
   lotSize = 0.5,
   entryPrice = 1.1000,
   stopLoss = 1.0980,
+  stopLossPipsInput = null,
   direction = 'BUY',
   pair = 'EURUSD',
   accountCurrency = 'USD',
@@ -336,24 +506,29 @@ export const calculateReverseRisk = ({
   manualConversionRate = null,
 }) => {
   let spec = getInstrumentSpec(pair);
+  let isCustomSpec = false;
   if (customSpec && validateCustomBrokerSpec(customSpec).isValid) {
     spec = { ...spec, ...customSpec };
+    isCustomSpec = true;
   }
 
   const numEntry = Number(entryPrice) || 0;
   const numSL = Number(stopLoss) || 0;
+  const numLot = Number(lotSize) || 0;
+  const numBal = Number(balance) || 0;
 
-  if (numEntry <= 0 || numSL <= 0 || lotSize <= 0) {
+  let pipsDiff = 0;
+  if (stopLossPipsInput !== null && stopLossPipsInput !== undefined && stopLossPipsInput !== '' && Number(stopLossPipsInput) > 0) {
+    pipsDiff = Number(stopLossPipsInput);
+  } else if (numEntry > 0 && numSL > 0) {
+    pipsDiff = direction === 'BUY'
+      ? (numEntry - numSL) / spec.pipSize
+      : (numSL - numEntry) / spec.pipSize;
+  } else {
     return { riskAmount: 0, riskPercent: 0, stopLossPips: 0 };
   }
 
-  let pipsDiff = 0;
-  if (direction === 'BUY') {
-    pipsDiff = (numEntry - numSL) / spec.pipSize;
-  } else {
-    pipsDiff = (numSL - numEntry) / spec.pipSize;
-  }
-
+  if (numLot <= 0) return { riskAmount: 0, riskPercent: 0, stopLossPips: 0 };
   if (pipsDiff <= 0) return { riskAmount: 0, riskPercent: 0, stopLossPips: 0, isInvalid: true };
 
   const rateDetails = getExchangeRateDetails({
@@ -364,9 +539,9 @@ export const calculateReverseRisk = ({
     pairSymbol: spec.symbol,
   });
 
-  const pipValueInAccount = (spec.pipValue || (spec.contractSize * spec.pipSize)) * rateDetails.rate;
-  const riskAmount = pipsDiff * pipValueInAccount * lotSize;
-  const riskPercent = balance > 0 ? (riskAmount / balance) * 100 : 0;
+  const pipValueInAccount = resolveEffectivePipValueInQuote(spec, customSpec, isCustomSpec) * rateDetails.rate;
+  const riskAmount = pipsDiff * pipValueInAccount * numLot;
+  const riskPercent = numBal > 0 ? (riskAmount / numBal) * 100 : 0;
 
   return {
     riskAmount: toPreciseNumber(riskAmount, 2),
@@ -410,6 +585,7 @@ export const evaluateTradeRiskCheck = ({
   userSettings = {},
   account = null,
   existingOpenTradeRisk = 0,
+  openTradesCount = 0,
 }) => {
   const warnings = [];
   const hardBlocks = [];
@@ -433,14 +609,31 @@ export const evaluateTradeRiskCheck = ({
     spreadPips,
     slippagePips,
     commissionPerLot,
+    effectiveCommissionPerLot,
+    commissionType,
+    customSpecValidation,
+    accountCurrency,
   } = calculationResult;
 
+  const sym = getCurrencySymbol(account?.currency || accountCurrency || 'USD');
+  const formatMoney = (val) => `${sym}${Number(val || 0).toFixed(2)}`;
+  const propFirmAccount = account?.propFirmAccount || null;
+
   // 1. RISK CHECK
-  const maxConfiguredRisk = userSettings?.maxRiskPerTrade || 2.0;
-  if (riskPercent > 3.5) {
+  const warnRiskEnabled = userSettings?.warnRiskAboveLimit !== false;
+  const maxConfiguredRisk = propFirmAccount?.maxRiskPerTradePercent ??
+    userSettings?.riskPerTrade ??
+    userSettings?.defaultRiskPercent ??
+    userSettings?.maxRiskPerTrade ??
+    2.0;
+
+  if (propFirmAccount?.maxRiskPerTradePercent && riskPercent > propFirmAccount.maxRiskPerTradePercent) {
+    warnings.push(`⚠️ Planned risk (${riskPercent}%) exceeds your prop-firm max risk per trade (${propFirmAccount.maxRiskPerTradePercent}%).`);
+    checklist.push({ category: '1. RISK CHECK', label: 'Risk % Threshold', status: 'WARN', detail: `${riskPercent}% > Firm ${propFirmAccount.maxRiskPerTradePercent}%` });
+  } else if (riskPercent > 3.5) {
     warnings.push(`🚨 High Risk Alert: Planned risk is ${riskPercent}% of account balance.`);
     checklist.push({ category: '1. RISK CHECK', label: 'Risk % Threshold', status: 'WARN', detail: `${riskPercent}% (High Risk > 3.5%)` });
-  } else if (riskPercent > maxConfiguredRisk) {
+  } else if (warnRiskEnabled && riskPercent > maxConfiguredRisk) {
     warnings.push(`⚠️ Planned risk (${riskPercent}%) exceeds your max limit of ${maxConfiguredRisk}%.`);
     checklist.push({ category: '1. RISK CHECK', label: 'Risk % Threshold', status: 'WARN', detail: `${riskPercent}% > ${maxConfiguredRisk}%` });
   } else {
@@ -458,8 +651,11 @@ export const evaluateTradeRiskCheck = ({
     checklist.push({ category: '2. STOP CHECK', label: 'Stop Loss Distance', status: 'PASS', detail: `${stopLossPips} pips` });
   }
 
-  // 3. BROKER CHECK
-  if (isBelowMinLot) {
+  // 3. BROKER CHECK (including customSpecValidation errors!)
+  if (customSpecValidation && !customSpecValidation.isValid && customSpecValidation.errors?.length > 0) {
+    hardBlocks.push(`🚨 INVALID BROKER SPEC: ${customSpecValidation.errors[0]}`);
+    checklist.push({ category: '3. BROKER CHECK', label: 'Broker Lot Boundaries', status: 'FAIL', detail: customSpecValidation.errors[0] });
+  } else if (isBelowMinLot) {
     hardBlocks.push(`🚨 BROKER MINIMUM VIOLATION: ${minLotViolationMessage}`);
     checklist.push({ category: '3. BROKER CHECK', label: 'Broker Lot Boundaries', status: 'FAIL', detail: `< ${spec.minLot} min lot` });
   } else if (isCappedAtMaxLot) {
@@ -478,7 +674,8 @@ export const evaluateTradeRiskCheck = ({
 
   // 5. R:R CHECK
   const minRR = userSettings?.minimumRiskRewardRatio || 1.5;
-  if (riskRewardRatio && riskRewardRatio < minRR) {
+  const warnRREnabled = userSettings?.warnRiskRewardBelowMinimum !== false;
+  if (warnRREnabled && riskRewardRatio && riskRewardRatio < minRR) {
     warnings.push(`⚠️ Target R:R (1:${riskRewardRatio}) is below your minimum target of 1:${minRR}.`);
     checklist.push({ category: '5. R:R CHECK', label: 'Risk/Reward Target', status: 'WARN', detail: `1:${riskRewardRatio} < Min 1:${minRR}` });
   } else if (riskRewardRatio) {
@@ -487,44 +684,73 @@ export const evaluateTradeRiskCheck = ({
     checklist.push({ category: '5. R:R CHECK', label: 'Risk/Reward Target', status: 'PASS', detail: 'No Take Profit Set' });
   }
 
-  // 6. PROP FIRM & COMBINED RISK CHECK
+  // 6. PROP FIRM & COMBINED RISK CHECK (Full backend parity)
   let propFirmDetails = null;
-  const isPropFirm = account?.accountCategory === 'PROP_FIRM' || account?.isPropFirmAccount || Boolean(account?.propFirmAccount);
-  const propFirmAccount = account?.propFirmAccount;
+  const isPropFirm = account?.accountCategory === 'PROP_FIRM' || account?.isPropFirmAccount || Boolean(propFirmAccount);
+  const startBal = Number(account?.startingBalance || account?.currentBalance || calculationResult.balance || 0);
+  const currentBal = Number(account?.currentBalance ?? startBal);
 
-  if (account && (isPropFirm || userSettings?.dailyLossLimit)) {
-    const startBal = Number(account.startingBalance || account.currentBalance || 10000);
-    const dailyLimit = propFirmAccount?.dailyLossAmount ?? 
-      propFirmAccount?.dailyLossLimit ??
-      (propFirmAccount?.dailyLossPercent ? startBal * (propFirmAccount.dailyLossPercent / 100) : null) ?? 
-      userSettings?.dailyLossLimit;
+  if (account && (isPropFirm || userSettings?.dailyLossLimit || userSettings?.dailyDrawdownLimit || account?.maxDailyLossPercent)) {
+    const acctStatus = String(propFirmAccount?.accountStatus || account?.propFirmCompliance?.status || '').toUpperCase();
+    if (acctStatus === 'BREACHED' || acctStatus === 'FAILED') {
+      hardBlocks.push(`🚨 ACCOUNT STATUS BLOCK: This prop-firm account is marked ${acctStatus}.`);
+    }
 
-    // Check Restricted Symbols
     if (propFirmAccount?.restrictedSymbols?.length && spec?.symbol) {
       const cleanSymbol = spec.symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      const isRestricted = propFirmAccount.restrictedSymbols.some((sym) =>
-        cleanSymbol.includes(String(sym).toUpperCase().replace(/[^A-Z0-9]/g, ''))
+      const isRestricted = propFirmAccount.restrictedSymbols.some((s) =>
+        cleanSymbol.includes(String(s).toUpperCase().replace(/[^A-Z0-9]/g, ''))
       );
       if (isRestricted) {
         hardBlocks.push(`🚨 RESTRICTED SYMBOL: Trading on ${spec.symbol} is strictly prohibited by your firm.`);
-        checklist.push({ category: '6. PROP FIRM CHECK', label: 'Symbol Eligibility', status: 'FAIL', detail: `${spec.symbol} Restricted` });
       }
     }
 
-    // Check Max Lot Size
     if (propFirmAccount?.maxLotSize && safeLotSize > propFirmAccount.maxLotSize) {
       hardBlocks.push(`🚨 MAX LOT LIMIT: Safe lot size (${safeLotSize}) exceeds firm maximum limit of ${propFirmAccount.maxLotSize} lots.`);
-      checklist.push({ category: '6. PROP FIRM CHECK', label: 'Max Lot Limit', status: 'FAIL', detail: `${safeLotSize} > ${propFirmAccount.maxLotSize} lots` });
     }
 
-    if (dailyLimit && dailyLimit > 0) {
-      const remainingDaily = dailyLimit - (account.todayLossAmount || 0);
-      const combinedRisk = existingOpenTradeRisk + estimatedTotalRisk;
+    if (propFirmAccount?.maxOpenPositions && propFirmAccount.maxOpenPositions > 0 && openTradesCount >= propFirmAccount.maxOpenPositions) {
+      hardBlocks.push(`🚨 MAX OPEN POSITIONS: Account already has ${openTradesCount} open trades (limit: ${propFirmAccount.maxOpenPositions}).`);
+    }
+
+    const dailyResolved = resolveDailyLossLimitAmount({
+      account,
+      userSettings,
+      referenceBalance: account?.propFirmCompliance?.dailyLoss?.dailyBasisReference ?? startBal,
+    });
+    const combinedRisk = existingOpenTradeRisk + estimatedTotalRisk;
+    const todayLossUsed = account?.propFirmCompliance?.dailyLoss?.lossUsedToday ?? (account.todayLossAmount || 0);
+
+    // Overall Drawdown Remaining (from authoritative propFirmCompliance OR derived)
+    let remainingOverall = null;
+    let overallLimitAmount = null;
+    if (account?.propFirmCompliance?.overallDrawdown) {
+      remainingOverall = Number(account.propFirmCompliance.overallDrawdown.remainingAllowanceAmount ?? account.propFirmCompliance.overallDrawdown.remainingAllowance ?? 0);
+      overallLimitAmount = Number(account.propFirmCompliance.overallDrawdown.limitAmount ?? 0);
+    } else if (propFirmAccount?.maximumLossAmount || propFirmAccount?.maximumLossPercent) {
+      overallLimitAmount = propFirmAccount.maximumLossAmount
+        ? Number(propFirmAccount.maximumLossAmount)
+        : Number((startBal * (Number(propFirmAccount.maximumLossPercent) / 100)).toFixed(2));
+      const floor = startBal - overallLimitAmount;
+      remainingOverall = Math.max(0, Number((currentBal - floor).toFixed(2)));
+    }
+
+    if (remainingOverall !== null && combinedRisk > remainingOverall) {
+      hardBlocks.push(`🚨 EXCEEDS OVERALL DRAWDOWN LIMIT: Combined risk (${formatMoney(combinedRisk)}) exceeds remaining drawdown allowance (${formatMoney(remainingOverall)}).`);
+    }
+
+    if (dailyResolved.enabled && dailyResolved.limitAmount && dailyResolved.limitAmount > 0) {
+      const dailyLimit = dailyResolved.limitAmount;
+      const remainingDaily = dailyLimit - todayLossUsed;
       const remainingAfterCombined = remainingDaily - combinedRisk;
 
       propFirmDetails = {
         dailyLimit,
+        dailyLimitSource: dailyResolved.source,
         remainingDaily: Math.max(0, remainingDaily),
+        overallLimit: overallLimitAmount,
+        remainingOverall,
         existingOpenRisk: existingOpenTradeRisk,
         newTradeRisk: estimatedTotalRisk,
         combinedRisk,
@@ -532,16 +758,21 @@ export const evaluateTradeRiskCheck = ({
       };
 
       if (combinedRisk > remainingDaily) {
-        hardBlocks.push(`🚨 EXCEEDS COMBINED PROP-FIRM DAILY LIMIT: Trade risk ($${estimatedTotalRisk.toFixed(2)}) + open risk ($${existingOpenTradeRisk.toFixed(2)}) = $${combinedRisk.toFixed(2)}, exceeding remaining daily allowance of $${Math.max(0, remainingDaily).toFixed(2)}.`);
-        checklist.push({ category: '6. PROP FIRM CHECK', label: 'Combined Daily Loss Limit', status: 'FAIL', detail: `$${combinedRisk.toFixed(2)} > Remaining $${Math.max(0, remainingDaily).toFixed(2)}` });
+        hardBlocks.push(`🚨 EXCEEDS COMBINED PROP-FIRM DAILY LIMIT: Trade risk (${formatMoney(estimatedTotalRisk)}) + open risk (${formatMoney(existingOpenTradeRisk)}) = ${formatMoney(combinedRisk)}, exceeding remaining daily allowance of ${formatMoney(Math.max(0, remainingDaily))}.`);
+        checklist.push({ category: '6. PROP FIRM CHECK', label: 'Combined Daily Loss Limit', status: 'FAIL', detail: `${formatMoney(combinedRisk)} > Remaining ${formatMoney(Math.max(0, remainingDaily))}` });
+      } else if (remainingOverall !== null && combinedRisk > remainingOverall) {
+        checklist.push({ category: '6. PROP FIRM CHECK', label: 'Overall Drawdown Limit', status: 'FAIL', detail: `${formatMoney(combinedRisk)} > Remaining ${formatMoney(remainingOverall)}` });
       } else if (remainingAfterCombined <= (dailyLimit * 0.15)) {
-        warnings.push(`⚠️ Critical Margin: Trade risk leaves only $${remainingAfterCombined.toFixed(2)} remaining daily allowance before breach.`);
-        checklist.push({ category: '6. PROP FIRM CHECK', label: 'Combined Daily Loss Limit', status: 'WARN', detail: `$${combinedRisk.toFixed(2)} (Leaves $${remainingAfterCombined.toFixed(2)})` });
+        warnings.push(`⚠️ Critical Margin: Trade risk leaves only ${formatMoney(remainingAfterCombined)} remaining daily allowance before breach.`);
+        checklist.push({ category: '6. PROP FIRM CHECK', label: 'Combined Daily Loss Limit', status: 'WARN', detail: `${formatMoney(combinedRisk)} (Leaves ${formatMoney(remainingAfterCombined)})` });
       } else {
-        checklist.push({ category: '6. PROP FIRM CHECK', label: 'Combined Daily Loss Limit', status: 'PASS', detail: `$${combinedRisk.toFixed(2)} within remaining $${remainingDaily.toFixed(2)}` });
+        checklist.push({ category: '6. PROP FIRM CHECK', label: 'Combined Daily Loss Limit', status: 'PASS', detail: `${formatMoney(combinedRisk)} within remaining ${formatMoney(remainingDaily)}` });
       }
+    } else if (remainingOverall !== null && combinedRisk > remainingOverall) {
+      propFirmDetails = { dailyLimit: null, remainingDaily: null, overallLimit: overallLimitAmount, remainingOverall, existingOpenRisk: existingOpenTradeRisk, newTradeRisk: estimatedTotalRisk, combinedRisk };
+      checklist.push({ category: '6. PROP FIRM CHECK', label: 'Overall Drawdown Limit', status: 'FAIL', detail: `${formatMoney(combinedRisk)} > Remaining ${formatMoney(remainingOverall)}` });
     } else {
-      checklist.push({ category: '6. PROP FIRM CHECK', label: 'Prop Firm Rules', status: 'PASS', detail: 'No Daily Limit Configured' });
+      checklist.push({ category: '6. PROP FIRM CHECK', label: 'Prop Firm Rules', status: 'PASS', detail: dailyResolved.source === 'DISABLED' ? 'Daily Loss Rule Disabled' : 'No Daily Limit Configured' });
     }
   } else {
     checklist.push({ category: '6. PROP FIRM CHECK', label: 'Prop Firm Rules', status: 'PASS', detail: 'Standard Account' });
@@ -560,33 +791,37 @@ export const evaluateTradeRiskCheck = ({
 
   // 8. MARKET DATA CHECK
   if (marketData && marketData.source === 'LIVE') {
-    checklist.push({ category: '8. MARKET DATA CHECK', label: 'Price Feed Status', status: 'PASS', detail: '🟢 LIVE Market Feed' });
+    checklist.push({ category: '8. MARKET DATA CHECK', label: 'Price Feed Status', status: 'PASS', detail: '🟢 Live Market Quote' });
   } else if (marketData && marketData.source === 'CACHED') {
     warnings.push('⚠️ Market price data is cached. Verify current live price with your broker.');
-    checklist.push({ category: '8. MARKET DATA CHECK', label: 'Price Feed Status', status: 'WARN', detail: '🟡 CACHED Feed' });
+    checklist.push({ category: '8. MARKET DATA CHECK', label: 'Price Feed Status', status: 'WARN', detail: '🟡 Cached Market Quote' });
+  } else if (marketData && marketData.source === 'REFERENCE') {
+    checklist.push({ category: '8. MARKET DATA CHECK', label: 'Price Feed Status', status: 'PASS', detail: '🔵 Manual Price Entry (Reference Preset)' });
   } else {
-    checklist.push({ category: '8. MARKET DATA CHECK', label: 'Price Feed Status', status: 'PASS', detail: '🔵 MANUAL Entry' });
+    checklist.push({ category: '8. MARKET DATA CHECK', label: 'Price Feed Status', status: 'PASS', detail: '🔵 Manual Price Entry' });
   }
 
   // 9. SPREAD CHECK
   if (spreadPips > 0) {
-    checklist.push({ category: '9. SPREAD CHECK', label: 'Spread Cost Included', status: 'PASS', detail: `${spreadPips} pips ($${calculationResult.actualSpreadCost})` });
+    checklist.push({ category: '9. SPREAD CHECK', label: 'Spread Cost Included', status: 'PASS', detail: `${spreadPips} pips (${formatMoney(calculationResult.actualSpreadCost)})` });
   } else {
     checklist.push({ category: '9. SPREAD CHECK', label: 'Spread Cost Included', status: 'PASS', detail: '0.0 pips (Zero Spread)' });
   }
 
   // 10. SLIPPAGE CHECK
   if (slippagePips > 0) {
-    checklist.push({ category: '10. SLIPPAGE CHECK', label: 'Slippage Buffer Included', status: 'PASS', detail: `${slippagePips} pips ($${calculationResult.actualSlippageCost})` });
+    checklist.push({ category: '10. SLIPPAGE CHECK', label: 'Slippage Buffer Included', status: 'PASS', detail: `${slippagePips} pips (${formatMoney(calculationResult.actualSlippageCost)})` });
   } else {
     checklist.push({ category: '10. SLIPPAGE CHECK', label: 'Slippage Buffer Included', status: 'PASS', detail: '0.0 pips (Zero Buffer)' });
   }
 
   // 11. COMMISSION CHECK
+  const commDisplay = effectiveCommissionPerLot ?? commissionPerLot;
   if (commissionPerLot > 0) {
-    checklist.push({ category: '11. COMMISSION CHECK', label: 'Broker Commission Included', status: 'PASS', detail: `$${commissionPerLot}/lot ($${calculationResult.actualCommissionCost})` });
+    const labelType = String(commissionType || 'ROUND_TRIP').toUpperCase() === 'PER_SIDE' ? ' (RT=2×)' : '';
+    checklist.push({ category: '11. COMMISSION CHECK', label: 'Broker Commission Included', status: 'PASS', detail: `${formatMoney(commDisplay)}/lot${labelType} (${formatMoney(calculationResult.actualCommissionCost)})` });
   } else {
-    checklist.push({ category: '11. COMMISSION CHECK', label: 'Broker Commission Included', status: 'PASS', detail: '$0.00 / lot' });
+    checklist.push({ category: '11. COMMISSION CHECK', label: 'Broker Commission Included', status: 'PASS', detail: `${formatMoney(0)} / lot` });
   }
 
   const isPassed = hardBlocks.length === 0;

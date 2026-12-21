@@ -213,4 +213,194 @@ test('PropFirmRuleEngine — Unit & Regression Test Suite', async (t) => {
     assert.equal(comp.phase.isQualified, true);
     assert.equal(comp.compliance.status, COMPLIANCE_STATUS.PASSED);
   });
+
+  await t.test('8. END_OF_DAY_TRAILING ignores today intraday peak until day close', () => {
+    const now = new Date('2026-10-26T14:00:00.000Z');
+    const mockAccount = {
+      id: 'acc_eod_1',
+      name: 'EOD 100K',
+      startingBalance: 100000,
+      currentBalance: 106000,
+      currency: 'USD',
+      propFirmAccount: {
+        firmName: 'Topstep',
+        programmeName: '100K',
+        drawdownType: 'END_OF_DAY_TRAILING',
+        maximumLossPercent: 5, // $5,000
+        dailyLossPercent: 5,
+        dailyResetTime: '00:00',
+        dailyResetTimezone: 'UTC',
+      },
+      trades: [
+        // Yesterday closed at 103,000 -> EOD peak = 103,000 (floor = 98,000)
+        { profitLossAmount: 3000, exitTime: '2026-10-25T16:00:00Z', status: 'CLOSED' },
+        // Today jumped +5,000 then -2,000 (net +3,000 today -> 106,000) — must NOT raise today's floor!
+        { profitLossAmount: 5000, exitTime: '2026-10-26T09:00:00Z', status: 'CLOSED' },
+        { profitLossAmount: -2000, exitTime: '2026-10-26T12:00:00Z', status: 'CLOSED' },
+      ],
+    };
+
+    const comp = evaluatePropFirmCompliance(mockAccount, now);
+    assert.equal(comp.drawdown.type, 'END_OF_DAY_TRAILING');
+    assert.equal(comp.eodHighWaterMark, 103000);
+    assert.equal(comp.drawdown.liquidationFloor, 98000);
+    assert.equal(comp.drawdown.remainingAllowance, 8000);
+  });
+
+  await t.test('9. INTRADAY_TRAILING tracks intraday peak equity including floating gains', () => {
+    const now = new Date('2026-10-26T14:00:00.000Z');
+    const mockAccount = {
+      id: 'acc_intra_1',
+      name: 'Intraday 100K',
+      startingBalance: 100000,
+      currentBalance: 102000,
+      currency: 'USD',
+      propFirmAccount: {
+        firmName: 'Apex',
+        programmeName: '100K Intraday',
+        drawdownType: 'INTRADAY_TRAILING',
+        maximumLossPercent: 5, // $5,000
+        dailyLossPercent: 5,
+        includeFloatingPnl: true,
+        progressSnapshots: [
+          { balance: 102000, equity: 107000, recordedAt: '2026-10-26T11:00:00Z' },
+        ],
+      },
+      trades: [
+        { profitLossAmount: 2000, exitTime: '2026-10-26T10:00:00Z', status: 'CLOSED' },
+      ],
+    };
+
+    const comp = evaluatePropFirmCompliance(mockAccount, now);
+    assert.equal(comp.drawdown.type, 'INTRADAY_TRAILING');
+    assert.equal(comp.intradayHighWaterMark, 107000);
+    assert.equal(comp.drawdown.liquidationFloor, 102000);
+  });
+
+  await t.test('10. ABSOLUTE drawdown stays permanently anchored to startingBalance', () => {
+    const mockAccount = {
+      id: 'acc_abs_1',
+      name: 'Absolute 100K',
+      startingBalance: 100000,
+      currentBalance: 106000,
+      currency: 'USD',
+      propFirmAccount: {
+        firmName: 'Custom',
+        programmeName: 'Absolute',
+        drawdownType: 'ABSOLUTE',
+        maximumLossPercent: 10, // floor permanently 90,000
+        dailyLossPercent: 5,
+      },
+      trades: [
+        { profitLossAmount: 10000, exitTime: '2026-10-20T10:00:00Z', status: 'CLOSED' },
+        { profitLossAmount: -4000, exitTime: '2026-10-21T10:00:00Z', status: 'CLOSED' },
+      ],
+    };
+
+    const comp = evaluatePropFirmCompliance(mockAccount);
+    assert.equal(comp.drawdown.type, 'ABSOLUTE');
+    assert.equal(comp.drawdown.liquidationFloor, 90000);
+    assert.equal(comp.drawdown.remainingAllowance, 16000);
+  });
+
+  await t.test('11. All dailyLossCalculationBasis modes compute correct daily limit reference', () => {
+    const now = new Date('2026-10-26T14:00:00.000Z');
+    const baseAccount = {
+      id: 'acc_basis',
+      name: 'Basis Test',
+      startingBalance: 100000,
+      currentBalance: 104000,
+      currency: 'USD',
+      trades: [
+        { profitLossAmount: 4000, exitTime: '2026-10-25T15:00:00Z', status: 'CLOSED' },
+      ],
+    };
+    const snapshot = [{ balance: 104000, equity: 106000, recordedAt: '2026-10-25T23:55:00Z' }];
+
+    const make = (basis, snaps = []) => evaluatePropFirmCompliance({
+      ...baseAccount,
+      propFirmAccount: {
+        firmName: 'FTMO',
+        programmeName: '100K',
+        drawdownType: 'STATIC',
+        maximumLossPercent: 10,
+        dailyLossPercent: 5,
+        dailyLossCalculationBasis: basis,
+        dailyResetTime: '00:00',
+        dailyResetTimezone: 'UTC',
+        progressSnapshots: snaps,
+      },
+    }, now);
+
+    assert.equal(make('INITIAL_BALANCE').dailyLoss.dailyBasisReference, 100000);
+    assert.equal(make('INITIAL_BALANCE').dailyLoss.limitAmount, 5000);
+
+    assert.equal(make('START_OF_DAY_BALANCE').dailyLoss.dailyBasisReference, 104000);
+    assert.equal(make('START_OF_DAY_BALANCE').dailyLoss.limitAmount, 5200);
+
+    assert.equal(make('START_OF_DAY_EQUITY', snapshot).dailyLoss.dailyBasisReference, 106000);
+    assert.equal(make('START_OF_DAY_EQUITY', snapshot).dailyLoss.limitAmount, 5300);
+
+    assert.equal(make('HIGHER_OF_BALANCE_OR_EQUITY', snapshot).dailyLoss.dailyBasisReference, 106000);
+    assert.equal(make('HIGHER_OF_BALANCE_OR_EQUITY', snapshot).dailyLoss.limitAmount, 5300);
+  });
+
+  await t.test('12. Respects includeFloatingPnl, includeCommissions, and includeSwaps without double-counting', () => {
+    const now = new Date('2026-10-26T14:00:00.000Z');
+    const makeAcct = (flags) => ({
+      id: 'acc_flags',
+      name: 'Flags Test',
+      startingBalance: 100000,
+      currentBalance: 99800,
+      currency: 'USD',
+      propFirmAccount: {
+        firmName: 'FTMO',
+        programmeName: '100K',
+        drawdownType: 'STATIC',
+        maximumLossPercent: 10,
+        dailyLossPercent: 5,
+        dailyResetTime: '00:00',
+        dailyResetTimezone: 'UTC',
+        ...flags,
+      },
+      trades: [
+        // grossProfit shape: -100 gross, -20 commission, -30 swap => -150 all-in
+        { grossProfit: -100, commission: -20, swap: -30, fees: 0, exitTime: '2026-10-26T09:00:00Z', status: 'CLOSED' },
+        // net profitLossAmount shape: -50 net (includes -10 comm, -15 swap => -25 gross)
+        { profitLossAmount: -50, commission: -10, swap: -15, exitTime: '2026-10-26T10:00:00Z', status: 'CLOSED' },
+        // active floating trade: -400 unrealized
+        { profitLossAmount: -400, entryTime: '2026-10-26T11:00:00Z', status: 'ACTIVE' },
+      ],
+    });
+
+    const allOn = evaluatePropFirmCompliance(makeAcct({ includeFloatingPnl: true, includeCommissions: true, includeSwaps: true }), now);
+    // realized = -150 + -50 = -200; floating = -400 => today loss used = 600
+    assert.equal(allOn.dailyLoss.todayRealizedPnl, -200);
+    assert.equal(allOn.dailyLoss.floatingPnl, -400);
+    assert.equal(allOn.dailyLoss.lossUsedToday, 600);
+
+    const noFloat = evaluatePropFirmCompliance(makeAcct({ includeFloatingPnl: false, includeCommissions: true, includeSwaps: true }), now);
+    assert.equal(noFloat.dailyLoss.floatingPnl, 0);
+    assert.equal(noFloat.dailyLoss.lossUsedToday, 200);
+
+    const noCommNoSwap = evaluatePropFirmCompliance(makeAcct({ includeFloatingPnl: false, includeCommissions: false, includeSwaps: false }), now);
+    // trade 1: -100 gross; trade 2: -50 - (-10) - (-15) = -25 gross => total -125
+    assert.equal(noCommNoSwap.dailyLoss.todayRealizedPnl, -125);
+    assert.equal(noCommNoSwap.dailyLoss.lossUsedToday, 125);
+  });
+
+  await t.test('13. DST transition boundary handles America/New_York 17:00 reset accurately (EDT vs EST)', () => {
+    // 2026-10-31 (EDT, UTC-4): 17:00 EDT = 21:00 UTC
+    const edtRef = new Date('2026-10-31T22:00:00.000Z');
+    const edt = calculateDailyResetBoundaries('17:00', 'America/New_York', edtRef);
+    assert.equal(edt.currentDayResetUtc.toISOString(), '2026-10-31T21:00:00.000Z');
+    // Next day is 2026-11-01 (DST ends -> EST, UTC-5): 17:00 EST = 22:00 UTC (25-hour day!)
+    assert.equal(edt.nextResetUtc.toISOString(), '2026-11-01T22:00:00.000Z');
+
+    // 2026-03-07 (EST, UTC-5): 17:00 EST = 22:00 UTC; next day 2026-03-08 (EDT, UTC-4): 17:00 EDT = 21:00 UTC (23-hour day!)
+    const estRef = new Date('2026-03-07T23:00:00.000Z');
+    const est = calculateDailyResetBoundaries('17:00', 'America/New_York', estRef);
+    assert.equal(est.currentDayResetUtc.toISOString(), '2026-03-07T22:00:00.000Z');
+    assert.equal(est.nextResetUtc.toISOString(), '2026-03-08T21:00:00.000Z');
+  });
 });

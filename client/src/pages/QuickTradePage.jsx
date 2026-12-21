@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams, useLocation } from 'react-router-dom'
 import toast from 'react-hot-toast';
 import api from '../utils/api';
 import { loadSettings } from '../utils/settings';
+import { normalizeBrokerProfiles } from '../services/brokerProfileService';
 import QuickTradeForm from '../components/trades/QuickTradeForm';
 
 const toDateTimeLocal = (value) => {
@@ -14,6 +15,12 @@ const toDateTimeLocal = (value) => {
 };
 
 const getFirstInstrument = (value) => String(value || '').split(',')[0]?.trim().toUpperCase() || '';
+
+const parsePositiveParam = (raw) => {
+  if (raw === null || raw === undefined || raw === '') return '';
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? String(n) : '';
+};
 
 const getNewTradeDefaults = (settings, accounts) => {
   const defaultAccount = accounts.find((account) => account.id === settings.trading.defaultTradingAccountId) || accounts[0];
@@ -41,6 +48,9 @@ const QuickTradePage = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [accounts, setAccounts] = useState([]);
   const [strategies, setStrategies] = useState([]);
+  const [userSettings, setUserSettings] = useState(null);
+  const [brokerProfiles, setBrokerProfiles] = useState(() => normalizeBrokerProfiles([]));
+  const [calculatorContext, setCalculatorContext] = useState(null);
   const [initialData, setInitialData] = useState(null);
 
   useEffect(() => {
@@ -48,18 +58,26 @@ const QuickTradePage = () => {
       setIsLoading(true);
       try {
         const settings = loadSettings();
-        const [accountsResponse, strategiesResponse, tradeResponse] = await Promise.all([
+        const [accountsResponse, strategiesResponse, settingsResponse, tradeResponse] = await Promise.all([
           api.get('/accounts'),
           api.get('/strategies'),
+          api.get('/users/settings').catch(() => ({ data: null })),
           isEditMode ? api.get(`/trades/${id}`) : Promise.resolve({ data: null }),
         ]);
 
-        const rawAccounts = accountsResponse.data;
+        const rawAccounts = accountsResponse.data || [];
         setAccounts(rawAccounts);
-        setStrategies(strategiesResponse.data);
+        setStrategies(strategiesResponse.data || []);
+
+        const fetchedSettings = settingsResponse?.data || null;
+        setUserSettings(fetchedSettings);
+        if (Array.isArray(fetchedSettings?.brokerProfiles)) {
+          setBrokerProfiles(normalizeBrokerProfiles(fetchedSettings.brokerProfiles));
+        }
 
         if (tradeResponse.data) {
           const trade = tradeResponse.data;
+          setCalculatorContext(null);
           setInitialData({
             tradingAccountId: trade.tradingAccountId,
             pair: trade.pair || '',
@@ -85,15 +103,33 @@ const QuickTradePage = () => {
           });
         } else if (rawAccounts.length > 0) {
           const defaults = getNewTradeDefaults(settings, rawAccounts);
-          const paramPair = searchParams.get('pair');
-          const paramDirection = searchParams.get('direction');
-          const paramEntry = searchParams.get('entryPrice');
-          const paramSL = searchParams.get('stopLoss');
-          const paramTP = searchParams.get('takeProfit');
-          const paramLot = searchParams.get('lotSize');
-          const paramRisk = searchParams.get('riskAmount');
-          const paramAccId = searchParams.get('tradingAccountId');
-          const paramRR = searchParams.get('riskRewardRatio');
+          const paramPair = searchParams.get('pair')?.trim().toUpperCase() || '';
+          const rawDir = searchParams.get('direction')?.trim().toUpperCase() || '';
+          const paramDirection = rawDir === 'BUY' || rawDir === 'SELL' ? rawDir : '';
+          const paramEntry = parsePositiveParam(searchParams.get('entryPrice'));
+          const paramSL = parsePositiveParam(searchParams.get('stopLoss'));
+          const paramTP = parsePositiveParam(searchParams.get('takeProfit'));
+          const paramLot = parsePositiveParam(searchParams.get('lotSize'));
+          const paramRisk = parsePositiveParam(searchParams.get('riskAmount'));
+          const paramRiskPercent = parsePositiveParam(searchParams.get('riskPercent'));
+          const paramCurrency = searchParams.get('accountCurrency')?.trim().toUpperCase() || '';
+          const paramBrokerProfileId = searchParams.get('brokerProfileId')?.trim() || '';
+          const rawAccId = searchParams.get('tradingAccountId')?.trim() || '';
+          const ownedParamAccount = rawAccId && rawAccounts.some((a) => a.id === rawAccId) ? rawAccId : '';
+          const paramRR = parsePositiveParam(searchParams.get('riskRewardRatio'));
+
+          const transferredFromCalculator = Boolean(paramLot || paramRisk || paramBrokerProfileId);
+          setCalculatorContext(
+            transferredFromCalculator
+              ? {
+                  transferredFromCalculator: true,
+                  brokerProfileId: paramBrokerProfileId || null,
+                  riskPercent: paramRiskPercent ? Number(paramRiskPercent) : null,
+                  accountCurrency: paramCurrency || null,
+                  sourceAccountId: ownedParamAccount || null,
+                }
+              : null
+          );
 
           const prefillData = prefill ? {
             ...(prefill.tradingAccountId ? { tradingAccountId: prefill.tradingAccountId } : {}),
@@ -122,7 +158,7 @@ const QuickTradePage = () => {
           setInitialData({
             ...defaults,
             ...prefillData,
-            ...(paramAccId ? { tradingAccountId: paramAccId } : {}),
+            ...(ownedParamAccount ? { tradingAccountId: ownedParamAccount } : {}),
             ...(paramPair ? { pair: paramPair } : {}),
             ...(paramDirection ? { direction: paramDirection } : {}),
             ...(paramEntry ? { entryPrice: paramEntry } : {}),
@@ -141,7 +177,7 @@ const QuickTradePage = () => {
     };
 
     fetchInitialData();
-  }, [id, isEditMode, searchParams]);
+  }, [id, isEditMode, searchParams, prefill]);
 
   if (isLoading) {
     return <div className="text-center py-12 text-muted">Gathering your details...</div>;
@@ -161,11 +197,21 @@ const QuickTradePage = () => {
 
       {accounts.length === 0 ? (
         <div className="bg-surface-muted p-8 rounded-xl text-center">
-          <p className="text-muted mb-4">You'll need a trading account before you can log trades.</p>
+          <p className="text-muted mb-4">You&apos;ll need a trading account before you can log trades.</p>
           <Link to="/accounts/new" className="px-4 py-2 bg-green-500 text-gray-900 rounded-lg">Create Your First Account</Link>
         </div>
       ) : initialData && (
-        <QuickTradeForm key={id || 'new'} initialData={initialData} accounts={accounts} strategies={strategies} isEditMode={isEditMode} tradeId={id} />
+        <QuickTradeForm
+          key={id || 'new'}
+          initialData={initialData}
+          accounts={accounts}
+          strategies={strategies}
+          userSettings={userSettings}
+          brokerProfiles={brokerProfiles}
+          calculatorContext={calculatorContext}
+          isEditMode={isEditMode}
+          tradeId={id}
+        />
       )}
     </div>
   );

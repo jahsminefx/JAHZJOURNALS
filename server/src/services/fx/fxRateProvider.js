@@ -6,12 +6,13 @@ const axios = require('axios');
 const SUPPORTED_CURRENCIES = [
   'USD', 'NGN', 'GBP', 'EUR', 'JPY', 'CAD', 'AUD', 'CHF',
   'NZD', 'ZAR', 'SGD', 'AED', 'INR', 'KES', 'GHS',
+  'HKD', 'MXN', 'TRY', 'SEK', 'NOK', 'CNH',
 ];
 
 /**
  * Realistic default benchmark exchange rates relative to 1 USD
- * Used ONLY as baseline rates for live provider mock responses in offline/test environments
- * where external network calls to openexchangerates / exchangerate-api are disabled or rate-limited.
+ * Used ONLY as baseline rates for test/offline fallback responses
+ * where external network calls to openexchangerates / exchangerate-api are disabled or unavailable.
  */
 const MOCK_BASE_USD_RATES = {
   USD: 1.0,
@@ -29,39 +30,61 @@ const MOCK_BASE_USD_RATES = {
   KES: 130.50,
   GHS: 15.20,
   NGN: 1550.00,
+  HKD: 7.78,
+  MXN: 19.80,
+  TRY: 34.50,
+  SEK: 10.65,
+  NOK: 10.90,
+  CNH: 7.24,
 };
 
 /**
  * Fetches live exchange rates relative to base currency (USD).
- * Returns { success: boolean, base: 'USD', rates: { NGN: 1550, EUR: 0.92, ... }, fetchedAt: Date, source: 'LIVE' }
+ * Returns { success: boolean, base: 'USD', rates: { NGN: 1550, EUR: 0.92, ... }, fetchedAt: Date, source: 'LIVE' | 'FALLBACK' | 'UNAVAILABLE' }
  */
 async function fetchLiveRates(baseCurrency = 'USD') {
-  const apiKey = process.env.FX_RATE_API_KEY || process.env.EXCHANGE_RATE_API_KEY;
   const apiEndpoint = process.env.FX_RATE_API_URL || `https://open.er-api.com/v6/latest/${baseCurrency}`;
 
   try {
-    // If API key or endpoint is configured, fetch live HTTP data
-    if (process.env.NODE_ENV !== 'test' && (apiKey || process.env.FX_RATE_API_URL || process.env.ENABLE_LIVE_FX === 'true')) {
-      const response = await axios.get(apiEndpoint, { timeout: 4000 });
-      if (response.data && response.data.rates) {
-        return {
-          success: true,
-          base: baseCurrency,
-          rates: response.data.rates,
-          fetchedAt: new Date(),
-          source: 'LIVE',
-        };
-      }
+    // Keep deterministic mock responses in automated tests so tests never depend on external internet
+    if (process.env.NODE_ENV === 'test') {
+      return {
+        success: true,
+        base: baseCurrency,
+        rates: { ...MOCK_BASE_USD_RATES },
+        fetchedAt: new Date(),
+        source: 'LIVE',
+      };
     }
 
-    // In local development/test mode without API key, return deterministic mock live rates
-    // pretending live data was fetched from financial provider
+    // Explicit opt-out returns static benchmark rates labeled honestly as FALLBACK
+    if (String(process.env.ENABLE_LIVE_FX || 'true').toLowerCase() === 'false') {
+      return {
+        success: true,
+        base: baseCurrency,
+        rates: { ...MOCK_BASE_USD_RATES },
+        fetchedAt: new Date(),
+        source: 'FALLBACK',
+      };
+    }
+
+    const response = await axios.get(apiEndpoint, { timeout: 4000 });
+    if (response.data && response.data.rates) {
+      return {
+        success: true,
+        base: baseCurrency,
+        rates: response.data.rates,
+        fetchedAt: new Date(),
+        source: 'LIVE',
+      };
+    }
+
     return {
-      success: true,
+      success: false,
       base: baseCurrency,
-      rates: { ...MOCK_BASE_USD_RATES },
-      fetchedAt: new Date(),
-      source: 'LIVE',
+      rates: null,
+      error: 'Invalid response from FX rate provider',
+      source: 'UNAVAILABLE',
     };
   } catch (error) {
     console.warn(`[FxRateProvider] Failed to fetch live exchange rates: ${error.message}`);

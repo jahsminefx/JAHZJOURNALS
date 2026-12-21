@@ -1,29 +1,113 @@
 /**
- * Live Market Data Service for JAHZJOURNALS Risk Calculator V3
- * Provider-agnostic market data abstraction with explicit status badges:
- * LIVE | CACHED | MANUAL | UNAVAILABLE
+ * Market Data Service for JAHZJOURNALS Risk Calculator
+ * Honestly distinguishes real backend-fetched LIVE/CACHED quotes from static REFERENCE presets.
+ * Never labels hardcoded sample prices as LIVE market data.
  */
+
+import { INSTRUMENT_SPECS, normalizeSymbol } from '../config/instrumentSpecs.js';
 
 export const MARKET_DATA_STATUS = {
   LIVE: 'LIVE',
   CACHED: 'CACHED',
+  REFERENCE: 'REFERENCE',
   MANUAL: 'MANUAL',
   UNAVAILABLE: 'UNAVAILABLE',
 };
 
-// Internal in-memory price cache for fast responsive lookups
-const MARKET_DATA_CACHE = {
-  EURUSD: { symbol: 'EURUSD', bid: 1.1000, ask: 1.1002, mid: 1.1001, spreadPips: 2.0, timestamp: new Date().toISOString(), source: MARKET_DATA_STATUS.LIVE, provider: 'JAHZ Feed' },
-  GBPUSD: { symbol: 'GBPUSD', bid: 1.2800, ask: 1.2803, mid: 1.28015, spreadPips: 3.0, timestamp: new Date().toISOString(), source: MARKET_DATA_STATUS.LIVE, provider: 'JAHZ Feed' },
-  USDJPY: { symbol: 'USDJPY', bid: 150.00, ask: 150.03, mid: 150.015, spreadPips: 3.0, timestamp: new Date().toISOString(), source: MARKET_DATA_STATUS.LIVE, provider: 'JAHZ Feed' },
-  GBPJPY: { symbol: 'GBPJPY', bid: 195.00, ask: 195.04, mid: 195.02, spreadPips: 4.0, timestamp: new Date().toISOString(), source: MARKET_DATA_STATUS.LIVE, provider: 'JAHZ Feed' },
-  XAUUSD: { symbol: 'XAUUSD', bid: 2450.00, ask: 2450.30, mid: 2450.15, spreadPips: 3.0, timestamp: new Date().toISOString(), source: MARKET_DATA_STATUS.LIVE, provider: 'JAHZ Feed' },
-  NAS100: { symbol: 'NAS100', bid: 19500.0, ask: 19501.5, mid: 19500.75, spreadPips: 1.5, timestamp: new Date().toISOString(), source: MARKET_DATA_STATUS.LIVE, provider: 'JAHZ Feed' },
-  US30: { symbol: 'US30', bid: 39000.0, ask: 39002.0, mid: 39001.0, spreadPips: 2.0, timestamp: new Date().toISOString(), source: MARKET_DATA_STATUS.LIVE, provider: 'JAHZ Feed' },
-};
+// Populated ONLY when the backend returns a real quote from GET /api/market-data/quote
+const LIVE_QUOTE_CACHE = new Map();
+let marketDataConfigured = null;
+
+export function hydrateLiveMarketQuote(pairSymbol, quote) {
+  const key = normalizeSymbol(pairSymbol);
+  if (!key || !quote || !quote.available || !(Number(quote.price) > 0)) return null;
+  const price = Number(quote.price);
+  const rawBid = Number(quote.bid);
+  const rawAsk = Number(quote.ask);
+  const hasBidAskSpread = Boolean(
+    quote.hasBidAskSpread !== false &&
+    Number.isFinite(rawBid) && rawBid > 0 &&
+    Number.isFinite(rawAsk) && rawAsk > 0 &&
+    rawAsk >= rawBid
+  );
+  const entry = {
+    symbol: key,
+    price,
+    bid: hasBidAskSpread ? rawBid : null,
+    ask: hasBidAskSpread ? rawAsk : null,
+    mid: price,
+    hasBidAskSpread,
+    spreadPips: Number(quote.spreadPips) >= 0 ? Number(quote.spreadPips) : 0,
+    timestamp: quote.fetchedAt || new Date().toISOString(),
+    source: quote.source === MARKET_DATA_STATUS.LIVE ? MARKET_DATA_STATUS.LIVE : MARKET_DATA_STATUS.CACHED,
+    provider: quote.provider || 'Market Feed',
+    configured: true,
+    available: true,
+  };
+  LIVE_QUOTE_CACHE.set(key, entry);
+  marketDataConfigured = true;
+  return entry;
+}
+
+export function clearLiveMarketQuotes() {
+  LIVE_QUOTE_CACHE.clear();
+  marketDataConfigured = null;
+}
+
+export function isLiveMarketDataConfigured() {
+  return marketDataConfigured === true;
+}
 
 /**
- * Fetch market data for a pair symbol
+ * Probes GET /api/market-data/quote for a real spot price.
+ * Returns { configured: boolean, available: boolean, ... } cleanly when unconfigured.
+ */
+export async function fetchLiveMarketQuote(pairSymbol) {
+  const key = normalizeSymbol(pairSymbol);
+  if (!key) {
+    return getMarketData(pairSymbol);
+  }
+  try {
+    const { default: api } = await import('../utils/api.js');
+    const response = await api.get(`/market-data/quote?symbol=${encodeURIComponent(key)}`);
+    const data = response?.data;
+    if (data && data.configured === false) {
+      marketDataConfigured = false;
+      return {
+        ...getMarketData(key),
+        configured: false,
+        available: false,
+      };
+    }
+    if (data && data.available && Number(data.price) > 0) {
+      const hydrated = hydrateLiveMarketQuote(key, data);
+      return {
+        ...hydrated,
+        statusMessage: hydrated.source === MARKET_DATA_STATUS.LIVE
+          ? 'Live market quote loaded.'
+          : 'Cached market quote loaded.',
+      };
+    }
+    marketDataConfigured = Boolean(data?.configured);
+    return {
+      ...getMarketData(key),
+      configured: Boolean(data?.configured),
+      available: false,
+    };
+  } catch {
+    return {
+      ...getMarketData(key),
+      configured: Boolean(marketDataConfigured),
+      available: false,
+    };
+  }
+}
+
+/**
+ * Synchronous lookup:
+ *   1. Real hydrated LIVE/CACHED quote from backend API (if MARKET_DATA_API_KEY is active)
+ *   2. Static REFERENCE sample price from INSTRUMENT_SPECS (never labeled LIVE)
+ *   3. UNAVAILABLE for unknown symbols
  */
 export const getMarketData = (pairSymbol) => {
   if (!pairSymbol) {
@@ -36,22 +120,44 @@ export const getMarketData = (pairSymbol) => {
       timestamp: null,
       source: MARKET_DATA_STATUS.UNAVAILABLE,
       provider: 'None',
-      statusMessage: 'Live market data unavailable.',
+      configured: Boolean(marketDataConfigured),
+      available: false,
+      statusMessage: 'Enter entry price manually.',
     };
   }
 
-  const clean = String(pairSymbol).replace(/[^A-Z0-9]/gi, '').toUpperCase();
+  const key = normalizeSymbol(pairSymbol);
 
-  if (MARKET_DATA_CACHE[clean]) {
-    const cached = MARKET_DATA_CACHE[clean];
+  if (LIVE_QUOTE_CACHE.has(key)) {
+    const cached = LIVE_QUOTE_CACHE.get(key);
     return {
       ...cached,
-      statusMessage: `Market data status: ${cached.source}`,
+      statusMessage: cached.source === MARKET_DATA_STATUS.LIVE
+        ? 'Live market quote.'
+        : 'Cached market quote.',
+    };
+  }
+
+  if (INSTRUMENT_SPECS[key]) {
+    const spec = INSTRUMENT_SPECS[key];
+    const ref = spec.referencePrice;
+    return {
+      symbol: key,
+      bid: ref,
+      ask: ref,
+      mid: ref,
+      spreadPips: 0,
+      timestamp: null,
+      source: MARKET_DATA_STATUS.REFERENCE,
+      provider: 'Reference Preset',
+      configured: Boolean(marketDataConfigured),
+      available: false,
+      statusMessage: 'Manual entry mode — sample reference price shown. Verify price with your broker.',
     };
   }
 
   return {
-    symbol: clean,
+    symbol: key,
     bid: null,
     ask: null,
     mid: null,
@@ -59,7 +165,9 @@ export const getMarketData = (pairSymbol) => {
     timestamp: null,
     source: MARKET_DATA_STATUS.UNAVAILABLE,
     provider: 'None',
-    statusMessage: 'Live market data unavailable for this pair. Enter entry price manually.',
+    configured: Boolean(marketDataConfigured),
+    available: false,
+    statusMessage: 'Enter entry price manually for this symbol.',
   };
 };
 
@@ -73,6 +181,5 @@ export const resolveExecutionPrice = ({ marketData, direction = 'BUY', priceMode
   if (priceMode === 'BID') return marketData.bid;
   if (priceMode === 'MID') return marketData.mid;
 
-  // Default smart execution price: BUY orders execute on Ask, SELL orders execute on Bid
   return direction === 'BUY' ? marketData.ask : marketData.bid;
 };

@@ -54,6 +54,15 @@ const {
   markBlogPostAsRead,
 } = require('../controllers/blogController');
 const { getPublicBrandMedia } = require('../controllers/brandMediaController');
+const { getPublicFxRates, getPublicMarketQuote } = require('../controllers/marketDataController');
+
+const marketFeedLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many market data requests. Please try again shortly.' },
+});
 
 const contactLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -132,6 +141,8 @@ router.post('/blog/posts/:slug/read', optionalProtect, markBlogPostAsRead);
 router.post('/newsletter/subscribe', newsletterLimiter, subscribeNewsletter);
 router.post('/blog/feedback', blogFeedbackLimiter, submitBlogFeedback);
 router.get('/public/brand-media', getPublicBrandMedia);
+router.get('/fx/rates', marketFeedLimiter, getPublicFxRates);
+router.get('/market-data/quote', marketFeedLimiter, getPublicMarketQuote);
 
 // Phase 10: Pre-Beta Hardening Native Feedback Hooks
 router.post('/feedback', protect, createUserFeedback);

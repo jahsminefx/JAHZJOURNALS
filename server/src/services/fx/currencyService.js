@@ -60,7 +60,7 @@ async function getRateTable() {
           rates: liveResult.rates,
           fetchedAt,
           expiresAt,
-          source: 'LIVE',
+          source: liveResult.source || 'LIVE',
         };
         fxCache.set(cacheKey, cacheEntry);
         return cacheEntry;
@@ -239,6 +239,7 @@ module.exports = {
   SUPPORTED_CURRENCIES,
   REPORTING_CURRENCY,
   fxRateProvider,
+  getRateTable,
   getExchangeRateDetails,
   getExchangeRate,
   convertAmount,

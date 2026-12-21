@@ -3,12 +3,23 @@ const prisma = require('../config/prisma');
 
 const brokerProfileInstrumentOverrideSchema = z.object({
   contractSize: z.coerce.number().positive().optional(),
+  pipSize: z.coerce.number().positive().optional(),
   tickSize: z.coerce.number().positive().optional(),
   tickValue: z.coerce.number().positive().optional(),
   lotStep: z.coerce.number().positive().optional(),
   minLot: z.coerce.number().positive().optional(),
   maxLot: z.coerce.number().positive().optional(),
-}).strict();
+  quoteCurrency: z.string().trim().min(3).max(10).optional(),
+  decimals: z.coerce.number().int().min(0).max(8).optional(),
+  customSymbol: z.boolean().optional(),
+}).strict().superRefine((val, ctx) => {
+  if (val.minLot !== undefined && val.maxLot !== undefined && val.minLot > val.maxLot) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Minimum lot cannot exceed maximum lot.' });
+  }
+  if (val.lotStep !== undefined && val.maxLot !== undefined && val.lotStep > val.maxLot) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Lot step cannot exceed maximum lot.' });
+  }
+});
 
 const brokerProfileSchema = z.object({
   id: z.string().trim().min(1).max(100),

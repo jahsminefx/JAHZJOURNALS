@@ -33,6 +33,13 @@ export const validateCustomBrokerSpec = (spec) => {
     errors.push('Contract Size must be a positive number greater than 0.');
   }
 
+  if (spec.pipSize !== undefined && spec.pipSize !== null && spec.pipSize !== '') {
+    const pipSize = Number(spec.pipSize);
+    if (Number.isNaN(pipSize) || !Number.isFinite(pipSize) || pipSize <= 0) {
+      errors.push('Pip Size must be a positive number greater than 0.');
+    }
+  }
+
   if (!tickSize || Number.isNaN(tickSize) || !Number.isFinite(tickSize) || tickSize <= 0) {
     errors.push('Tick Size must be a positive number greater than 0.');
   }

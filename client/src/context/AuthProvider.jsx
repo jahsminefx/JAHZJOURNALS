@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import api from '../utils/api';
 import { invalidateCache } from '../utils/apiCache';
 import { clearCachedSettings } from '../utils/settings';
+import { clearCachedBrokerProfiles } from '../services/brokerProfileService';
 import AuthContext from './authContext';
 
 export const AuthProvider = ({ children }) => {
@@ -27,6 +28,7 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (credentials) => {
     invalidateCache();
+    clearCachedBrokerProfiles();
     const { data } = await api.post('/auth/login', credentials);
     setUser(data);
     return data;
@@ -34,6 +36,7 @@ export const AuthProvider = ({ children }) => {
 
   const registerUser = async (payload) => {
     invalidateCache();
+    clearCachedBrokerProfiles();
     const { data } = await api.post('/auth/register', payload);
     setUser(data);
     return data;
@@ -45,9 +48,7 @@ export const AuthProvider = ({ children }) => {
     } finally {
       invalidateCache();
       clearCachedSettings();
-      if (typeof window !== 'undefined') {
-        window.localStorage.removeItem('jahz_risk_calc_profiles_v1');
-      }
+      clearCachedBrokerProfiles();
       setUser(null);
     }
   };

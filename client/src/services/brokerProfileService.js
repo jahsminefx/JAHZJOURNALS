@@ -4,7 +4,9 @@
  * lot steps, min/max lot sizes, commissions, spreads, and slippage assumptions.
  */
 
-const STORAGE_KEY = 'jahzjournals-broker-profiles-v3';
+export const BROKER_PROFILES_STORAGE_KEY = 'jahzjournals-broker-profiles-v3';
+export const LEGACY_BROKER_PROFILES_STORAGE_KEY = 'jahz_risk_calc_profiles_v1';
+const STORAGE_KEY = BROKER_PROFILES_STORAGE_KEY;
 
 const memoryStorage = {};
 
@@ -15,7 +17,7 @@ const isLocalStorageAvailable = () => {
     localStorage.setItem(testKey, '1');
     localStorage.removeItem(testKey);
     return true;
-  } catch (_) {
+  } catch {
     return false;
   }
 };
@@ -66,7 +68,7 @@ export const setCachedBrokerProfiles = (profiles) => {
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
     return normalized;
-  } catch (_) {
+  } catch {
     return normalized;
   }
 };
@@ -80,7 +82,7 @@ export const getSavedBrokerProfiles = () => {
     if (!raw) return [DEFAULT_BROKER_PROFILE];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) && parsed.length > 0 ? parsed : [DEFAULT_BROKER_PROFILE];
-  } catch (_) {
+  } catch {
     return [DEFAULT_BROKER_PROFILE];
   }
 };
@@ -110,8 +112,21 @@ export const saveBrokerProfile = (profile) => {
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
     return updatedProfile;
-  } catch (_) {
+  } catch {
     return false;
+  }
+};
+
+export const clearCachedBrokerProfiles = () => {
+  delete memoryStorage[STORAGE_KEY];
+  delete memoryStorage[LEGACY_BROKER_PROFILES_STORAGE_KEY];
+  if (isLocalStorageAvailable()) {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(LEGACY_BROKER_PROFILES_STORAGE_KEY);
+    } catch {
+      // Ignore storage removal errors in restricted environments
+    }
   }
 };
 
@@ -125,7 +140,7 @@ export const deleteBrokerProfile = (profileId) => {
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
     return true;
-  } catch (_) {
+  } catch {
     return false;
   }
 };

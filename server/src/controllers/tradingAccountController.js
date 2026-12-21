@@ -10,6 +10,7 @@ const { ensureOpeningBalanceBaseline } = require('../services/accountTransaction
 const { calculateAccountLedgerSummary, roundMoney } = require('../utils/accountLedgerMath');
 const { isAccountTransactionsEnabled } = require('../config/featureFlags');
 const { sanitizeTradingAccountDto } = require('../utils/accountDto');
+const { calculateDailyResetBoundaries, evaluatePropFirmCompliance } = require('../services/propFirmRuleEngine');
 
 const hasValue = (value) => value !== undefined && value !== null && value !== '';
 
@@ -30,7 +31,20 @@ const getAccounts = async (req, res) => {
           },
         },
         trades: {
-          select: { id: true, status: true, result: true, profitLossAmount: true },
+          select: {
+            id: true,
+            status: true,
+            result: true,
+            profitLossAmount: true,
+            grossProfit: true,
+            commission: true,
+            swap: true,
+            fees: true,
+            riskAmount: true,
+            exitTime: true,
+            entryTime: true,
+            createdAt: true,
+          },
         },
         accountTransactions: {
           where: { archivedAt: null },
@@ -40,15 +54,51 @@ const getAccounts = async (req, res) => {
       orderBy: { createdAt: 'desc' },
     });
 
-    const enriched = accounts.map(({ trades, accountTransactions, ...account }) => ({
-      ...sanitizeTradingAccountDto(account),
-      ledgerSummary: calculateAccountLedgerSummary({
-        account,
-        trades: trades || [],
-        transactions: accountTransactions || [],
-      }),
-      accountTransactionsEnabled: txEnabled,
-    }));
+    const enriched = accounts.map(({ trades, accountTransactions, ...account }) => {
+      let todayLossAmount = 0;
+      let propFirmCompliance = null;
+
+      if (account.propFirmAccount) {
+        const compliance = evaluatePropFirmCompliance({
+          ...account,
+          trades: trades || [],
+          accountTransactions: accountTransactions || [],
+        });
+        todayLossAmount = compliance.dailyLoss.lossUsedToday;
+        propFirmCompliance = {
+          status: compliance.summaryStatus,
+          isBreached: compliance.compliance.isBreached,
+          drawdownType: compliance.overallDrawdown.drawdownType,
+          dailyLoss: compliance.dailyLoss,
+          overallDrawdown: compliance.overallDrawdown,
+          floatingPnl: compliance.floatingPnl,
+        };
+      } else {
+        const { currentDayResetUtc } = calculateDailyResetBoundaries('00:00', 'UTC');
+        const resetMs = currentDayResetUtc.getTime();
+        const todayClosedNetPnl = (trades || []).reduce((sum, trade) => {
+          if (trade.status !== 'CLOSED') return sum;
+          const effectiveClose = trade.exitTime || trade.entryTime || trade.createdAt;
+          if (!effectiveClose) return sum;
+          const closeMs = new Date(effectiveClose).getTime();
+          if (Number.isNaN(closeMs) || closeMs < resetMs) return sum;
+          return sum + (Number(trade.profitLossAmount) || 0);
+        }, 0);
+        todayLossAmount = Math.max(0, roundMoney(-todayClosedNetPnl));
+      }
+
+      return {
+        ...sanitizeTradingAccountDto(account),
+        todayLossAmount,
+        ...(propFirmCompliance ? { propFirmCompliance } : {}),
+        ledgerSummary: calculateAccountLedgerSummary({
+          account,
+          trades: trades || [],
+          transactions: accountTransactions || [],
+        }),
+        accountTransactionsEnabled: txEnabled,
+      };
+    });
 
     res.json(enriched);
   } catch (error) {

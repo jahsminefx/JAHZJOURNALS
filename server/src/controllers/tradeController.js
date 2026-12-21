@@ -184,7 +184,8 @@ const createTrade = async (req, res) => {
     }
 
     const account = await prisma.tradingAccount.findFirst({
-      where: { id: tradingAccountId, userId: req.user.id }
+      where: { id: tradingAccountId, userId: req.user.id },
+      include: { propFirmAccount: true },
     });
 
     if (!account) {
@@ -220,19 +221,72 @@ const createTrade = async (req, res) => {
     const parsedStopLoss = parseNum(stopLoss);
     const parsedTakeProfit = parseNum(takeProfit);
     const parsedExitPrice = parseNum(exitPrice);
-    const parsedRiskAmount = parseNum(riskAmount);
+    const parsedLotSize = parseNum(lotSize);
+    let parsedRiskAmount = parseNum(riskAmount);
     const parsedProfitLoss = parseNum(profitLossAmount);
+
+    if (parsedLotSize !== null && parsedLotSize <= 0) {
+      return res.status(400).json({ message: 'Lot size must be greater than 0.' });
+    }
+    if (parsedRiskAmount !== null && parsedRiskAmount < 0) {
+      return res.status(400).json({ message: 'Risk amount cannot be negative.' });
+    }
 
     const parsedPips = parseNum(pips);
     const computedPips = parsedPips !== null ? parsedPips : calculatePips({
       pair,
       direction,
-      entryPrice: parseNum(entryPrice),
-      exitPrice: parseNum(exitPrice),
+      entryPrice: parsedEntryPrice,
+      exitPrice: parsedExitPrice,
     });
 
     const tradeStatus = status || 'ACTIVE';
     const rawResult = result || 'OPEN';
+
+    // Server-side financial risk validation & prop-firm enforcement for PLANNED / ACTIVE trades
+    if (tradeStatus === 'PLANNED' || tradeStatus === 'ACTIVE') {
+      const { calculateTradeRiskServer } = require('../services/riskCalculationService');
+      let serverCalcRisk = null;
+      if (parsedLotSize && parsedEntryPrice && parsedStopLoss && pair) {
+        const calc = await calculateTradeRiskServer({
+          pair: pair.toUpperCase().trim(),
+          direction,
+          entryPrice: parsedEntryPrice,
+          stopLoss: parsedStopLoss,
+          lotSize: parsedLotSize,
+          accountCurrency: account.currency || 'USD',
+        });
+        if (calc.riskAmount !== null) {
+          serverCalcRisk = calc.riskAmount;
+          if (parsedRiskAmount === null) {
+            parsedRiskAmount = calc.riskAmount;
+          }
+        }
+      }
+
+      if (account.isPropFirmAccount && account.propFirmAccount) {
+        const propFirmRiskGuard = require('../services/propFirmRiskGuardService');
+        const evaluation = await propFirmRiskGuard.evaluateProposedTrade({
+          tradingAccountId: account.id,
+          userId: req.user.id,
+          lotSize: parsedLotSize || 0,
+          entryPrice: parsedEntryPrice || 0,
+          stopLoss: parsedStopLoss || 0,
+          pair: pair.toUpperCase().trim(),
+          direction,
+          estimatedRiskAmount: Math.max(parsedRiskAmount || 0, serverCalcRisk || 0),
+        });
+        if (evaluation && evaluation.isPropFirmAccount && !evaluation.canExecuteSafely) {
+          return res.status(422).json({
+            message: evaluation.hardBlocks?.[0] || 'Trade blocked by prop-firm risk rules.',
+            code: 'PROP_FIRM_RULE_VIOLATION',
+            hardBlocks: evaluation.hardBlocks || [],
+            warnings: evaluation.warnings || [],
+            evaluation,
+          });
+        }
+      }
+    }
 
     // Lookup user settings for configurable BE tolerance
     const userSettings = await prisma.userSettings.findUnique({
