@@ -28,10 +28,13 @@ import CommunityPostCard from '../../components/community/CommunityPostCard';
 import CommunityThreadPanel from '../../components/community/CommunityThreadPanel';
 import CommunityIdentityModal from '../../components/community/CommunityIdentityModal';
 import CommunityReportModal from '../../components/community/CommunityReportModal';
+import CommunityComposerModal from '../../components/community/CommunityComposerModal';
 import CommunityAvatar from '../../components/community/CommunityAvatar';
 import CommunityBadge from '../../components/community/CommunityBadge';
 import {
   COMMUNITY_DISCLAIMER,
+  DISCOVERY_TABS,
+  DISCUSSION_TYPES,
   getChannelIcon,
 } from '../../components/community/communityConstants';
 
@@ -50,7 +53,9 @@ const CommunityHomePage = () => {
   const [posts, setPosts] = useState([]);
   const [hasMorePosts, setHasMorePosts] = useState(false);
   const [nextCursor, setNextCursor] = useState(null);
-  const [sortMode, setSortMode] = useState('latest');
+  const [sortMode, setSortMode] = useState('recent');
+  const [feedTab, setFeedTab] = useState('recent');
+  const [typeFilter, setTypeFilter] = useState('ALL');
 
   const [loadingPosts, setLoadingPosts] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -138,13 +143,30 @@ const CommunityHomePage = () => {
   }, []);
 
   const loadPosts = useCallback(
-    async ({ slug, cursor = null, append = false, sort = sortMode } = {}) => {
-      if (!slug || !featureStatus.enabled || accessError) return;
+    async ({ slug, cursor = null, append = false, sort = sortMode, tab = feedTab, type = typeFilter } = {}) => {
+      if (!featureStatus.enabled || accessError) return;
       if (append) setLoadingMore(true);
       else setLoadingPosts(true);
       try {
-        const { data } = await api.get(`/community/channels/${encodeURIComponent(slug)}/posts`, {
-          params: { limit: 20, sort, ...(cursor ? { cursor } : {}) },
+        // Cross-community discovery tabs use /community/feed; channel view uses /channels/:slug/posts
+        if (tab === 'following' || tab === 'saved' || tab === 'unanswered' || tab === 'most_helpful') {
+          const { data } = await api.get('/community/feed', {
+            params: {
+              tab,
+              type,
+              limit: 20,
+              ...(cursor ? { cursor } : {}),
+            },
+          });
+          setPosts((prev) => (append ? [...prev, ...(data.posts || [])] : data.posts || []));
+          setHasMorePosts(Boolean(data.hasMore));
+          setNextCursor(data.nextCursor || null);
+          return;
+        }
+        const targetSlug = slug || selectedSlug;
+        if (!targetSlug) return;
+        const { data } = await api.get(`/community/channels/${encodeURIComponent(targetSlug)}/posts`, {
+          params: { limit: 20, sort, type, ...(cursor ? { cursor } : {}) },
         });
         setActiveChannel(data.channel);
         setPosts((prev) => (append ? [...prev, ...(data.posts || [])] : data.posts || []));
@@ -161,24 +183,28 @@ const CommunityHomePage = () => {
         setLoadingMore(false);
       }
     },
-    [featureStatus.enabled, accessError, sortMode, navigate]
+    [featureStatus.enabled, accessError, sortMode, feedTab, typeFilter, selectedSlug, navigate]
   );
 
   // Load posts when channel changes
   useEffect(() => {
     if (!featureStatus.enabled || accessError || channels.length === 0) return;
-    if (!channelSlug && channels[0]?.slug) {
-      loadPosts({ slug: channels[0].slug });
+    if (feedTab !== 'recent') {
+      loadPosts({ tab: feedTab, type: typeFilter });
       return;
     }
-    loadPosts({ slug: selectedSlug });
+    if (!channelSlug && channels[0]?.slug) {
+      loadPosts({ slug: channels[0].slug, tab: 'recent', type: typeFilter });
+      return;
+    }
+    loadPosts({ slug: selectedSlug, tab: 'recent', type: typeFilter });
     // Clear unread badge on visit
     api.post(`/community/channels/${encodeURIComponent(selectedSlug)}/read`).then(() => {
       setChannels((prev) =>
         prev.map((c) => (c.slug === selectedSlug ? { ...c, unreadCount: 0 } : c))
       );
     }).catch(() => {});
-  }, [channelSlug, channels.length, featureStatus.enabled, accessError, loadPosts, selectedSlug]);
+  }, [channelSlug, channels.length, featureStatus.enabled, accessError, feedTab, typeFilter, loadPosts, selectedSlug]);
 
   // Real-time Server-Sent Events (SSE) matching existing calendarRealtimeService architecture
   useEffect(() => {
@@ -321,25 +347,23 @@ const CommunityHomePage = () => {
     setComposerOpen(true);
   };
 
-  const handleSubmitPost = async (e) => {
-    e.preventDefault();
+  const handleSubmitPost = async (payload) => {
     if (!editingPost && promptIdentityIfNeeded()) return;
     setSubmittingPost(true);
     try {
       if (editingPost) {
         const { data } = await api.patch(`/community/posts/${editingPost.id}`, {
-          title: postTitle.trim(),
-          body: postBody.trim(),
+          title: payload.title,
+          body: payload.body,
+          discussionType: payload.discussionType,
+          ...(payload.structuredData ? { structuredData: payload.structuredData } : {}),
         });
         setPosts((prev) => prev.map((p) => (p.id === editingPost.id ? data.post : p)));
-        toast.success('Post updated.');
+        toast.success('Discussion updated.');
       } else {
         const { data } = await api.post(
           `/community/channels/${encodeURIComponent(selectedSlug)}/posts`,
-          {
-            title: postTitle.trim(),
-            body: postBody.trim(),
-          }
+          payload
         );
         setPosts((prev) => {
           if (prev.some((p) => p.id === data.post.id)) return prev;
@@ -347,7 +371,11 @@ const CommunityHomePage = () => {
           const rest = prev.filter((p) => !p.isPinned);
           return [...pinned, data.post, ...rest];
         });
-        toast.success('Discussion posted.');
+        toast.success(
+          data.pendingReview
+            ? 'Submitted for review — visible to you and moderators until approved.'
+            : 'Discussion posted.'
+        );
       }
       setComposerOpen(false);
       setEditingPost(null);
@@ -357,9 +385,87 @@ const CommunityHomePage = () => {
       const code = err.response?.data?.error;
       if (code === 'COMMUNITY_PROFILE_REQUIRED') setIdentityModal({ open: true, mode: 'onboard' });
       else if (code === 'GUIDELINES_REQUIRED') setIdentityModal({ open: true, mode: 'guidelines' });
-      else toast.error(err.response?.data?.message || 'Unable to save post.');
+      else toast.error(err.response?.data?.message || 'Unable to save discussion.');
     } finally {
       setSubmittingPost(false);
+    }
+  };
+
+  const handleToggleChannelFollow = async () => {
+    if (!currentChannelMeta) return;
+    try {
+      const { data } = await api.post(
+        `/community/channels/${encodeURIComponent(currentChannelMeta.slug)}/follow`,
+        { following: !currentChannelMeta.isFollowing }
+      );
+      setChannels((prev) =>
+        prev.map((c) => (c.slug === currentChannelMeta.slug ? { ...c, isFollowing: data.isFollowing } : c))
+      );
+      setActiveChannel((prev) => (prev ? { ...prev, isFollowing: data.isFollowing } : prev));
+      toast.success(data.message);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to follow channel.');
+    }
+  };
+
+  const handleFollowPost = async (post) => {
+    try {
+      const { data } = await api.post(`/community/posts/${post.id}/follow`, {
+        following: !post.isFollowing,
+      });
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id ? { ...p, isFollowing: data.isFollowing, followCount: data.followCount } : p
+        )
+      );
+      toast.success(data.message);
+      return data;
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to update follow status.');
+      return null;
+    }
+  };
+
+  const handleSavePost = async (post) => {
+    try {
+      const { data } = await api.post(`/community/posts/${post.id}/save`, {
+        saved: !post.isSaved,
+      });
+      setPosts((prev) =>
+        prev.map((p) => (p.id === post.id ? { ...p, isSaved: data.isSaved } : p))
+      );
+      toast.success(data.message);
+      return data;
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to save discussion.');
+      return null;
+    }
+  };
+
+  const handleToggleLockPost = async (post) => {
+    const nextLocked = !post.lockedByAuthor;
+    const confirmed = await dialog.confirm({
+      title: nextLocked ? 'Lock replies on your discussion?' : 'Unlock replies?',
+      message: nextLocked
+        ? 'Your discussion stays visible, but members cannot add new replies until unlocked.'
+        : 'Members will be able to reply again.',
+      confirmText: nextLocked ? 'Lock Discussion' : 'Unlock Discussion',
+    });
+    if (!confirmed) return null;
+    try {
+      const { data } = await api.post(`/community/posts/${post.id}/lock`, { locked: nextLocked });
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? { ...p, isLocked: data.isLocked, lockedByAuthor: data.lockedByAuthor, lockedByModerator: data.lockedByModerator }
+            : p
+        )
+      );
+      toast.success(data.message);
+      return data;
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to change lock state.');
+      return null;
     }
   };
 
@@ -743,6 +849,18 @@ const CommunityHomePage = () => {
                   <>
                     <button
                       type="button"
+                      onClick={handleToggleChannelFollow}
+                      aria-label={currentChannelMeta.isFollowing ? 'Unfollow channel' : 'Follow channel'}
+                      className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                        currentChannelMeta.isFollowing
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'border-border bg-surface-muted text-foreground hover:bg-surface-elevated'
+                      }`}
+                    >
+                      {currentChannelMeta.isFollowing ? 'Following' : 'Follow'}
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleToggleChannelMute}
                       aria-label={currentChannelMeta.isMuted ? 'Unmute channel' : 'Mute channel'}
                       title={currentChannelMeta.isMuted ? 'Unmute channel' : 'Mute channel'}
@@ -774,10 +892,48 @@ const CommunityHomePage = () => {
                   className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs sm:text-sm font-bold text-white transition disabled:opacity-50"
                 >
                   <Plus size={16} />
-                  <span>New Post</span>
+                  <span>Start discussion</span>
                 </button>
               </div>
             </div>
+
+            {/* Discovery Tabs & Type Filter */}
+            {!searchResults && !activePostId && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-border bg-surface-muted p-1">
+                  {DISCOVERY_TABS.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setFeedTab(t.id);
+                        setSortMode(t.id === 'most_helpful' ? 'most_helpful' : 'recent');
+                      }}
+                      className={`min-h-[32px] whitespace-nowrap rounded-lg px-3 py-1 text-xs font-bold transition ${
+                        feedTab === t.id
+                          ? 'bg-surface text-foreground shadow-xs'
+                          : 'text-muted hover:text-foreground'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <select
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
+                  aria-label="Filter by discussion type"
+                  className="min-h-[36px] rounded-xl border border-border bg-surface-muted px-3 text-xs font-semibold text-foreground"
+                >
+                  <option value="ALL">All types</option>
+                  {DISCUSSION_TYPES.map((dt) => (
+                    <option key={dt.value} value={dt.value}>
+                      {dt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {/* Search bar + Disclaimer */}
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
@@ -883,97 +1039,18 @@ const CommunityHomePage = () => {
             </div>
           )}
 
-          {/* Post Composer Modal/Drawer */}
-          {composerOpen && (
-            <form
-              onSubmit={handleSubmitPost}
-              className="rounded-2xl border border-emerald-500/40 bg-surface p-4 sm:p-5 space-y-3 shadow-sm"
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-foreground">
-                  {editingPost ? 'Edit Post' : `New Discussion in #${currentChannelMeta?.name || 'Channel'}`}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setComposerOpen(false);
-                    setEditingPost(null);
-                  }}
-                  aria-label="Close composer"
-                  className="text-muted hover:text-foreground"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <input
-                type="text"
-                value={postTitle}
-                onChange={(e) => setPostTitle(e.target.value)}
-                placeholder="Clear, concise topic title"
-                maxLength={140}
-                required
-                className="w-full min-h-[44px] rounded-xl border border-border bg-surface-muted px-3.5 py-2 text-sm font-semibold text-foreground placeholder:text-muted focus:border-emerald-500 focus:bg-surface focus:outline-none"
-              />
-
-              {mentionSuggestions.length > 0 && (
-                <div className="rounded-xl border border-border bg-surface p-1.5 shadow-lg max-h-40 overflow-y-auto">
-                  {mentionSuggestions.map((s) => (
-                    <button
-                      key={s.username}
-                      type="button"
-                      onClick={() => {
-                        setPostBody((prev) => prev.replace(/(^|\s)@([a-zA-Z0-9_]{1,20})$/, `$1@${s.username} `));
-                        setMentionSuggestions([]);
-                        bodyRef.current?.focus();
-                      }}
-                      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-surface-muted"
-                    >
-                      <CommunityAvatar src={s.avatarUrl} name={s.displayName} size="sm" />
-                      <span className="font-bold text-foreground truncate">{s.displayName}</span>
-                      <span className="text-muted truncate">@{s.username}</span>
-                      <CommunityBadge badge={s.badge} badges={s.badges} />
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <textarea
-                ref={bodyRef}
-                value={postBody}
-                onChange={(e) => setPostBody(e.target.value)}
-                placeholder="Share your question, process takeaway, or discipline lesson. Plain text only — no external links or trade signals. Use @username to mention a member."
-                rows={4}
-                maxLength={4000}
-                required
-                className="w-full rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted focus:border-emerald-500 focus:bg-surface focus:outline-none resize-y"
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-muted">{postBody.length}/4000 · No external links</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setComposerOpen(false);
-                      setEditingPost(null);
-                    }}
-                    className="min-h-[40px] rounded-xl border border-border bg-surface-muted px-4 py-2 text-xs font-semibold text-foreground"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submittingPost || !postTitle.trim() || !postBody.trim()}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
-                  >
-                    {submittingPost ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                    {editingPost ? 'Save Changes' : 'Publish'}
-                  </button>
-                </div>
-              </div>
-            </form>
-          )}
+          <CommunityComposerModal
+            isOpen={composerOpen}
+            channelName={currentChannelMeta?.name}
+            editingPost={editingPost}
+            meState={meState}
+            submitting={submittingPost}
+            onClose={() => {
+              setComposerOpen(false);
+              setEditingPost(null);
+            }}
+            onSubmit={handleSubmitPost}
+          />
 
           {/* Active Thread View OR Feed View */}
           {activePostId ? (
@@ -984,6 +1061,9 @@ const CommunityHomePage = () => {
               onRequireIdentity={promptIdentityIfNeeded}
               onReport={(target) => setReportTarget(target)}
               onBlock={handleBlockMember}
+              onFollowPost={handleFollowPost}
+              onSavePost={handleSavePost}
+              onToggleLockPost={handleToggleLockPost}
               onEditPost={handleEditPost}
               onDeletePost={handleDeletePost}
               onModeratePost={(p) => handleModerateContent('POST', p)}
@@ -1014,6 +1094,9 @@ const CommunityHomePage = () => {
                     isModerator={Boolean(meState?.isModerator)}
                     onOpen={(p) => setSearchParams({ post: p.id })}
                     onReact={handleReactPost}
+                    onFollow={handleFollowPost}
+                    onSave={handleSavePost}
+                    onToggleLock={handleToggleLockPost}
                     onReport={(target) => setReportTarget(target)}
                     onBlock={handleBlockMember}
                     onEdit={handleEditPost}
@@ -1051,9 +1134,13 @@ const CommunityHomePage = () => {
                   key={post.id}
                   post={post}
                   compact
+                  showChannelBadge={feedTab !== 'recent'}
                   isModerator={Boolean(meState?.isModerator)}
                   onOpen={(p) => setSearchParams({ post: p.id })}
                   onReact={handleReactPost}
+                  onFollow={handleFollowPost}
+                  onSave={handleSavePost}
+                  onToggleLock={handleToggleLockPost}
                   onReport={(target) => setReportTarget(target)}
                   onBlock={handleBlockMember}
                   onEdit={handleEditPost}

@@ -145,6 +145,15 @@ const getCommunityViewerContext = async (userId, { includeBlocks = true, db = pr
   const canBrowse = !isBlockedFromAccess;
   const canInteract = canBrowse && isEmailVerified && !isMuted && hasProfile && guidelinesAccepted;
 
+  const approvedContributionsCount = Number(membership?.approvedContributionsCount || 0);
+  const reviewThreshold =
+    Number.isInteger(Number(runtimeSettings?.newMemberReviewThreshold)) &&
+    Number(runtimeSettings?.newMemberReviewThreshold) >= 0
+      ? Number(runtimeSettings.newMemberReviewThreshold)
+      : 2;
+  const isExemptFromReview = isSuperAdmin || isExplicitModerator;
+  const requiresReview = !isExemptFromReview && approvedContributionsCount < reviewThreshold;
+
   return {
     userId: user.id,
     user,
@@ -168,6 +177,10 @@ const getCommunityViewerContext = async (userId, { includeBlocks = true, db = pr
     isEmailVerified,
     hasProfile,
     guidelinesAccepted,
+    approvedContributionsCount,
+    reviewThreshold,
+    requiresReview,
+    isBetaAllowlisted: Boolean(membership?.isBetaAllowlisted),
     canBrowse,
     canInteract,
     runtimeSettings,

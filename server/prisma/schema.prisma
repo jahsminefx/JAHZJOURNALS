@@ -386,6 +386,9 @@ model User {
   communityBlocksReceived     CommunityBlock[]             @relation("CommunityBlocked")
   communityChannelMutes       CommunityChannelMute[]
   communityReadStates         CommunityReadState[]
+  communityChannelFollows     CommunityChannelFollow[]
+  communityPostFollows        CommunityPostFollow[]
+  communitySavedPosts         CommunitySavedPost[]
 
   @@index([timezone])
 }
@@ -2373,10 +2376,21 @@ enum CommunityAccessStatus {
 }
 
 enum CommunityContentStatus {
+  PENDING_REVIEW
   PUBLISHED
+  REJECTED
   HIDDEN
   REMOVED
   DELETED
+}
+
+enum CommunityDiscussionType {
+  QUESTION
+  JOURNAL_REFLECTION
+  MARKET_CONTEXT
+  RULE_DISCIPLINE_LESSON
+  PROP_FIRM_DISCUSSION
+  PLATFORM_HELP
 }
 
 enum CommunityReportCategory {
@@ -2424,23 +2438,28 @@ model CommunityUsernameHistory {
 }
 
 model CommunityMembership {
-  id                   String                @id @default(uuid())
-  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId               String                @unique
-  communityRole        CommunityRole         @default(MEMBER)
-  accessStatus         CommunityAccessStatus @default(ACTIVE)
-  statusReason         String?
-  publicStatusMessage  String?
-  suspendedUntil       DateTime?
-  guidelinesAcceptedAt DateTime?
-  guidelinesVersion    String?
-  assignedById         String?
-  assignedAt           DateTime?
-  createdAt            DateTime              @default(now())
-  updatedAt            DateTime              @updatedAt
+  id                         String                @id @default(uuid())
+  user                       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                     String                @unique
+  communityRole              CommunityRole         @default(MEMBER)
+  accessStatus               CommunityAccessStatus @default(ACTIVE)
+  statusReason               String?
+  publicStatusMessage        String?
+  suspendedUntil             DateTime?
+  guidelinesAcceptedAt       DateTime?
+  guidelinesVersion          String?
+  approvedContributionsCount Int                   @default(0)
+  isBetaAllowlisted          Boolean               @default(false)
+  betaInvitedAt              DateTime?
+  betaInvitedById            String?
+  assignedById               String?
+  assignedAt                 DateTime?
+  createdAt                  DateTime              @default(now())
+  updatedAt                  DateTime              @updatedAt
 
   @@index([communityRole])
   @@index([accessStatus, suspendedUntil])
+  @@index([isBetaAllowlisted])
 }
 
 model CommunityChannel {
@@ -2455,78 +2474,103 @@ model CommunityChannel {
   isDefault   Boolean   @default(false)
   postCount   Int       @default(0)
   lastPostAt  DateTime?
+  archivedAt  DateTime?
+  archivedById String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  posts        CommunityPost[]
-  replies      CommunityReply[]
-  channelMutes CommunityChannelMute[]
-  readStates   CommunityReadState[]
+  posts          CommunityPost[]
+  replies        CommunityReply[]
+  channelMutes   CommunityChannelMute[]
+  channelFollows CommunityChannelFollow[]
+  readStates     CommunityReadState[]
 
   @@index([isActive, sortOrder])
 }
 
 model CommunityPost {
-  id               String                 @id @default(uuid())
-  channel          CommunityChannel       @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  channelId        String
-  author           User?                  @relation("CommunityPostAuthor", fields: [authorId], references: [id], onDelete: SetNull)
-  authorId         String?
-  title            String                 @db.VarChar(160)
-  body             String                 @db.Text
-  bodyHash         String
-  status           CommunityContentStatus @default(PUBLISHED)
-  isPinned         Boolean                @default(false)
-  isLocked         Boolean                @default(false)
-  replyCount       Int                    @default(0)
-  reactionCount    Int                    @default(0)
-  mentionedUserIds String[]               @default([])
-  editedAt         DateTime?
-  deletedAt        DateTime?
-  deletedById      String?
-  moderatedAt      DateTime?
-  moderatedById    String?
-  moderationLabel  String?
-  moderationNote   String?
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
+  id                String                  @id @default(uuid())
+  channel           CommunityChannel        @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channelId         String
+  author            User?                   @relation("CommunityPostAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  authorId          String?
+  discussionType    CommunityDiscussionType @default(QUESTION)
+  title             String                  @db.VarChar(160)
+  body              String                  @db.Text
+  bodyHash          String
+  structuredData    Json?
+  reflectionCard    Json?
+  status            CommunityContentStatus  @default(PUBLISHED)
+  isOfficial        Boolean                 @default(false)
+  isPinned          Boolean                 @default(false)
+  isLocked          Boolean                 @default(false)
+  lockedByAuthor    Boolean                 @default(false)
+  lockedByModerator Boolean                 @default(false)
+  replyCount        Int                     @default(0)
+  reactionCount     Int                     @default(0)
+  helpfulCount      Int                     @default(0)
+  followCount       Int                     @default(0)
+  mentionedUserIds  String[]                @default([])
+  editedAt          DateTime?
+  deletedAt         DateTime?
+  deletedById       String?
+  moderatedAt       DateTime?
+  moderatedById     String?
+  moderationLabel   String?
+  moderationNote    String?
+  reviewSubmittedAt DateTime?
+  reviewedAt        DateTime?
+  reviewedById      String?
+  reviewReason      String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
 
   replies   CommunityReply[]
   reactions CommunityReaction[]
   reports   CommunityReport[]
+  followers CommunityPostFollow[]
+  savedBy   CommunitySavedPost[]
 
   @@index([channelId, status, isPinned, createdAt, id])
   @@index([channelId, createdAt, id])
   @@index([authorId, createdAt])
   @@index([status, createdAt])
+  @@index([status, reviewSubmittedAt])
+  @@index([discussionType, status, createdAt])
+  @@index([status, helpfulCount, createdAt])
+  @@index([status, replyCount, createdAt])
   @@index([bodyHash, authorId, createdAt])
 }
 
 model CommunityReply {
-  id               String                 @id @default(uuid())
-  post             CommunityPost          @relation(fields: [postId], references: [id], onDelete: Cascade)
-  postId           String
-  channel          CommunityChannel       @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  channelId        String
-  parentReply      CommunityReply?        @relation("CommunityReplyThread", fields: [parentReplyId], references: [id], onDelete: SetNull)
-  parentReplyId    String?
-  childReplies     CommunityReply[]       @relation("CommunityReplyThread")
-  author           User?                  @relation("CommunityReplyAuthor", fields: [authorId], references: [id], onDelete: SetNull)
-  authorId         String?
-  body             String                 @db.Text
-  bodyHash         String
-  status           CommunityContentStatus @default(PUBLISHED)
-  reactionCount    Int                    @default(0)
-  mentionedUserIds String[]               @default([])
-  editedAt         DateTime?
-  deletedAt        DateTime?
-  deletedById      String?
-  moderatedAt      DateTime?
-  moderatedById    String?
-  moderationLabel  String?
-  moderationNote   String?
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
+  id                String                 @id @default(uuid())
+  post              CommunityPost          @relation(fields: [postId], references: [id], onDelete: Cascade)
+  postId            String
+  channel           CommunityChannel       @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channelId         String
+  parentReply       CommunityReply?        @relation("CommunityReplyThread", fields: [parentReplyId], references: [id], onDelete: SetNull)
+  parentReplyId     String?
+  childReplies      CommunityReply[]       @relation("CommunityReplyThread")
+  author            User?                  @relation("CommunityReplyAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  authorId          String?
+  body              String                 @db.Text
+  bodyHash          String
+  status            CommunityContentStatus @default(PUBLISHED)
+  reactionCount     Int                    @default(0)
+  mentionedUserIds  String[]               @default([])
+  editedAt          DateTime?
+  deletedAt         DateTime?
+  deletedById       String?
+  moderatedAt       DateTime?
+  moderatedById     String?
+  moderationLabel   String?
+  moderationNote    String?
+  reviewSubmittedAt DateTime?
+  reviewedAt        DateTime?
+  reviewedById      String?
+  reviewReason      String?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
 
   reactions CommunityReaction[]
   reports   CommunityReport[]
@@ -2534,6 +2578,7 @@ model CommunityReply {
   @@index([postId, status, createdAt, id])
   @@index([channelId, status, createdAt])
   @@index([authorId, createdAt])
+  @@index([status, reviewSubmittedAt])
   @@index([bodyHash, authorId, createdAt])
 }
 
@@ -2658,4 +2703,43 @@ model CommunityReadState {
 
   @@unique([userId, channelId])
   @@index([userId])
+}
+
+model CommunityChannelFollow {
+  id        String           @id @default(uuid())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  channel   CommunityChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channelId String
+  createdAt DateTime         @default(now())
+
+  @@unique([userId, channelId])
+  @@index([userId])
+  @@index([channelId])
+}
+
+model CommunityPostFollow {
+  id        String        @id @default(uuid())
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  postId    String
+  createdAt DateTime      @default(now())
+
+  @@unique([userId, postId])
+  @@index([userId])
+  @@index([postId])
+}
+
+model CommunitySavedPost {
+  id        String        @id @default(uuid())
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  postId    String
+  createdAt DateTime      @default(now())
+
+  @@unique([userId, postId])
+  @@index([userId, createdAt])
+  @@index([postId])
 }

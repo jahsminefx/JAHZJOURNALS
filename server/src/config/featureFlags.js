@@ -156,63 +156,97 @@ const requireCohortDiscussionsEnabled = (req, res, next) => {
   return next();
 };
 
+const COMMUNITY_ROLLOUT_MODES = ['OFF', 'ADMIN_ONLY', 'ALLOWLIST_BETA', 'ALL_VERIFIED_USERS'];
+
 const parseCommunityAllowlist = () => String(process.env.COMMUNITY_ALLOWLIST || '')
   .split(',')
   .map((item) => item.trim().toLowerCase())
   .filter(Boolean);
 
+const normalizeCommunityRolloutMode = (value) => {
+  const raw = normalizeFlagValue(value).toUpperCase();
+  if (!raw) return null;
+  if (raw === 'OFF' || raw === 'FALSE' || raw === '0' || raw === 'DISABLED') return 'OFF';
+  if (raw === 'ADMIN_ONLY') return 'ADMIN_ONLY';
+  if (raw === 'ALLOWLIST_BETA' || raw === 'ALLOWLIST' || raw === 'STAGING') return 'ALLOWLIST_BETA';
+  if (raw === 'ALL_VERIFIED_USERS' || raw === 'TRUE' || raw === '1' || raw === 'ENABLED') return 'ALL_VERIFIED_USERS';
+  return null;
+};
+
 const getCommunityEnvMode = () => {
+  const modeFromRollout = normalizeCommunityRolloutMode(process.env.COMMUNITY_ROLLOUT_MODE);
+  if (modeFromRollout) return modeFromRollout;
   const raw = normalizeFlagValue(process.env.COMMUNITY_ENABLED);
-  if (raw === 'false' || raw === '0') return 'DISABLED';
-  if (raw === 'true' || raw === '1') return 'ENABLED';
-  if (raw === 'admin_only' || raw === 'staging' || raw === 'allowlist') return 'ALLOWLIST';
+  if (raw === 'false' || raw === '0' || raw === 'off') return 'OFF';
+  if (raw === 'admin_only') return 'ADMIN_ONLY';
+  if (raw === 'staging' || raw === 'allowlist' || raw === 'allowlist_beta') return 'ALLOWLIST_BETA';
+  if (raw === 'true' || raw === '1' || raw === 'all_verified_users') return 'ALL_VERIFIED_USERS';
   return 'UNSET_DEFAULT_OFF';
 };
 
+const resolveEffectiveCommunityRolloutMode = (runtimeConfig = null) => {
+  const envMode = getCommunityEnvMode();
+  // Hard env kill-switch ALWAYS wins
+  if (envMode === 'OFF') return 'OFF';
+  // Explicit runtime DB rolloutMode (Super Admin UI) overrides non-OFF env defaults safely,
+  // except env ADMIN_ONLY/ALLOWLIST_BETA acts as a ceiling unless explicitly changed via env.
+  const runtimeMode = normalizeCommunityRolloutMode(runtimeConfig?.rolloutMode);
+  if (envMode === 'ADMIN_ONLY') {
+    return 'ADMIN_ONLY';
+  }
+  if (envMode === 'ALLOWLIST_BETA') {
+    if (runtimeMode === 'OFF' || runtimeMode === 'ADMIN_ONLY') return runtimeMode;
+    return 'ALLOWLIST_BETA';
+  }
+  if (envMode === 'ALL_VERIFIED_USERS') {
+    if (runtimeMode) return runtimeMode;
+    if (runtimeConfig && runtimeConfig.enabled === false) return 'OFF';
+    return 'ALL_VERIFIED_USERS';
+  }
+  // Env unset: rely strictly on runtime DB setting (default OFF)
+  if (runtimeMode) return runtimeMode;
+  if (runtimeConfig && runtimeConfig.enabled === true) return 'ALL_VERIFIED_USERS';
+  return 'OFF';
+};
+
 /**
- * Synchronous check for Community feature flag based on env (+ optional runtime DB config value).
- * Disabled by default until explicitly enabled via COMMUNITY_ENABLED=true or Super Admin SystemConfig.
+ * Checks whether a given user can access Community under the active rollout mode.
+ * Rollout modes: OFF | ADMIN_ONLY | ALLOWLIST_BETA | ALL_VERIFIED_USERS.
+ * Defaults to OFF until explicitly enabled.
  */
-const isCommunityEnabled = (user = null, runtimeConfig = null) => {
-  const raw = normalizeFlagValue(process.env.COMMUNITY_ENABLED);
+const isCommunityEnabled = (user = null, runtimeConfig = null, membership = null) => {
+  const mode = resolveEffectiveCommunityRolloutMode(runtimeConfig);
 
-  // Hard env kill-switch takes absolute precedence
-  if (raw === 'false' || raw === '0') {
+  if (mode === 'OFF') return false;
+  if (mode === 'ALL_VERIFIED_USERS') return true;
+
+  if (!user) return false;
+  const role = String(user.role || '').toUpperCase();
+  if (role === 'SUPER_ADMIN') return true;
+
+  if (mode === 'ADMIN_ONLY') {
     return false;
   }
 
-  if (raw === 'true' || raw === '1') {
-    if (runtimeConfig && runtimeConfig.enabled === false) {
-      return false;
-    }
+  // ALLOWLIST_BETA: Super Admin, explicit approved Community Moderators, DB allowlist, or env COMMUNITY_ALLOWLIST
+  const resolvedMembership = membership || user.communityMembership || null;
+  if (resolvedMembership?.communityRole === 'MODERATOR') return true;
+  if (resolvedMembership?.isBetaAllowlisted === true) return true;
+
+  const allowlist = parseCommunityAllowlist();
+  const userId = String(user.id || '').trim().toLowerCase();
+  const userEmail = String(user.email || '').trim().toLowerCase();
+  if (allowlist.length > 0 && ((userId && allowlist.includes(userId)) || (userEmail && allowlist.includes(userEmail)))) {
     return true;
   }
-
-  if (raw === 'admin_only' || raw === 'staging' || raw === 'allowlist') {
-    if (!user) return false;
-    const role = String(user.role || '').toUpperCase();
-    if (role === 'SUPER_ADMIN') return true;
-    const allowlist = parseCommunityAllowlist();
-    const userId = String(user.id || '').trim().toLowerCase();
-    const userEmail = String(user.email || '').trim().toLowerCase();
-    if (allowlist.length > 0 && ((userId && allowlist.includes(userId)) || (userEmail && allowlist.includes(userEmail)))) {
-      return true;
-    }
-    return false;
-  }
-
-  // Default when env is unset: disabled unless Super Admin explicitly turned on runtimeConfig.enabled === true
-  if (runtimeConfig && runtimeConfig.enabled === true) {
-    return true;
-  }
-
   return false;
 };
 
-const getCommunityFlagStatus = (user = null, runtimeConfig = null) => ({
+const getCommunityFlagStatus = (user = null, runtimeConfig = null, membership = null) => ({
   envMode: getCommunityEnvMode(),
-  runtimeEnabled: Boolean(runtimeConfig?.enabled === true),
-  enabled: isCommunityEnabled(user, runtimeConfig),
+  rolloutMode: resolveEffectiveCommunityRolloutMode(runtimeConfig),
+  runtimeEnabled: resolveEffectiveCommunityRolloutMode(runtimeConfig) !== 'OFF',
+  enabled: isCommunityEnabled(user, runtimeConfig, membership),
   allowlistCount: parseCommunityAllowlist().length,
 });
 
@@ -228,8 +262,11 @@ module.exports = {
   isCohortDiscussionsEnabled,
   getCohortDiscussionsFlagStatus,
   requireCohortDiscussionsEnabled,
+  COMMUNITY_ROLLOUT_MODES,
   parseCommunityAllowlist,
+  normalizeCommunityRolloutMode,
   getCommunityEnvMode,
+  resolveEffectiveCommunityRolloutMode,
   isCommunityEnabled,
   getCommunityFlagStatus,
 };

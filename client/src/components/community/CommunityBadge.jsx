@@ -21,9 +21,12 @@ const SingleBadge = ({ badge }) => {
   }
   if (badge.type === 'MENTOR') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 shrink-0">
+      <span
+        title="Active approved mentor account — does not imply guaranteed results or financial advice"
+        className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 shrink-0"
+      >
         <Award size={11} aria-hidden="true" />
-        Mentor
+        Verified Mentor
       </span>
     );
   }

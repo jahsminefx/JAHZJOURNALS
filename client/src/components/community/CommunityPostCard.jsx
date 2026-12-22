@@ -4,17 +4,29 @@ import {
   MessageSquare,
   Pin,
   Lock,
+  Unlock,
   Flag,
   Pencil,
   Trash2,
   Ban,
   ShieldAlert,
   EyeOff,
+  Bookmark,
+  Bell,
+  BellOff,
+  Clock,
+  ShieldCheck,
 } from 'lucide-react';
 import CommunityAvatar from './CommunityAvatar';
 import CommunityBadge from './CommunityBadge';
 import CommunityText from './CommunityText';
-import { REACTION_LIST, formatRelativeTime } from './communityConstants';
+import CommunityStructuredCard from './CommunityStructuredCard';
+import {
+  REACTION_LIST,
+  formatRelativeTime,
+  getDiscussionTypeMeta,
+  NEW_MEMBER_REVIEW_EXPLANATION,
+} from './communityConstants';
 
 const CommunityPostCard = ({
   post,
@@ -22,6 +34,9 @@ const CommunityPostCard = ({
   isModerator = false,
   onOpen,
   onReact,
+  onFollow,
+  onSave,
+  onToggleLock,
   onEdit,
   onDelete,
   onReport,
@@ -31,7 +46,10 @@ const CommunityPostCard = ({
 }) => {
   const isRemoved = post.status === 'REMOVED' || post.status === 'HIDDEN';
   const isDeleted = post.status === 'DELETED';
+  const isPending = post.status === 'PENDING_REVIEW';
+  const isRejected = post.status === 'REJECTED';
   const author = post.author || { displayName: 'Member', username: null, avatarUrl: null, badge: null };
+  const typeMeta = getDiscussionTypeMeta(post.discussionType);
 
   return (
     <article
@@ -95,16 +113,37 @@ const CommunityPostCard = ({
 
         {/* Status pills */}
         <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+          {post.isOfficial && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+              <ShieldCheck size={10} />
+              Official
+            </span>
+          )}
+          <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${typeMeta.tone}`}>
+            {typeMeta.shortLabel}
+          </span>
           {post.isPinned && (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
               <Pin size={10} />
               Pinned
             </span>
           )}
+          {isPending && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+              <Clock size={10} />
+              Pending review
+            </span>
+          )}
+          {isRejected && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/35 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+              <EyeOff size={10} />
+              Not approved
+            </span>
+          )}
           {post.isLocked && (
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
               <Lock size={10} />
-              Locked
+              {post.lockedByModerator ? 'Locked by mod' : 'Locked'}
             </span>
           )}
           {isRemoved && (
@@ -116,6 +155,17 @@ const CommunityPostCard = ({
         </div>
       </div>
 
+      {isPending && post.isOwn && (
+        <div className="mt-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
+          <strong>Pending review:</strong> {NEW_MEMBER_REVIEW_EXPLANATION} Only you and moderators can see this until approved.
+        </div>
+      )}
+      {isRejected && post.isOwn && (
+        <div className="mt-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-800 dark:text-rose-200">
+          <strong>Not approved during review.</strong> {post.reviewReason ? `Reason: ${post.reviewReason}` : 'Please review Community Guidelines before reposting.'}
+        </div>
+      )}
+
       {/* Title & Body */}
       <div className="mt-3">
         <h3 className="text-base font-bold text-foreground break-words">
@@ -126,6 +176,11 @@ const CommunityPostCard = ({
           className={`mt-1.5 text-sm ${
             isRemoved || isDeleted ? 'italic text-muted' : 'text-foreground/90'
           } ${compact ? 'line-clamp-4' : ''}`}
+        />
+        <CommunityStructuredCard
+          discussionType={post.discussionType}
+          structuredData={post.structuredData}
+          reflectionCard={post.reflectionCard}
         />
         {isModerator && post.moderationNote && (
           <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
@@ -181,6 +236,48 @@ const CommunityPostCard = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
+            {post.status === 'PUBLISHED' && onFollow && (
+              <button
+                type="button"
+                onClick={() => onFollow(post)}
+                aria-label={post.isFollowing ? 'Unfollow discussion' : 'Follow discussion'}
+                title={post.isFollowing ? 'Unfollow discussion' : 'Follow discussion'}
+                className={`min-h-[34px] inline-flex items-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition ${
+                  post.isFollowing
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'text-muted hover:text-foreground hover:bg-surface-muted'
+                }`}
+              >
+                {post.isFollowing ? <BellOff size={13} /> : <Bell size={13} />}
+                <span className="hidden sm:inline">{post.isFollowing ? 'Following' : 'Follow'}</span>
+              </button>
+            )}
+            {post.status === 'PUBLISHED' && onSave && (
+              <button
+                type="button"
+                onClick={() => onSave(post)}
+                aria-label={post.isSaved ? 'Remove saved discussion' : 'Save discussion'}
+                title={post.isSaved ? 'Saved' : 'Save discussion'}
+                className={`min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg transition ${
+                  post.isSaved
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : 'text-muted hover:text-foreground hover:bg-surface-muted'
+                }`}
+              >
+                <Bookmark size={14} fill={post.isSaved ? 'currentColor' : 'none'} />
+              </button>
+            )}
+            {post.canLock && onToggleLock && (
+              <button
+                type="button"
+                onClick={() => onToggleLock(post)}
+                aria-label={post.lockedByAuthor ? 'Unlock discussion' : 'Lock discussion'}
+                title={post.lockedByAuthor ? 'Unlock replies' : 'Lock replies'}
+                className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-muted hover:text-amber-600 hover:bg-amber-500/10 transition"
+              >
+                {post.lockedByAuthor ? <Unlock size={14} /> : <Lock size={14} />}
+              </button>
+            )}
             {post.canEdit && onEdit && (
               <button
                 type="button"

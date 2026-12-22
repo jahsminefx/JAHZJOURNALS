@@ -34,6 +34,9 @@ const CommunityThreadPanel = ({
   onRequireIdentity,
   onReport,
   onBlock,
+  onFollowPost,
+  onSavePost,
+  onToggleLockPost,
   onModeratePost,
   onModerateReply,
   onPostUpdated,
@@ -217,10 +220,12 @@ const CommunityThreadPanel = ({
         setReplies((prev) =>
           prev.some((r) => r.id === data.reply.id) ? prev : [...prev, data.reply]
         );
-        setPost((prev) => (prev ? { ...prev, replyCount: (prev.replyCount || 0) + 1 } : prev));
+        if (!data.pendingReview) {
+          setPost((prev) => (prev ? { ...prev, replyCount: (prev.replyCount || 0) + 1 } : prev));
+        }
         setParentReply(null);
         setReplyText('');
-        toast.success('Reply posted.');
+        toast.success(data.pendingReview ? 'Reply submitted for review.' : 'Reply posted.');
       }
     } catch (err) {
       const code = err.response?.data?.error;
@@ -283,6 +288,9 @@ const CommunityThreadPanel = ({
             post={post}
             isModerator={Boolean(meState?.isModerator)}
             onReact={handleReactPost}
+            onFollow={onFollowPost ? (p) => onFollowPost(p).then((res) => res && setPost((prev) => (prev ? { ...prev, isFollowing: res.isFollowing, followCount: res.followCount } : prev))) : undefined}
+            onSave={onSavePost ? (p) => onSavePost(p).then((res) => res && setPost((prev) => (prev ? { ...prev, isSaved: res.isSaved } : prev))) : undefined}
+            onToggleLock={onToggleLockPost ? (p) => onToggleLockPost(p).then((res) => res && setPost((prev) => (prev ? { ...prev, isLocked: res.isLocked, lockedByAuthor: res.lockedByAuthor } : prev))) : undefined}
             onEdit={onEditPost}
             onDelete={onDeletePost}
             onReport={onReport}
@@ -358,6 +366,16 @@ const CommunityThreadPanel = ({
                         <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-300 shrink-0">
                           <EyeOff size={10} />
                           {reply.moderationLabel || 'Removed'}
+                        </span>
+                      )}
+                      {reply.status === 'PENDING_REVIEW' && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                          Pending review
+                        </span>
+                      )}
+                      {reply.status === 'REJECTED' && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300 shrink-0">
+                          Not approved
                         </span>
                       )}
                     </div>

@@ -190,6 +190,11 @@ const notifyModerationAction = async ({
       HIDE_REPLY: { title: 'Reply hidden by moderation', msg: 'One of your Community replies was hidden by moderation.' },
       REMOVE_REPLY: { title: 'Reply removed by moderation', msg: 'One of your Community replies was removed for violating Community Guidelines.' },
       RESTORE_REPLY: { title: 'Reply restored', msg: 'One of your Community replies has been restored.' },
+      APPROVE_POST: { title: 'Discussion approved', msg: 'Your discussion passed review and is now live in the Community.' },
+      REJECT_POST: { title: 'Discussion not approved', msg: 'Your discussion was not approved during review.' },
+      APPROVE_REPLY: { title: 'Reply approved', msg: 'Your reply passed review and is now visible in the discussion.' },
+      REJECT_REPLY: { title: 'Reply not approved', msg: 'Your reply was not approved during review.' },
+      UNLOCK_POST: { title: 'Discussion unlocked', msg: 'Moderators unlocked replies on one of your Community discussions.' },
       MUTE_MEMBER: { title: 'Community mute applied', msg: 'Your ability to post in Community is temporarily muted. You can still browse discussions.' },
       UNMUTE_MEMBER: { title: 'Community mute lifted', msg: 'Your Community mute has been lifted. You can participate again.' },
       SUSPEND_MEMBER: { title: 'Community access suspended', msg: 'Your Community access has been temporarily suspended. Contact Support if you wish to appeal.' },
@@ -265,11 +270,105 @@ const notifyReporterResolution = async ({ reportId, reporterId, decision }) => {
   }
 };
 
+/**
+ * Notifies users following a discussion when a new reply is published.
+ * Never notifies author of reply, post author (already gets reply notification),
+ * explicitly @mentioned users, muted channels, or blocked users.
+ */
+const notifyFollowedDiscussionReply = async ({
+  post,
+  reply,
+  actorId,
+  actorDisplayName,
+  channelSlug,
+  excludeUserIds = [],
+}) => {
+  try {
+    if (!post?.id || !reply?.id) return [];
+    const followers = await prisma.communityPostFollow.findMany({
+      where: { postId: post.id },
+      select: { userId: true },
+    });
+    const excluded = new Set([actorId, post.authorId, ...excludeUserIds].filter(Boolean));
+    const uniqueTargets = Array.from(new Set(followers.map((f) => f.userId))).filter((id) => !excluded.has(id));
+    const results = [];
+
+    for (const recipientId of uniqueTargets) {
+      try {
+        const allowed = await canNotifyRecipient({
+          recipientId,
+          senderId: actorId,
+          channelId: post.channelId,
+          subKey: 'replies',
+        });
+        if (!allowed) continue;
+
+        const preview = String(reply.body || '').slice(0, 100);
+        const res = await dispatchToUser({
+          userId: recipientId,
+          type: 'COMMUNITY_FOLLOW_REPLY',
+          preferenceCategory: NOTIFICATION_CATEGORIES.COMMUNITY,
+          category: 'INFO',
+          title: `New reply in a followed discussion`,
+          message: `${actorDisplayName} replied in "${String(post.title || '').slice(0, 65)}": ${preview}`,
+          pushTitle: 'Followed discussion update',
+          pushPreview: `${actorDisplayName} replied in a discussion you follow.`,
+          actionUrl: `/community/${channelSlug}?post=${post.id}`,
+          actorId,
+          eventType: 'COMMUNITY_FOLLOWED_POST_REPLY',
+          targetRecordId: reply.id,
+          channels: ['IN_APP', 'PUSH'],
+          idempotencyKey: `community_follow_reply_${reply.id}_${recipientId}`,
+          cooldownMinutes: 0,
+          maxDailyForType: 30,
+          metadata: {
+            channelSlug,
+            postId: post.id,
+            replyId: reply.id,
+          },
+        });
+        results.push(res);
+      } catch (err) {
+        console.warn('[Community Notification] follower notify error:', err?.message);
+      }
+    }
+    return results;
+  } catch (err) {
+    console.warn('[Community Notification] follow lookup error:', err?.message);
+    return [];
+  }
+};
+
+/**
+ * Notifies a member about the review outcome of a pending beta contribution.
+ */
+const notifyReviewOutcome = async ({
+  targetUserId,
+  targetType,
+  decision,
+  reason = null,
+  channelSlug = null,
+  postId = null,
+  actionId,
+}) => {
+  const actionType = `${decision}_${targetType}`;
+  return notifyModerationAction({
+    targetUserId,
+    actionType,
+    reason,
+    channelSlug,
+    postId,
+    actionId,
+  });
+};
+
 module.exports = {
   isChannelMutedForUser,
   canNotifyRecipient,
   notifyPostReply,
   notifyMentions,
+  notifyFollowedDiscussionReply,
   notifyModerationAction,
+  notifyReviewOutcome,
   notifyReporterResolution,
 };

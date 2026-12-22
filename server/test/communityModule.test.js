@@ -138,6 +138,17 @@ test.describe('JAHZJOURNALS Community — Unit, Security, RBAC & Integration Sui
     adminNoMod = await makeUser({ label: 'Admin', role: 'ADMIN', name: 'Admin NoMod' });
     supportUser = await makeUser({ label: 'Support', role: 'SUPPORT', name: 'Support Sam' });
     superAdmin = await makeUser({ label: 'SuperAdmin', role: 'SUPER_ADMIN', name: 'Super Admin' });
+
+    // Mark baseline members as graduated so existing operational tests verify post-review behavior
+    // (the first-2-contributions review queue & graduation flow is covered in communityForumUpgrade.test.js)
+    await prisma.communityMembership.createMany({
+      data: [
+        { userId: traderA.id, approvedContributionsCount: 5 },
+        { userId: traderB.id, approvedContributionsCount: 5 },
+        { userId: mentorActive.id, approvedContributionsCount: 5 },
+      ],
+      skipDuplicates: true,
+    });
   });
 
   test.after(async () => {

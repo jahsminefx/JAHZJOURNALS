@@ -1,12 +1,18 @@
 const prisma = require('../../config/prisma');
-const { isCommunityEnabled, getCommunityFlagStatus } = require('../../config/featureFlags');
+const {
+  isCommunityEnabled,
+  getCommunityFlagStatus,
+  normalizeCommunityRolloutMode,
+} = require('../../config/featureFlags');
 
 const COMMUNITY_SETTINGS_KEY = 'COMMUNITY_SETTINGS';
 
 const DEFAULT_COMMUNITY_SETTINGS = {
   enabled: false,
+  rolloutMode: 'OFF', // OFF | ADMIN_ONLY | ALLOWLIST_BETA | ALL_VERIFIED_USERS
   moderationVisibility: 'MOD_AND_ADMIN', // MOD_AND_ADMIN | SUPER_ADMIN_ONLY
   newAccountCooldownHours: 0,
+  newMemberReviewThreshold: 2,
   editWindowMinutes: 15,
   maxPostsPerHour: 10,
   maxRepliesPerHour: 30,
@@ -83,14 +89,22 @@ const getCommunityRuntimeSettings = async ({ forceRefresh = false } = {}) => {
       where: { key: COMMUNITY_SETTINGS_KEY },
     });
     const raw = row && row.value && typeof row.value === 'object' ? row.value : {};
+    const normalizedRollout =
+      normalizeCommunityRolloutMode(raw.rolloutMode) ||
+      (raw.enabled === true ? 'ALL_VERIFIED_USERS' : 'OFF');
     cachedSettings = {
-      enabled: raw.enabled === true,
+      enabled: raw.enabled === true || normalizedRollout === 'ALL_VERIFIED_USERS',
+      rolloutMode: normalizedRollout,
       moderationVisibility:
         raw.moderationVisibility === 'SUPER_ADMIN_ONLY' ? 'SUPER_ADMIN_ONLY' : 'MOD_AND_ADMIN',
       newAccountCooldownHours:
         Number.isInteger(Number(raw.newAccountCooldownHours)) && Number(raw.newAccountCooldownHours) >= 0
           ? Number(raw.newAccountCooldownHours)
           : 0,
+      newMemberReviewThreshold:
+        Number.isInteger(Number(raw.newMemberReviewThreshold)) && Number(raw.newMemberReviewThreshold) >= 0
+          ? Math.min(5, Number(raw.newMemberReviewThreshold))
+          : 2,
       editWindowMinutes:
         Number.isInteger(Number(raw.editWindowMinutes)) && Number(raw.editWindowMinutes) >= 5
           ? Math.min(120, Number(raw.editWindowMinutes))
@@ -119,6 +133,14 @@ const saveCommunityRuntimeSettings = async (updates, updatedBy) => {
     ...current,
     ...updates,
   };
+  if (updates.rolloutMode !== undefined) {
+    const mode = normalizeCommunityRolloutMode(updates.rolloutMode) || 'OFF';
+    next.rolloutMode = mode;
+    next.enabled = mode === 'ALL_VERIFIED_USERS';
+  } else if (updates.enabled !== undefined) {
+    next.enabled = Boolean(updates.enabled);
+    next.rolloutMode = next.enabled ? 'ALL_VERIFIED_USERS' : 'OFF';
+  }
 
   await prisma.systemConfig.upsert({
     where: { key: COMMUNITY_SETTINGS_KEY },
@@ -137,9 +159,25 @@ const saveCommunityRuntimeSettings = async (updates, updatedBy) => {
   return next;
 };
 
+const loadUserCommunityMembership = async (user) => {
+  if (!user?.id) return null;
+  if (user.communityMembership) return user.communityMembership;
+  try {
+    return await prisma.communityMembership.findUnique({
+      where: { userId: user.id },
+      select: { communityRole: true, isBetaAllowlisted: true, accessStatus: true },
+    });
+  } catch {
+    return null;
+  }
+};
+
 const getEffectiveCommunityStatus = async (user = null) => {
-  const runtime = await getCommunityRuntimeSettings();
-  const flag = getCommunityFlagStatus(user, runtime);
+  const [runtime, membership] = await Promise.all([
+    getCommunityRuntimeSettings(),
+    loadUserCommunityMembership(user),
+  ]);
+  const flag = getCommunityFlagStatus(user, runtime, membership);
   return {
     ...flag,
     settings: runtime,
@@ -147,8 +185,11 @@ const getEffectiveCommunityStatus = async (user = null) => {
 };
 
 const isCommunityEnabledForUser = async (user = null) => {
-  const runtime = await getCommunityRuntimeSettings();
-  return isCommunityEnabled(user, runtime);
+  const [runtime, membership] = await Promise.all([
+    getCommunityRuntimeSettings(),
+    loadUserCommunityMembership(user),
+  ]);
+  return isCommunityEnabled(user, runtime, membership);
 };
 
 /**

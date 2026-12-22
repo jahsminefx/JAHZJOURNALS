@@ -16,23 +16,37 @@ const {
   disconnectUserStreams,
 } = require('../services/community/communityRealtimeService');
 const {
+  notifyPostReply,
+  notifyMentions,
+  notifyFollowedDiscussionReply,
   notifyModerationAction,
+  notifyReviewOutcome,
   notifyReporterResolution,
 } = require('../services/community/communityNotificationService');
 const {
   uuidParamSchema,
   moderationActionSchema,
+  reviewQueueDecisionSchema,
   resolveReportSchema,
   memberModerationSchema,
   moderatorAssignmentSchema,
   createChannelSchema,
   updateChannelSchema,
+  reorderChannelsSchema,
+  betaAllowlistAddSchema,
   updateCommunitySettingsSchema,
   adminReportsQuerySchema,
   adminAuditQuerySchema,
   adminMembersQuerySchema,
+  computeContentHash,
 } = require('../validation/communitySchemas');
-const { COMMUNITY_AUTHOR_SELECT, sendError, parseOrThrow } = require('./communityController');
+const {
+  COMMUNITY_AUTHOR_SELECT,
+  serializePostDto,
+  serializeReplyDto,
+  sendError,
+  parseOrThrow,
+} = require('./communityController');
 
 const getClientIp = (req) =>
   req.ip || req.headers?.['x-forwarded-for']?.split(',')[0]?.trim() || null;
@@ -42,23 +56,74 @@ const getModerationOverview = async (req, res) => {
     const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
     assertCanModerate(viewer, { requireQueueVisibility: true });
 
-    const [openReports, hiddenPosts, removedPosts, activeMutes, suspendedUsers, bannedUsers, totalPosts, activeChannels] =
-      await Promise.all([
-        prisma.communityReport.count({ where: { status: 'OPEN' } }),
-        prisma.communityPost.count({ where: { status: 'HIDDEN' } }),
-        prisma.communityPost.count({ where: { status: 'REMOVED' } }),
-        prisma.communityMute.count({
-          where: { isActive: true, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
-        }),
-        prisma.communityMembership.count({ where: { accessStatus: 'SUSPENDED' } }),
-        prisma.communityMembership.count({ where: { accessStatus: 'BANNED' } }),
-        prisma.communityPost.count({ where: { status: 'PUBLISHED' } }),
-        prisma.communityChannel.count({ where: { isActive: true } }),
-      ]);
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const [
+      openReports,
+      totalReports7d,
+      pendingReviewPosts,
+      pendingReviewReplies,
+      hiddenPosts,
+      removedPosts,
+      activeMutes,
+      suspendedUsers,
+      bannedUsers,
+      totalPosts,
+      activeChannels,
+      activeBetaMembers,
+      notificationDeliveryFailures,
+      resolvedReportsSample,
+    ] = await Promise.all([
+      prisma.communityReport.count({ where: { status: 'OPEN' } }),
+      prisma.communityReport.count({ where: { createdAt: { gte: sevenDaysAgo } } }),
+      prisma.communityPost.count({ where: { status: 'PENDING_REVIEW' } }),
+      prisma.communityReply.count({ where: { status: 'PENDING_REVIEW' } }),
+      prisma.communityPost.count({ where: { status: 'HIDDEN' } }),
+      prisma.communityPost.count({ where: { status: 'REMOVED' } }),
+      prisma.communityMute.count({
+        where: { isActive: true, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+      }),
+      prisma.communityMembership.count({ where: { accessStatus: 'SUSPENDED' } }),
+      prisma.communityMembership.count({ where: { accessStatus: 'BANNED' } }),
+      prisma.communityPost.count({ where: { status: 'PUBLISHED' } }),
+      prisma.communityChannel.count({ where: { isActive: true } }),
+      prisma.communityMembership.count({
+        where: {
+          OR: [{ isBetaAllowlisted: true }, { communityRole: 'MODERATOR' }],
+        },
+      }),
+      prisma.notificationDeliveryAttempt.count({
+        where: {
+          status: 'FAILED',
+          createdAt: { gte: sevenDaysAgo },
+          notification: {
+            type: { startsWith: 'COMMUNITY_' },
+          },
+        },
+      }).catch(() => 0),
+      prisma.communityReport.findMany({
+        where: { resolvedAt: { not: null } },
+        select: { createdAt: true, resolvedAt: true },
+        orderBy: { resolvedAt: 'desc' },
+        take: 50,
+      }),
+    ]);
+
+    let avgModerationTurnaroundMinutes = null;
+    if (resolvedReportsSample.length > 0) {
+      const totalMins = resolvedReportsSample.reduce((sum, r) => {
+        const diff = (new Date(r.resolvedAt).getTime() - new Date(r.createdAt).getTime()) / 60000;
+        return sum + Math.max(0, diff);
+      }, 0);
+      avgModerationTurnaroundMinutes = Math.round(totalMins / resolvedReportsSample.length);
+    }
 
     return res.json({
       stats: {
         openReports,
+        totalReports7d,
+        pendingReviewPosts,
+        pendingReviewReplies,
+        pendingReviewCount: pendingReviewPosts + pendingReviewReplies,
         hiddenPosts,
         removedPosts,
         activeMutes,
@@ -66,6 +131,9 @@ const getModerationOverview = async (req, res) => {
         bannedUsers,
         totalPosts,
         activeChannels,
+        activeBetaMembers,
+        avgModerationTurnaroundMinutes,
+        notificationDeliveryFailures,
       },
       viewer: {
         isSuperAdmin: viewer.isSuperAdmin,
@@ -75,6 +143,315 @@ const getModerationOverview = async (req, res) => {
     });
   } catch (err) {
     return sendError(res, err, 'Failed to load moderation overview.');
+  }
+};
+
+const listReviewQueue = async (req, res) => {
+  try {
+    const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
+    assertCanModerate(viewer, { requireQueueVisibility: true });
+
+    const [pendingPosts, pendingReplies] = await Promise.all([
+      prisma.communityPost.findMany({
+        where: { status: 'PENDING_REVIEW' },
+        orderBy: [{ reviewSubmittedAt: 'asc' }, { createdAt: 'asc' }],
+        take: 50,
+        include: {
+          channel: { select: { slug: true, name: true } },
+          author: { select: COMMUNITY_AUTHOR_SELECT },
+        },
+      }),
+      prisma.communityReply.findMany({
+        where: { status: 'PENDING_REVIEW' },
+        orderBy: [{ reviewSubmittedAt: 'asc' }, { createdAt: 'asc' }],
+        take: 50,
+        include: {
+          post: { select: { id: true, title: true, channel: { select: { slug: true, name: true } } } },
+          author: { select: COMMUNITY_AUTHOR_SELECT },
+        },
+      }),
+    ]);
+
+    const items = [
+      ...pendingPosts.map((p) => ({
+        targetType: 'POST',
+        id: p.id,
+        channelSlug: p.channel?.slug || null,
+        channelName: p.channel?.name || null,
+        discussionType: p.discussionType,
+        title: p.title,
+        body: p.body,
+        structuredData: p.structuredData || null,
+        reflectionCard: p.reflectionCard || null,
+        author: serializePublicAuthor(p.author),
+        submittedAt: p.reviewSubmittedAt || p.createdAt,
+      })),
+      ...pendingReplies.map((r) => ({
+        targetType: 'REPLY',
+        id: r.id,
+        postId: r.post?.id || null,
+        postTitle: r.post?.title || null,
+        channelSlug: r.post?.channel?.slug || null,
+        channelName: r.post?.channel?.name || null,
+        body: r.body,
+        author: serializePublicAuthor(r.author),
+        submittedAt: r.reviewSubmittedAt || r.createdAt,
+      })),
+    ].sort((a, b) => new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime());
+
+    return res.json({ items, total: items.length });
+  } catch (err) {
+    return sendError(res, err, 'Failed to load review queue.');
+  }
+};
+
+const decidePendingContribution = async (req, res) => {
+  try {
+    const rawType = String(req.params.targetType || '').toUpperCase();
+    if (!['POST', 'REPLY'].includes(rawType)) {
+      return res.status(400).json({ error: 'INVALID_TARGET_TYPE', message: 'Target must be POST or REPLY.' });
+    }
+    const { id } = parseOrThrow(uuidParamSchema, { id: req.params.id });
+    const { action, reason, internalNote } = parseOrThrow(reviewQueueDecisionSchema, req.body);
+    const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
+    assertCanModerate(viewer, { requireQueueVisibility: true });
+
+    const now = new Date();
+    const nextStatus = action === 'APPROVE' ? 'PUBLISHED' : action === 'HIDE' ? 'HIDDEN' : 'REJECTED';
+    const actionType = `${action}_${rawType}`;
+
+    if (rawType === 'POST') {
+      const post = await prisma.communityPost.findUnique({
+        where: { id },
+        include: {
+          channel: { select: { id: true, slug: true, name: true, isActive: true } },
+          author: { select: COMMUNITY_AUTHOR_SELECT },
+        },
+      });
+      if (!post || post.status !== 'PENDING_REVIEW') {
+        return res.status(404).json({ error: 'NOT_FOUND', message: 'Pending discussion not found.' });
+      }
+
+      const { updated, modAction } = await prisma.$transaction(async (tx) => {
+        const u = await tx.communityPost.update({
+          where: { id: post.id },
+          data: {
+            status: nextStatus,
+            reviewedAt: now,
+            reviewedById: viewer.userId,
+            reviewReason: reason || null,
+            ...(action === 'HIDE'
+              ? { moderationLabel: 'Hidden by moderation', moderatedAt: now, moderatedById: viewer.userId }
+              : { moderationLabel: null }),
+            ...(internalNote !== undefined ? { moderationNote: internalNote } : {}),
+          },
+          include: {
+            channel: { select: { slug: true, name: true, isActive: true } },
+            author: { select: COMMUNITY_AUTHOR_SELECT },
+          },
+        });
+
+        if (action === 'APPROVE') {
+          await tx.communityChannel.update({
+            where: { id: post.channelId },
+            data: { postCount: { increment: 1 }, lastPostAt: now },
+          });
+          if (post.authorId) {
+            await tx.communityMembership.upsert({
+              where: { userId: post.authorId },
+              update: { approvedContributionsCount: { increment: 1 } },
+              create: { userId: post.authorId, approvedContributionsCount: 1 },
+            });
+          }
+        }
+
+        const ma = await tx.communityModerationAction.create({
+          data: {
+            actorId: viewer.userId,
+            actorRole: viewer.isSuperAdmin ? 'SUPER_ADMIN' : 'MODERATOR',
+            actionType,
+            targetType: 'POST',
+            targetId: post.id,
+            targetUserId: post.authorId || null,
+            reason: reason || null,
+            internalNote: internalNote || null,
+            metadata: { channelSlug: post.channel.slug, reviewDecision: action },
+          },
+        });
+        return { updated: u, modAction: ma };
+      });
+
+      await logAudit({
+        adminId: viewer.userId,
+        action: `COMMUNITY_${actionType}`,
+        resource: 'CommunityPost',
+        resourceId: post.id,
+        oldValue: { status: 'PENDING_REVIEW' },
+        newValue: { status: nextStatus, reason },
+        ipAddress: getClientIp(req),
+      });
+
+      if (post.authorId) {
+        notifyReviewOutcome({
+          targetUserId: post.authorId,
+          targetType: 'POST',
+          decision: action === 'HIDE' ? 'REJECT' : action,
+          reason,
+          channelSlug: post.channel.slug,
+          postId: post.id,
+          actionId: modAction.id,
+        }).catch(() => {});
+      }
+
+      if (action === 'APPROVE') {
+        const dto = serializePostDto(updated, viewer, {}, []);
+        if (Array.isArray(post.mentionedUserIds) && post.mentionedUserIds.length > 0) {
+          notifyMentions({
+            mentionedUserIds: post.mentionedUserIds,
+            actorId: post.authorId,
+            actorDisplayName: dto.author.displayName,
+            channelId: post.channelId,
+            channelSlug: post.channel.slug,
+            postId: post.id,
+            postTitle: post.title,
+            snippet: post.body,
+          }).catch(() => {});
+        }
+        broadcastCommunityEvent(
+          'post_created',
+          { channelSlug: post.channel.slug, post: dto },
+          { channelSlug: post.channel.slug, authorId: post.authorId }
+        );
+      }
+
+      return res.json({ status: nextStatus, postId: post.id, message: `Discussion ${action.toLowerCase()}d.` });
+    }
+
+    // REPLY decision
+    const reply = await prisma.communityReply.findUnique({
+      where: { id },
+      include: {
+        post: { include: { channel: { select: { id: true, slug: true } } } },
+        author: { select: COMMUNITY_AUTHOR_SELECT },
+      },
+    });
+    if (!reply || reply.status !== 'PENDING_REVIEW') {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Pending reply not found.' });
+    }
+
+    const { updated, modAction } = await prisma.$transaction(async (tx) => {
+      const u = await tx.communityReply.update({
+        where: { id: reply.id },
+        data: {
+          status: nextStatus,
+          reviewedAt: now,
+          reviewedById: viewer.userId,
+          reviewReason: reason || null,
+          ...(action === 'HIDE'
+            ? { moderationLabel: 'Hidden by moderation', moderatedAt: now, moderatedById: viewer.userId }
+            : { moderationLabel: null }),
+          ...(internalNote !== undefined ? { moderationNote: internalNote } : {}),
+        },
+        include: { author: { select: COMMUNITY_AUTHOR_SELECT } },
+      });
+
+      if (action === 'APPROVE') {
+        await tx.communityPost.update({
+          where: { id: reply.postId },
+          data: { replyCount: { increment: 1 } },
+        });
+        if (reply.authorId) {
+          await tx.communityMembership.upsert({
+            where: { userId: reply.authorId },
+            update: { approvedContributionsCount: { increment: 1 } },
+            create: { userId: reply.authorId, approvedContributionsCount: 1 },
+          });
+        }
+      }
+
+      const ma = await tx.communityModerationAction.create({
+        data: {
+          actorId: viewer.userId,
+          actorRole: viewer.isSuperAdmin ? 'SUPER_ADMIN' : 'MODERATOR',
+          actionType,
+          targetType: 'REPLY',
+          targetId: reply.id,
+          targetUserId: reply.authorId || null,
+          reason: reason || null,
+          internalNote: internalNote || null,
+          metadata: { postId: reply.postId, reviewDecision: action },
+        },
+      });
+      return { updated: u, modAction: ma };
+    });
+
+    await logAudit({
+      adminId: viewer.userId,
+      action: `COMMUNITY_${actionType}`,
+      resource: 'CommunityReply',
+      resourceId: reply.id,
+      oldValue: { status: 'PENDING_REVIEW' },
+      newValue: { status: nextStatus, reason },
+      ipAddress: getClientIp(req),
+    });
+
+    if (reply.authorId) {
+      notifyReviewOutcome({
+        targetUserId: reply.authorId,
+        targetType: 'REPLY',
+        decision: action === 'HIDE' ? 'REJECT' : action,
+        reason,
+        channelSlug: reply.post.channel.slug,
+        postId: reply.postId,
+        actionId: modAction.id,
+      }).catch(() => {});
+    }
+
+    if (action === 'APPROVE') {
+      const dto = serializeReplyDto(updated, viewer, reply.post, {}, []);
+      const excludedIds = [];
+      if (reply.post.authorId && reply.post.authorId !== reply.authorId) {
+        excludedIds.push(reply.post.authorId);
+        notifyPostReply({
+          post: reply.post,
+          reply: updated,
+          actorId: reply.authorId,
+          actorDisplayName: dto.author.displayName,
+          channelSlug: reply.post.channel.slug,
+        }).catch(() => {});
+      }
+      if (Array.isArray(reply.mentionedUserIds) && reply.mentionedUserIds.length > 0) {
+        notifyMentions({
+          mentionedUserIds: reply.mentionedUserIds,
+          excludeUserIds: excludedIds,
+          actorId: reply.authorId,
+          actorDisplayName: dto.author.displayName,
+          channelId: reply.channelId,
+          channelSlug: reply.post.channel.slug,
+          postId: reply.postId,
+          replyId: reply.id,
+          postTitle: reply.post.title,
+          snippet: reply.body,
+        }).catch(() => {});
+      }
+      notifyFollowedDiscussionReply({
+        post: reply.post,
+        reply: updated,
+        actorId: reply.authorId,
+        actorDisplayName: dto.author.displayName,
+        channelSlug: reply.post.channel.slug,
+        excludeUserIds: [...excludedIds, ...(reply.mentionedUserIds || [])],
+      }).catch(() => {});
+      broadcastCommunityEvent(
+        'reply_created',
+        { channelSlug: reply.post.channel.slug, postId: reply.postId, reply: dto },
+        { channelSlug: reply.post.channel.slug, authorId: reply.authorId }
+      );
+    }
+
+    return res.json({ status: nextStatus, replyId: reply.id, message: `Reply ${action.toLowerCase()}d.` });
+  } catch (err) {
+    return sendError(res, err, 'Failed to process review decision.');
   }
 };
 
@@ -198,8 +575,11 @@ const moderatePost = async (req, res) => {
       if (post.status !== 'PUBLISHED' && post.status !== 'DELETED') countDelta = 1;
     } else if (action === 'LOCK') {
       updateData.isLocked = true;
+      updateData.lockedByModerator = true;
     } else if (action === 'UNLOCK') {
       updateData.isLocked = false;
+      updateData.lockedByModerator = false;
+      updateData.lockedByAuthor = false;
     } else if (action === 'PIN') {
       updateData.isPinned = true;
     } else if (action === 'UNPIN') {
@@ -998,7 +1378,14 @@ const updateAdminChannel = async (req, res) => {
 
     const channel = await prisma.communityChannel.update({
       where: { id },
-      data: parsed,
+      data: {
+        ...parsed,
+        ...(parsed.isActive === false
+          ? { archivedAt: new Date(), archivedById: viewer.userId, isLocked: true }
+          : parsed.isActive === true
+            ? { archivedAt: null, archivedById: null }
+            : {}),
+      },
     });
 
     await prisma.communityModerationAction.create({
@@ -1143,8 +1530,312 @@ const assignModeratorRole = async (req, res) => {
   }
 };
 
+const archiveAdminChannel = async (req, res) => {
+  try {
+    const { id } = parseOrThrow(uuidParamSchema, req.params);
+    const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
+    assertCanModerate(viewer, { requireSuperAdmin: true });
+
+    const existing = await prisma.communityChannel.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Channel not found.' });
+    }
+
+    // Never hard-delete channels containing discussions — archive safely & preserve read access
+    const channel = await prisma.communityChannel.update({
+      where: { id },
+      data: {
+        isActive: false,
+        isLocked: true,
+        archivedAt: new Date(),
+        archivedById: viewer.userId,
+      },
+    });
+
+    await prisma.communityModerationAction.create({
+      data: {
+        actorId: viewer.userId,
+        actorRole: 'SUPER_ADMIN',
+        actionType: 'ARCHIVE_CHANNEL',
+        targetType: 'CHANNEL',
+        targetId: channel.id,
+        metadata: { slug: channel.slug, preservedPosts: existing.postCount },
+      },
+    });
+    await logAudit({
+      adminId: viewer.userId,
+      action: 'COMMUNITY_ARCHIVE_CHANNEL',
+      resource: 'CommunityChannel',
+      resourceId: channel.id,
+      oldValue: { isActive: existing.isActive },
+      newValue: { isActive: false, archivedAt: channel.archivedAt },
+      ipAddress: getClientIp(req),
+    });
+
+    broadcastCommunityEvent('channel_updated', { channel });
+    return res.json({
+      channel,
+      message: existing.postCount > 0
+        ? 'Channel archived. Existing discussions remain preserved in read-only mode.'
+        : 'Channel archived.',
+    });
+  } catch (err) {
+    return sendError(res, err, 'Failed to archive channel.');
+  }
+};
+
+const reorderAdminChannels = async (req, res) => {
+  try {
+    const { order } = parseOrThrow(reorderChannelsSchema, req.body);
+    const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
+    assertCanModerate(viewer, { requireSuperAdmin: true });
+
+    await prisma.$transaction(
+      order.map((item) =>
+        prisma.communityChannel.update({
+          where: { id: item.id },
+          data: { sortOrder: item.sortOrder },
+        })
+      )
+    );
+
+    await logAudit({
+      adminId: viewer.userId,
+      action: 'COMMUNITY_REORDER_CHANNELS',
+      resource: 'CommunityChannel',
+      resourceId: 'bulk',
+      newValue: { order },
+      ipAddress: getClientIp(req),
+    });
+
+    const channels = await prisma.communityChannel.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+    broadcastCommunityEvent('channel_updated', { reordered: true });
+    return res.json({ channels, message: 'Channel order updated.' });
+  } catch (err) {
+    return sendError(res, err, 'Failed to reorder channels.');
+  }
+};
+
+const listBetaAllowlist = async (req, res) => {
+  try {
+    const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
+    assertCanModerate(viewer, { requireSuperAdmin: true });
+
+    const rows = await prisma.communityMembership.findMany({
+      where: { isBetaAllowlisted: true },
+      orderBy: { betaInvitedAt: 'desc' },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            emailVerified: true,
+            communityProfile: { select: { username: true } },
+          },
+        },
+      },
+    });
+
+    return res.json({
+      members: rows.map((r) => ({
+        userId: r.userId,
+        name: r.user?.name || 'Member',
+        email: r.user?.email || null,
+        username: r.user?.communityProfile?.username || null,
+        platformRole: r.user?.role || 'TRADER',
+        emailVerified: Boolean(r.user?.emailVerified),
+        communityRole: r.communityRole,
+        approvedContributionsCount: r.approvedContributionsCount,
+        betaInvitedAt: r.betaInvitedAt,
+      })),
+    });
+  } catch (err) {
+    return sendError(res, err, 'Failed to load beta allowlist.');
+  }
+};
+
+const addBetaAllowlistMember = async (req, res) => {
+  try {
+    const parsed = parseOrThrow(betaAllowlistAddSchema, req.body);
+    const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
+    assertCanModerate(viewer, { requireSuperAdmin: true });
+
+    const target = parsed.userId
+      ? await prisma.user.findUnique({
+          where: { id: parsed.userId },
+          select: { id: true, email: true, name: true, role: true, isDisabled: true, emailVerified: true },
+        })
+      : await prisma.user.findFirst({
+          where: { email: { equals: parsed.email.trim(), mode: 'insensitive' } },
+          select: { id: true, email: true, name: true, role: true, isDisabled: true, emailVerified: true },
+        });
+
+    if (!target || target.isDisabled) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'User account not found.' });
+    }
+
+    const now = new Date();
+    const membership = await prisma.communityMembership.upsert({
+      where: { userId: target.id },
+      update: {
+        isBetaAllowlisted: true,
+        betaInvitedAt: now,
+        betaInvitedById: viewer.userId,
+      },
+      create: {
+        userId: target.id,
+        isBetaAllowlisted: true,
+        betaInvitedAt: now,
+        betaInvitedById: viewer.userId,
+      },
+    });
+
+    await prisma.communityModerationAction.create({
+      data: {
+        actorId: viewer.userId,
+        actorRole: 'SUPER_ADMIN',
+        actionType: 'BETA_ALLOWLIST_ADD',
+        targetType: 'USER',
+        targetId: target.id,
+        targetUserId: target.id,
+        reason: parsed.reason || 'Added to invite-only Community beta.',
+      },
+    });
+    await logAudit({
+      adminId: viewer.userId,
+      action: 'COMMUNITY_BETA_ALLOWLIST_ADD',
+      resource: 'CommunityMembership',
+      resourceId: membership.id,
+      newValue: { userId: target.id, isBetaAllowlisted: true },
+      ipAddress: getClientIp(req),
+    });
+
+    return res.status(201).json({
+      member: {
+        userId: target.id,
+        name: target.name,
+        email: target.email,
+        emailVerified: Boolean(target.emailVerified),
+        betaInvitedAt: now,
+      },
+      message: 'Member added to Community beta allowlist (no broadcast sent).',
+    });
+  } catch (err) {
+    return sendError(res, err, 'Failed to add beta member.');
+  }
+};
+
+const removeBetaAllowlistMember = async (req, res) => {
+  try {
+    const { userId } = parseOrThrow(zUserIdParam(), req.params);
+    const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
+    assertCanModerate(viewer, { requireSuperAdmin: true });
+
+    const existing = await prisma.communityMembership.findUnique({ where: { userId } });
+    if (!existing) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Membership not found.' });
+    }
+
+    await prisma.communityMembership.update({
+      where: { userId },
+      data: { isBetaAllowlisted: false },
+    });
+
+    await prisma.communityModerationAction.create({
+      data: {
+        actorId: viewer.userId,
+        actorRole: 'SUPER_ADMIN',
+        actionType: 'BETA_ALLOWLIST_REMOVE',
+        targetType: 'USER',
+        targetId: userId,
+        targetUserId: userId,
+        reason: 'Removed from invite-only Community beta.',
+      },
+    });
+    await logAudit({
+      adminId: viewer.userId,
+      action: 'COMMUNITY_BETA_ALLOWLIST_REMOVE',
+      resource: 'CommunityMembership',
+      resourceId: existing.id,
+      oldValue: { isBetaAllowlisted: true },
+      newValue: { isBetaAllowlisted: false },
+      ipAddress: getClientIp(req),
+    });
+
+    return res.json({ message: 'Member removed from beta allowlist.' });
+  } catch (err) {
+    return sendError(res, err, 'Failed to remove beta member.');
+  }
+};
+
+const zUserIdParam = () => uuidParamSchema.transform((val) => ({ userId: val.id }));
+
+const seedOfficialWelcomePost = async (req, res) => {
+  try {
+    const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
+    assertCanModerate(viewer, { requireSuperAdmin: true });
+
+    const channel = await prisma.communityChannel.findUnique({
+      where: { slug: 'general-trading-discussion' },
+    });
+    if (!channel) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Default channel not found. Seed channels first.' });
+    }
+
+    const title = 'Welcome to JAHZJOURNALS Community — Official Guidelines';
+    const body = [
+      'Welcome! This Community is a focused space for evidence, trade review, risk discipline, and trading psychology — not a signal group or promotional feed.',
+      'What belongs here: thoughtful questions, Market Context observations (with invalidation), privacy-safe Journal Reflections, rule/discipline lessons, prop-firm prep discussions, and Platform Help.',
+      'What does not belong here: buy/sell signals, copy-trading offers, guaranteed profit claims, affiliate links, paid signal groups, broker referrals, or private account details/credentials.',
+      'Beta trust protection: new members’ first two contributions are reviewed by moderation to keep the space safe from spam, scams, and signals.',
+      'Verified Mentor badges confirm an active approved mentor account only — they do not imply guaranteed results, profitability, or financial advice.',
+    ].join('\n\n');
+    const bodyHash = computeContentHash(`RULE_DISCIPLINE_LESSON\n${title}\n${body}`);
+
+    const existing = await prisma.communityPost.findFirst({
+      where: { channelId: channel.id, isOfficial: true, title },
+      select: { id: true },
+    });
+    if (existing) {
+      return res.json({ created: false, postId: existing.id, message: 'Official welcome post already exists.' });
+    }
+
+    const post = await prisma.$transaction(async (tx) => {
+      const p = await tx.communityPost.create({
+        data: {
+          channelId: channel.id,
+          authorId: viewer.userId,
+          discussionType: 'RULE_DISCIPLINE_LESSON',
+          title,
+          body,
+          bodyHash,
+          status: 'PUBLISHED',
+          isOfficial: true,
+          isPinned: true,
+          isLocked: false,
+        },
+      });
+      await tx.communityChannel.update({
+        where: { id: channel.id },
+        data: { postCount: { increment: 1 }, lastPostAt: p.createdAt },
+      });
+      return p;
+    });
+
+    return res.status(201).json({ created: true, postId: post.id, message: 'Official welcome discussion published.' });
+  } catch (err) {
+    return sendError(res, err, 'Failed to seed official welcome post.');
+  }
+};
+
 module.exports = {
   getModerationOverview,
+  listReviewQueue,
+  decidePendingContribution,
   listReports,
   moderatePost,
   moderateReply,
@@ -1157,7 +1848,13 @@ module.exports = {
   listAdminChannels,
   createAdminChannel,
   updateAdminChannel,
+  archiveAdminChannel,
+  reorderAdminChannels,
   seedAdminChannels,
+  seedOfficialWelcomePost,
+  listBetaAllowlist,
+  addBetaAllowlistMember,
+  removeBetaAllowlistMember,
   listModerators,
   assignModeratorRole,
 };

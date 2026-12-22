@@ -28,11 +28,17 @@ const {
 const {
   notifyPostReply,
   notifyMentions,
+  notifyFollowedDiscussionReply,
 } = require('../services/community/communityNotificationService');
+const {
+  listReflectionCandidates,
+  buildSafeReflectionCard,
+} = require('../services/community/communityReflectionService');
 const { NOTIFICATION_CATEGORIES } = require('../services/notificationPreferenceService');
 const {
   GUIDELINES_VERSION,
   COMMUNITY_REACTION_EMOJIS,
+  COMMUNITY_DISCUSSION_TYPES,
   computeContentHash,
   extractMentions,
   uuidParamSchema,
@@ -42,6 +48,9 @@ const {
   acceptGuidelinesSchema,
   createPostSchema,
   updatePostSchema,
+  lockPostSchema,
+  toggleFollowSchema,
+  toggleSaveSchema,
   createReplySchema,
   updateReplySchema,
   reactionSchema,
@@ -49,10 +58,12 @@ const {
   muteChannelSchema,
   blockUserSchema,
   postsQuerySchema,
+  feedQuerySchema,
   repliesQuerySchema,
   searchQuerySchema,
   mentionSuggestQuerySchema,
   communityNotificationPrefsSchema,
+  reflectionInputSchema,
 } = require('../validation/communitySchemas');
 
 const COMMUNITY_AUTHOR_SELECT = {
@@ -194,38 +205,72 @@ const parseOrThrow = (schema, data) => {
   return result.data;
 };
 
-const serializePostDto = (post, viewer, reactionSummary = {}, myReactions = []) => {
+const serializePostDto = (post, viewer, reactionSummary = {}, myReactions = [], extras = {}) => {
   const isModerated = post.status === 'REMOVED' || post.status === 'HIDDEN';
   const isDeleted = post.status === 'DELETED';
-  const showBody = post.status === 'PUBLISHED' || (isModerated && viewer.isModerator);
+  const isPending = post.status === 'PENDING_REVIEW';
+  const isRejected = post.status === 'REJECTED';
   const isOwn = Boolean(post.authorId && post.authorId === viewer.userId);
+  const showBody =
+    post.status === 'PUBLISHED' ||
+    ((isPending || isRejected) && (isOwn || viewer.isModerator)) ||
+    (isModerated && viewer.isModerator);
   const editWindowMs = (viewer.runtimeSettings?.editWindowMinutes || 15) * 60 * 1000;
   const withinEditWindow = Date.now() - new Date(post.createdAt).getTime() <= editWindowMs;
+  const isLocked = Boolean(post.isLocked || post.lockedByAuthor || post.lockedByModerator);
 
   return {
     id: post.id,
     channelId: post.channelId,
     channelSlug: post.channel?.slug || null,
     channelName: post.channel?.name || null,
-    title: isDeleted ? 'Deleted post' : isModerated && !viewer.isModerator ? 'Post unavailable' : post.title,
+    channelIsArchived: Boolean(post.channel && post.channel.isActive === false),
+    discussionType: post.discussionType || 'QUESTION',
+    structuredData: showBody && post.structuredData ? post.structuredData : null,
+    reflectionCard: showBody && post.reflectionCard ? post.reflectionCard : null,
+    isOfficial: Boolean(post.isOfficial),
+    title: isDeleted
+      ? 'Deleted post'
+      : isModerated && !viewer.isModerator
+        ? 'Post unavailable'
+        : (isPending || isRejected) && !isOwn && !viewer.isModerator
+          ? 'Post unavailable'
+          : post.title,
     body: showBody
       ? post.body
       : isDeleted
         ? 'This post was deleted by its author.'
-        : post.moderationLabel || 'Removed by moderation.',
+        : isRejected
+          ? 'This discussion was not approved during review.'
+          : post.moderationLabel || 'Removed by moderation.',
     status: post.status,
     isPinned: Boolean(post.isPinned),
-    isLocked: Boolean(post.isLocked),
+    isLocked,
+    lockedByAuthor: Boolean(post.lockedByAuthor),
+    lockedByModerator: Boolean(post.lockedByModerator),
     replyCount: post.replyCount ?? 0,
     reactionCount: post.reactionCount ?? 0,
+    helpfulCount: post.helpfulCount ?? 0,
+    followCount: post.followCount ?? 0,
+    isFollowing: Boolean(extras.isFollowing),
+    isSaved: Boolean(extras.isSaved),
     reactions: reactionSummary,
     myReactions,
     author: isDeleted ? { displayName: 'Member', username: null, avatarUrl: null, badge: null, badges: [], isDeleted: true } : serializePublicAuthor(post.author),
     isOwn,
-    canEdit: post.status === 'PUBLISHED' && isOwn && !viewer.isMuted && !post.isLocked && withinEditWindow,
-    canDelete: post.status === 'PUBLISHED' && isOwn && !viewer.isMuted,
+    canEdit: ['PUBLISHED', 'PENDING_REVIEW'].includes(post.status) && isOwn && !viewer.isMuted && !isLocked && withinEditWindow,
+    canDelete: ['PUBLISHED', 'PENDING_REVIEW', 'REJECTED'].includes(post.status) && isOwn && !viewer.isMuted,
+    canLock: post.status === 'PUBLISHED' && isOwn && !viewer.isMuted && !post.lockedByModerator,
     editedAt: post.editedAt || null,
-    moderationLabel: isModerated ? post.moderationLabel || 'Removed by moderation.' : null,
+    reviewSubmittedAt: post.reviewSubmittedAt || null,
+    reviewReason: isOwn || viewer.isModerator ? post.reviewReason || null : null,
+    moderationLabel: isModerated
+      ? post.moderationLabel || 'Removed by moderation.'
+      : isPending
+        ? 'Pending review'
+        : isRejected
+          ? 'Not approved'
+          : null,
     createdAt: post.createdAt,
     updatedAt: post.updatedAt,
     ...(viewer.isModerator && viewer.canViewModerationQueue && post.moderationNote
@@ -237,10 +282,16 @@ const serializePostDto = (post, viewer, reactionSummary = {}, myReactions = []) 
 const serializeReplyDto = (reply, viewer, post, reactionSummary = {}, myReactions = []) => {
   const isModerated = reply.status === 'REMOVED' || reply.status === 'HIDDEN';
   const isDeleted = reply.status === 'DELETED';
-  const showBody = reply.status === 'PUBLISHED' || (isModerated && viewer.isModerator);
+  const isPending = reply.status === 'PENDING_REVIEW';
+  const isRejected = reply.status === 'REJECTED';
   const isOwn = Boolean(reply.authorId && reply.authorId === viewer.userId);
+  const showBody =
+    reply.status === 'PUBLISHED' ||
+    ((isPending || isRejected) && (isOwn || viewer.isModerator)) ||
+    (isModerated && viewer.isModerator);
   const editWindowMs = (viewer.runtimeSettings?.editWindowMinutes || 15) * 60 * 1000;
   const withinEditWindow = Date.now() - new Date(reply.createdAt).getTime() <= editWindowMs;
+  const postLocked = Boolean(post?.isLocked || post?.lockedByAuthor || post?.lockedByModerator);
 
   return {
     id: reply.id,
@@ -251,22 +302,52 @@ const serializeReplyDto = (reply, viewer, post, reactionSummary = {}, myReaction
       ? reply.body
       : isDeleted
         ? 'This reply was deleted by its author.'
-        : reply.moderationLabel || 'Removed by moderation.',
+        : isRejected
+          ? 'This reply was not approved during review.'
+          : reply.moderationLabel || 'Removed by moderation.',
     status: reply.status,
     reactionCount: reply.reactionCount ?? 0,
     reactions: reactionSummary,
     myReactions,
     author: isDeleted ? { displayName: 'Member', username: null, avatarUrl: null, badge: null, badges: [], isDeleted: true } : serializePublicAuthor(reply.author),
     isOwn,
-    canEdit: reply.status === 'PUBLISHED' && isOwn && !viewer.isMuted && !post?.isLocked && withinEditWindow,
-    canDelete: reply.status === 'PUBLISHED' && isOwn && !viewer.isMuted,
+    canEdit: ['PUBLISHED', 'PENDING_REVIEW'].includes(reply.status) && isOwn && !viewer.isMuted && !postLocked && withinEditWindow,
+    canDelete: ['PUBLISHED', 'PENDING_REVIEW', 'REJECTED'].includes(reply.status) && isOwn && !viewer.isMuted,
     editedAt: reply.editedAt || null,
-    moderationLabel: isModerated ? reply.moderationLabel || 'Removed by moderation.' : null,
+    reviewSubmittedAt: reply.reviewSubmittedAt || null,
+    reviewReason: isOwn || viewer.isModerator ? reply.reviewReason || null : null,
+    moderationLabel: isModerated
+      ? reply.moderationLabel || 'Removed by moderation.'
+      : isPending
+        ? 'Pending review'
+        : isRejected
+          ? 'Not approved'
+          : null,
     createdAt: reply.createdAt,
     updatedAt: reply.updatedAt,
     ...(viewer.isModerator && viewer.canViewModerationQueue && reply.moderationNote
       ? { moderationNote: reply.moderationNote }
       : {}),
+  };
+};
+
+const loadPostStateSets = async (postIds = [], viewerUserId) => {
+  if (!postIds.length || !viewerUserId) {
+    return { followedIds: new Set(), savedIds: new Set() };
+  }
+  const [follows, saves] = await Promise.all([
+    prisma.communityPostFollow.findMany({
+      where: { userId: viewerUserId, postId: { in: postIds } },
+      select: { postId: true },
+    }),
+    prisma.communitySavedPost.findMany({
+      where: { userId: viewerUserId, postId: { in: postIds } },
+      select: { postId: true },
+    }),
+  ]);
+  return {
+    followedIds: new Set(follows.map((f) => f.postId)),
+    savedIds: new Set(saves.map((s) => s.postId)),
   };
 };
 
@@ -404,6 +485,7 @@ const getCommunityStatus = async (req, res) => {
     const status = await getEffectiveCommunityStatus(req.user || null);
     return res.json({
       enabled: status.enabled,
+      rolloutMode: status.rolloutMode,
       guidelinesVersion: GUIDELINES_VERSION,
       isSuperAdmin: req.user?.role === 'SUPER_ADMIN',
     });
@@ -522,7 +604,12 @@ const getMe = async (req, res) => {
       isModerator: viewer.isModerator,
       canViewModerationQueue: viewer.canViewModerationQueue,
       isSuperAdmin: viewer.isSuperAdmin,
+      approvedContributionsCount: viewer.approvedContributionsCount,
+      reviewThreshold: viewer.reviewThreshold,
+      requiresReview: viewer.requiresReview,
+      isBetaAllowlisted: viewer.isBetaAllowlisted,
       editWindowMinutes: viewer.runtimeSettings?.editWindowMinutes || 15,
+      discussionTypes: COMMUNITY_DISCUSSION_TYPES,
       reactionOptions: COMMUNITY_REACTION_EMOJIS,
       notificationPreferences,
       blockedUsers: blockedRows.map((b) => ({
@@ -737,10 +824,15 @@ const listChannels = async (req, res) => {
     const viewer = await getCommunityViewerContext(req.user.id);
     assertCanBrowse(viewer);
 
-    const [channels, readStates, channelMutes] = await Promise.all([
+    const includeArchived = String(req.query?.includeArchived || '').toLowerCase() === 'true';
+    const channelWhere = includeArchived
+      ? { OR: [{ isActive: true }, { postCount: { gt: 0 } }] }
+      : { isActive: true };
+
+    const [channels, readStates, channelMutes, channelFollows] = await Promise.all([
       prisma.communityChannel.findMany({
-        where: { isActive: true },
-        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        where: channelWhere,
+        orderBy: [{ isActive: 'desc' }, { sortOrder: 'asc' }, { name: 'asc' }],
       }),
       prisma.communityReadState.findMany({
         where: { userId: viewer.userId },
@@ -753,10 +845,15 @@ const listChannels = async (req, res) => {
         },
         select: { channelId: true, mutedUntil: true },
       }),
+      prisma.communityChannelFollow.findMany({
+        where: { userId: viewer.userId },
+        select: { channelId: true },
+      }),
     ]);
 
     const readMap = new Map(readStates.map((r) => [r.channelId, r.lastReadAt]));
     const muteMap = new Map(channelMutes.map((m) => [m.channelId, m.mutedUntil]));
+    const followSet = new Set(channelFollows.map((f) => f.channelId));
     const excludedAuthors = Array.from(viewer.blocks.allExcluded);
 
     const payload = await Promise.all(
@@ -765,7 +862,7 @@ const listChannels = async (req, res) => {
         const isMuted = muteMap.has(ch.id);
         let unreadCount = 0;
 
-        if (!isMuted) {
+        if (!isMuted && ch.isActive) {
           const unreadWhere = {
             channelId: ch.id,
             status: 'PUBLISHED',
@@ -787,11 +884,15 @@ const listChannels = async (req, res) => {
           icon: ch.icon || 'MessageSquare',
           sortOrder: ch.sortOrder,
           isDefault: ch.isDefault,
-          isLocked: ch.isLocked,
+          isActive: ch.isActive,
+          isArchived: !ch.isActive,
+          archivedAt: ch.archivedAt || null,
+          isLocked: ch.isLocked || !ch.isActive,
           postCount: ch.postCount,
           lastPostAt: ch.lastPostAt,
           unreadCount,
           isMuted,
+          isFollowing: followSet.has(ch.id),
           mutedUntil: muteMap.get(ch.id) || null,
           lastReadAt,
         };
@@ -873,30 +974,48 @@ const markChannelRead = async (req, res) => {
 const listChannelPosts = async (req, res) => {
   try {
     const { slug } = parseOrThrow(channelSlugParamSchema, req.params);
-    const { cursor, limit, sort } = parseOrThrow(postsQuerySchema, req.query);
+    const { cursor, limit, sort, type } = parseOrThrow(postsQuerySchema, req.query);
     const viewer = await getCommunityViewerContext(req.user.id);
     assertCanBrowse(viewer);
 
     const channel = await prisma.communityChannel.findUnique({
       where: { slug },
     });
-    if (!channel || !channel.isActive) {
+    // Allow reading archived channels that contain historical discussions (read-only)
+    if (!channel || (!channel.isActive && channel.postCount <= 0 && !viewer.isModerator)) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'Channel not found.' });
     }
 
     const decoded = decodeCursor(cursor);
     const excludedAuthors = Array.from(viewer.blocks.allExcluded);
-    const visibleStatuses = viewer.isModerator && viewer.canViewModerationQueue
-      ? ['PUBLISHED', 'HIDDEN', 'REMOVED']
-      : ['PUBLISHED'];
+    const isModQueueViewer = viewer.isModerator && viewer.canViewModerationQueue;
 
-    const baseWhere = {
-      channelId: channel.id,
-      status: { in: visibleStatuses },
-      ...(excludedAuthors.length > 0
-        ? { OR: [{ authorId: null }, { authorId: { notIn: excludedAuthors } }] }
-        : {}),
-    };
+    // Show author's own PENDING_REVIEW / REJECTED discussions so they see clear status;
+    // regular members NEVER see other members' pending or rejected posts.
+    const statusOrOwnPending = isModQueueViewer
+      ? { status: { in: ['PUBLISHED', 'HIDDEN', 'REMOVED', 'PENDING_REVIEW'] } }
+      : {
+          OR: [
+            { status: 'PUBLISHED' },
+            { status: { in: ['PENDING_REVIEW', 'REJECTED'] }, authorId: viewer.userId },
+          ],
+        };
+
+    const filters = [
+      { channelId: channel.id },
+      statusOrOwnPending,
+    ];
+    if (type && type !== 'ALL') {
+      filters.push({ discussionType: type });
+    }
+    if (sort === 'unanswered') {
+      filters.push({ replyCount: 0, status: 'PUBLISHED' });
+    }
+    if (excludedAuthors.length > 0) {
+      filters.push({ OR: [{ authorId: null }, { authorId: { notIn: excludedAuthors } }] });
+    }
+
+    const baseWhere = { AND: filters };
 
     const cursorWhere = decoded
       ? {
@@ -915,7 +1034,9 @@ const listChannelPosts = async (req, res) => {
     const orderBy =
       sort === 'active'
         ? [{ isPinned: 'desc' }, { updatedAt: 'desc' }, { id: 'desc' }]
-        : [{ isPinned: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }];
+        : sort === 'most_helpful'
+          ? [{ isPinned: 'desc' }, { helpfulCount: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]
+          : [{ isPinned: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }];
 
     // Fetch limit + 1 to accurately compute hasMore & deterministic cursor
     const rows = await prisma.communityPost.findMany({
@@ -923,7 +1044,7 @@ const listChannelPosts = async (req, res) => {
       orderBy,
       take: limit + 1,
       include: {
-        channel: { select: { slug: true, name: true } },
+        channel: { select: { slug: true, name: true, isActive: true } },
         author: { select: COMMUNITY_AUTHOR_SELECT },
       },
     });
@@ -931,13 +1052,20 @@ const listChannelPosts = async (req, res) => {
     const hasMore = rows.length > limit;
     const items = hasMore ? rows.slice(0, limit) : rows;
     const postIds = items.map((p) => p.id);
-    const { postReactions, postMyReactions } = await loadReactionMaps({
-      postIds,
-      viewerUserId: viewer.userId,
-    });
+    const [{ postReactions, postMyReactions }, stateSets, chFollow] = await Promise.all([
+      loadReactionMaps({ postIds, viewerUserId: viewer.userId }),
+      loadPostStateSets(postIds, viewer.userId),
+      prisma.communityChannelFollow.findUnique({
+        where: { userId_channelId: { userId: viewer.userId, channelId: channel.id } },
+        select: { id: true },
+      }),
+    ]);
 
     const serialized = items.map((p) =>
-      serializePostDto(p, viewer, postReactions.get(p.id) || {}, postMyReactions.get(p.id) || [])
+      serializePostDto(p, viewer, postReactions.get(p.id) || {}, postMyReactions.get(p.id) || [], {
+        isFollowing: stateSets.followedIds.has(p.id),
+        isSaved: stateSets.savedIds.has(p.id),
+      })
     );
 
     const lastItem = items[items.length - 1];
@@ -950,7 +1078,11 @@ const listChannelPosts = async (req, res) => {
         name: channel.name,
         description: channel.description,
         icon: channel.icon || 'MessageSquare',
-        isLocked: channel.isLocked,
+        isActive: channel.isActive,
+        isArchived: !channel.isActive,
+        archivedAt: channel.archivedAt || null,
+        isLocked: channel.isLocked || !channel.isActive,
+        isFollowing: Boolean(chFollow),
         postCount: channel.postCount,
         lastPostAt: channel.lastPostAt,
       },
@@ -966,7 +1098,7 @@ const listChannelPosts = async (req, res) => {
 const createPost = async (req, res) => {
   try {
     const { slug } = parseOrThrow(channelSlugParamSchema, req.params);
-    const { title, body } = parseOrThrow(createPostSchema, req.body);
+    const { discussionType, title, body, structuredData, reflectionInput } = parseOrThrow(createPostSchema, req.body);
     const viewer = await getCommunityViewerContext(req.user.id);
     assertCanInteract(viewer);
 
@@ -974,7 +1106,7 @@ const createPost = async (req, res) => {
       where: { slug },
     });
     if (!channel || !channel.isActive) {
-      return res.status(404).json({ error: 'NOT_FOUND', message: 'Channel not found.' });
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Channel not found or archived.' });
     }
     if (channel.isLocked && !viewer.isModerator) {
       return res.status(403).json({
@@ -983,7 +1115,16 @@ const createPost = async (req, res) => {
       });
     }
 
-    const bodyHash = computeContentHash(`${title}\n${body}`);
+    // Optional privacy-safe Journal Reflection Card (always rebuilt server-side with strict ownership + safe select!)
+    let reflectionCard = null;
+    if (reflectionInput && reflectionInput.tradeId) {
+      reflectionCard = await buildSafeReflectionCard({
+        userId: viewer.userId,
+        ...reflectionInput,
+      });
+    }
+
+    const bodyHash = computeContentHash(`${discussionType}\n${title}\n${body}`);
     await enforceAntiSpamChecks({ viewer, type: 'POST', bodyHash });
 
     const mentionAnalysis = extractMentions(`${title} ${body}`);
@@ -993,30 +1134,46 @@ const createPost = async (req, res) => {
       blockedUserIds: viewer.blocks.allExcluded,
     });
 
+    const isPendingReview = Boolean(viewer.requiresReview);
+    const initialStatus = isPendingReview ? 'PENDING_REVIEW' : 'PUBLISHED';
+    const now = new Date();
+
     const created = await prisma.$transaction(async (tx) => {
       const post = await tx.communityPost.create({
         data: {
           channelId: channel.id,
           authorId: viewer.userId,
+          discussionType: discussionType || 'QUESTION',
           title,
           body,
           bodyHash,
-          status: 'PUBLISHED',
+          structuredData: structuredData || null,
+          reflectionCard,
+          status: initialStatus,
+          followCount: 1,
           mentionedUserIds,
+          reviewSubmittedAt: isPendingReview ? now : null,
         },
         include: {
-          channel: { select: { slug: true, name: true } },
+          channel: { select: { slug: true, name: true, isActive: true } },
           author: { select: COMMUNITY_AUTHOR_SELECT },
         },
       });
 
-      await tx.communityChannel.update({
-        where: { id: channel.id },
-        data: {
-          postCount: { increment: 1 },
-          lastPostAt: post.createdAt,
-        },
-      });
+      // Author automatically follows their own discussion
+      await tx.communityPostFollow.create({
+        data: { userId: viewer.userId, postId: post.id },
+      }).catch(() => {});
+
+      if (!isPendingReview) {
+        await tx.communityChannel.update({
+          where: { id: channel.id },
+          data: {
+            postCount: { increment: 1 },
+            lastPostAt: post.createdAt,
+          },
+        });
+      }
 
       await tx.communityReadState.upsert({
         where: { userId_channelId: { userId: viewer.userId, channelId: channel.id } },
@@ -1027,7 +1184,21 @@ const createPost = async (req, res) => {
       return post;
     });
 
-    const dto = serializePostDto(created, viewer, {}, []);
+    const dto = serializePostDto(created, viewer, {}, [], { isFollowing: true, isSaved: false });
+
+    if (isPendingReview) {
+      // Alert moderators privately via SSE — NEVER expose pending content publicly!
+      broadcastCommunityEvent(
+        'review_queue_updated',
+        { targetType: 'POST', postId: created.id, channelSlug: channel.slug },
+        { moderatorOnly: true }
+      );
+      return res.status(201).json({
+        post: dto,
+        pendingReview: true,
+        message: 'Submitted for review. Your first contributions are reviewed to protect the Community from scams, signals, and spam.',
+      });
+    }
 
     // Fire notifications asynchronously (respects preferences, quiet hours, blocks, channel mutes)
     if (mentionedUserIds.length > 0) {
@@ -1055,7 +1226,7 @@ const createPost = async (req, res) => {
       { authorId: viewer.userId }
     );
 
-    return res.status(201).json({ post: dto, message: 'Discussion posted.' });
+    return res.status(201).json({ post: dto, pendingReview: false, message: 'Discussion posted.' });
   } catch (err) {
     return sendError(res, err, 'Failed to publish post.');
   }
@@ -1076,7 +1247,7 @@ const getPostById = async (req, res) => {
       },
     });
 
-    if (!post || !post.channel?.isActive) {
+    if (!post || (!post.channel?.isActive && !viewer.isModerator && post.status !== 'PUBLISHED')) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'Post not found.' });
     }
 
@@ -1085,29 +1256,45 @@ const getPostById = async (req, res) => {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'Post not found.' });
     }
 
-    // Deleted posts cannot be viewed as regular posts; hidden/removed show safe moderation state
+    const isOwnPost = Boolean(post.authorId && post.authorId === viewer.userId);
+    // Deleted posts cannot be viewed as regular posts; pending/rejected only visible to author or moderators
     if (post.status === 'DELETED' && !viewer.isModerator) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Post not found.' });
+    }
+    if ((post.status === 'PENDING_REVIEW' || post.status === 'REJECTED') && !isOwnPost && !viewer.isModerator) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'Post not found.' });
     }
 
     const decoded = decodeCursor(cursor);
     const excludedAuthors = Array.from(viewer.blocks.allExcluded);
+    const isModQueueViewer = viewer.isModerator && viewer.canViewModerationQueue;
+    const replyStatusFilter = isModQueueViewer
+      ? { status: { in: ['PUBLISHED', 'PENDING_REVIEW', 'HIDDEN', 'REMOVED', 'DELETED'] } }
+      : {
+          OR: [
+            { status: { in: ['PUBLISHED', 'REMOVED', 'HIDDEN'] } },
+            { status: { in: ['PENDING_REVIEW', 'REJECTED'] }, authorId: viewer.userId },
+          ],
+        };
+
     const replyWhere = {
-      postId: post.id,
-      status: viewer.isModerator && viewer.canViewModerationQueue
-        ? { in: ['PUBLISHED', 'HIDDEN', 'REMOVED', 'DELETED'] }
-        : { in: ['PUBLISHED', 'REMOVED', 'HIDDEN'] },
-      ...(excludedAuthors.length > 0
-        ? { OR: [{ authorId: null }, { authorId: { notIn: excludedAuthors } }] }
-        : {}),
-      ...(decoded
-        ? {
-            OR: [
-              { createdAt: { gt: decoded.createdAt } },
-              { createdAt: decoded.createdAt, id: { gt: decoded.id } },
-            ],
-          }
-        : {}),
+      AND: [
+        { postId: post.id },
+        replyStatusFilter,
+        ...(excludedAuthors.length > 0
+          ? [{ OR: [{ authorId: null }, { authorId: { notIn: excludedAuthors } }] }]
+          : []),
+        ...(decoded
+          ? [
+              {
+                OR: [
+                  { createdAt: { gt: decoded.createdAt } },
+                  { createdAt: decoded.createdAt, id: { gt: decoded.id } },
+                ],
+              },
+            ]
+          : []),
+      ],
     };
 
     const replyRows = await prisma.communityReply.findMany({
@@ -1122,17 +1309,24 @@ const getPostById = async (req, res) => {
     const hasMoreReplies = replyRows.length > limit;
     const replies = hasMoreReplies ? replyRows.slice(0, limit) : replyRows;
 
-    const { postReactions, postMyReactions, replyReactions, replyMyReactions } = await loadReactionMaps({
-      postIds: [post.id],
-      replyIds: replies.map((r) => r.id),
-      viewerUserId: viewer.userId,
-    });
+    const [{ postReactions, postMyReactions, replyReactions, replyMyReactions }, stateSets] = await Promise.all([
+      loadReactionMaps({
+        postIds: [post.id],
+        replyIds: replies.map((r) => r.id),
+        viewerUserId: viewer.userId,
+      }),
+      loadPostStateSets([post.id], viewer.userId),
+    ]);
 
     const postDto = serializePostDto(
       post,
       viewer,
       postReactions.get(post.id) || {},
-      postMyReactions.get(post.id) || []
+      postMyReactions.get(post.id) || [],
+      {
+        isFollowing: stateSets.followedIds.has(post.id),
+        isSaved: stateSets.savedIds.has(post.id),
+      }
     );
     const replyDtos = replies.map((r) =>
       serializeReplyDto(r, viewer, post, replyReactions.get(r.id) || {}, replyMyReactions.get(r.id) || [])
@@ -1164,13 +1358,13 @@ const updatePost = async (req, res) => {
         author: { select: COMMUNITY_AUTHOR_SELECT },
       },
     });
-    if (!post || post.status !== 'PUBLISHED') {
+    if (!post || !['PUBLISHED', 'PENDING_REVIEW'].includes(post.status)) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'Post not found.' });
     }
     if (post.authorId !== viewer.userId) {
       return res.status(403).json({ error: 'FORBIDDEN', message: 'You can only edit your own posts.' });
     }
-    if (post.isLocked) {
+    if (post.isLocked || post.lockedByAuthor || post.lockedByModerator) {
       return res.status(403).json({ error: 'POST_LOCKED', message: 'This post is locked and cannot be edited.' });
     }
 
@@ -1281,7 +1475,7 @@ const createReply = async (req, res) => {
     if (post.authorId && viewer.blocks.allExcluded.has(post.authorId)) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'Discussion not found.' });
     }
-    if ((post.isLocked || post.channel.isLocked) && !viewer.isModerator) {
+    if ((post.isLocked || post.lockedByAuthor || post.lockedByModerator || post.channel.isLocked) && !viewer.isModerator) {
       return res.status(403).json({
         error: 'POST_LOCKED',
         message: 'Replies are locked for this discussion.',
@@ -1308,6 +1502,10 @@ const createReply = async (req, res) => {
       blockedUserIds: viewer.blocks.allExcluded,
     });
 
+    const isPendingReview = Boolean(viewer.requiresReview);
+    const initialStatus = isPendingReview ? 'PENDING_REVIEW' : 'PUBLISHED';
+    const now = new Date();
+
     const created = await prisma.$transaction(async (tx) => {
       const reply = await tx.communityReply.create({
         data: {
@@ -1317,28 +1515,44 @@ const createReply = async (req, res) => {
           authorId: viewer.userId,
           body,
           bodyHash,
-          status: 'PUBLISHED',
+          status: initialStatus,
           mentionedUserIds,
+          reviewSubmittedAt: isPendingReview ? now : null,
         },
         include: {
           author: { select: COMMUNITY_AUTHOR_SELECT },
         },
       });
 
-      await tx.communityPost.update({
-        where: { id: post.id },
-        data: { replyCount: { increment: 1 } },
-      });
+      if (!isPendingReview) {
+        await tx.communityPost.update({
+          where: { id: post.id },
+          data: { replyCount: { increment: 1 } },
+        });
+      }
 
       return reply;
     });
 
     const dto = serializeReplyDto(created, viewer, post, {}, []);
 
-    // Notify post author (once) and any @mentioned users (deduping post author)
-    const excludedMentionIds = [];
+    if (isPendingReview) {
+      broadcastCommunityEvent(
+        'review_queue_updated',
+        { targetType: 'REPLY', postId: post.id, replyId: created.id, channelSlug: post.channel.slug },
+        { moderatorOnly: true }
+      );
+      return res.status(201).json({
+        reply: dto,
+        pendingReview: true,
+        message: 'Reply submitted for review. Your first contributions are reviewed to protect the Community from scams, signals, and spam.',
+      });
+    }
+
+    // Notify post author (once), @mentioned users, and followers of this discussion (strictly deduped & block-aware)
+    const excludedIds = [];
     if (post.authorId && post.authorId !== viewer.userId) {
-      excludedMentionIds.push(post.authorId);
+      excludedIds.push(post.authorId);
       notifyPostReply({
         post,
         reply: created,
@@ -1351,7 +1565,7 @@ const createReply = async (req, res) => {
     if (mentionedUserIds.length > 0) {
       notifyMentions({
         mentionedUserIds,
-        excludeUserIds: excludedMentionIds,
+        excludeUserIds: excludedIds,
         actorId: viewer.userId,
         actorDisplayName: dto.author.displayName,
         channelId: post.channelId,
@@ -1363,13 +1577,22 @@ const createReply = async (req, res) => {
       }).catch(() => {});
     }
 
+    notifyFollowedDiscussionReply({
+      post,
+      reply: created,
+      actorId: viewer.userId,
+      actorDisplayName: dto.author.displayName,
+      channelSlug: post.channel.slug,
+      excludeUserIds: [...excludedIds, ...mentionedUserIds],
+    }).catch(() => {});
+
     broadcastCommunityEvent(
       'reply_created',
       { channelSlug: post.channel.slug, postId: post.id, reply: dto },
       { channelSlug: post.channel.slug, authorId: viewer.userId }
     );
 
-    return res.status(201).json({ reply: dto, message: 'Reply posted.' });
+    return res.status(201).json({ reply: dto, pendingReview: false, message: 'Reply posted.' });
   } catch (err) {
     return sendError(res, err, 'Failed to post reply.');
   }
@@ -1546,7 +1769,10 @@ const toggleReaction = async (req, res) => {
           await tx.communityReaction.delete({ where: { id: existing.id } });
           await tx.communityPost.update({
             where: { id: post.id },
-            data: { reactionCount: { decrement: 1 } },
+            data: {
+              reactionCount: { decrement: 1 },
+              ...(emoji === 'HELPFUL' ? { helpfulCount: { decrement: 1 } } : {}),
+            },
           });
           return { active: false };
         }
@@ -1555,7 +1781,10 @@ const toggleReaction = async (req, res) => {
         });
         await tx.communityPost.update({
           where: { id: post.id },
-          data: { reactionCount: { increment: 1 } },
+          data: {
+            reactionCount: { increment: 1 },
+            ...(emoji === 'HELPFUL' ? { helpfulCount: { increment: 1 } } : {}),
+          },
         });
         return { active: true };
       }
@@ -1889,6 +2118,336 @@ const suggestMentions = async (req, res) => {
   }
 };
 
+const togglePostLock = async (req, res) => {
+  try {
+    const { id } = parseOrThrow(uuidParamSchema, req.params);
+    const { locked } = parseOrThrow(lockPostSchema, req.body);
+    const viewer = await getCommunityViewerContext(req.user.id);
+    assertCanInteract(viewer);
+
+    const post = await prisma.communityPost.findUnique({
+      where: { id },
+      include: { channel: { select: { slug: true } } },
+    });
+    if (!post || !['PUBLISHED', 'PENDING_REVIEW'].includes(post.status)) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Discussion not found.' });
+    }
+    if (post.authorId !== viewer.userId) {
+      return res.status(403).json({ error: 'FORBIDDEN', message: 'Only the discussion author can lock or unlock their own discussion.' });
+    }
+    if (post.lockedByModerator && !locked) {
+      return res.status(403).json({
+        error: 'LOCKED_BY_MODERATOR',
+        message: 'This discussion was locked by moderation. Only a moderator can unlock it.',
+      });
+    }
+
+    const updated = await prisma.communityPost.update({
+      where: { id: post.id },
+      data: {
+        lockedByAuthor: locked,
+        isLocked: Boolean(locked || post.lockedByModerator),
+      },
+      select: { id: true, isLocked: true, lockedByAuthor: true, lockedByModerator: true },
+    });
+
+    broadcastCommunityEvent(
+      'post_updated',
+      {
+        channelSlug: post.channel.slug,
+        postId: post.id,
+        isLocked: updated.isLocked,
+        lockedByAuthor: updated.lockedByAuthor,
+        lockedByModerator: updated.lockedByModerator,
+      },
+      { channelSlug: post.channel.slug }
+    );
+
+    return res.json({
+      ...updated,
+      message: locked ? 'Discussion locked to new replies.' : 'Discussion unlocked.',
+    });
+  } catch (err) {
+    return sendError(res, err, 'Failed to update discussion lock.');
+  }
+};
+
+const toggleChannelFollow = async (req, res) => {
+  try {
+    const { slug } = parseOrThrow(channelSlugParamSchema, req.params);
+    const { following } = parseOrThrow(toggleFollowSchema, req.body || {});
+    const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
+    assertCanInteract(viewer, { requireProfile: false, requireGuidelines: false });
+
+    const channel = await prisma.communityChannel.findUnique({
+      where: { slug },
+      select: { id: true, slug: true, isActive: true },
+    });
+    if (!channel || !channel.isActive) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Channel not found.' });
+    }
+
+    const existing = await prisma.communityChannelFollow.findUnique({
+      where: { userId_channelId: { userId: viewer.userId, channelId: channel.id } },
+    });
+    const desired = following !== undefined ? following : !existing;
+
+    if (desired && !existing) {
+      await prisma.communityChannelFollow.create({
+        data: { userId: viewer.userId, channelId: channel.id },
+      });
+    } else if (!desired && existing) {
+      await prisma.communityChannelFollow.delete({ where: { id: existing.id } });
+    }
+
+    return res.json({
+      channelSlug: channel.slug,
+      isFollowing: desired,
+      message: desired ? 'Following channel.' : 'Unfollowed channel.',
+    });
+  } catch (err) {
+    return sendError(res, err, 'Failed to update channel follow.');
+  }
+};
+
+const togglePostFollow = async (req, res) => {
+  try {
+    const { id: postId } = parseOrThrow(uuidParamSchema, req.params);
+    const { following } = parseOrThrow(toggleFollowSchema, req.body || {});
+    const viewer = await getCommunityViewerContext(req.user.id);
+    assertCanInteract(viewer, { requireProfile: false, requireGuidelines: false });
+
+    const post = await prisma.communityPost.findUnique({
+      where: { id: postId },
+      select: { id: true, authorId: true, status: true, followCount: true },
+    });
+    if (!post || !['PUBLISHED', 'PENDING_REVIEW'].includes(post.status)) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Discussion not found.' });
+    }
+    if (post.authorId && viewer.blocks.allExcluded.has(post.authorId)) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Discussion not found.' });
+    }
+    if (post.status === 'PENDING_REVIEW' && post.authorId !== viewer.userId) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Discussion not found.' });
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.communityPostFollow.findUnique({
+        where: { userId_postId: { userId: viewer.userId, postId } },
+      });
+      const desired = following !== undefined ? following : !existing;
+      if (desired && !existing) {
+        await tx.communityPostFollow.create({ data: { userId: viewer.userId, postId } });
+        const up = await tx.communityPost.update({
+          where: { id: postId },
+          data: { followCount: { increment: 1 } },
+          select: { followCount: true },
+        });
+        return { isFollowing: true, followCount: up.followCount };
+      }
+      if (!desired && existing) {
+        await tx.communityPostFollow.delete({ where: { id: existing.id } });
+        const up = await tx.communityPost.update({
+          where: { id: postId },
+          data: { followCount: { decrement: post.followCount > 0 ? 1 : 0 } },
+          select: { followCount: true },
+        });
+        return { isFollowing: false, followCount: Math.max(0, up.followCount) };
+      }
+      return { isFollowing: Boolean(existing), followCount: Math.max(0, post.followCount) };
+    });
+
+    return res.json({
+      postId,
+      ...result,
+      message: result.isFollowing ? 'Following discussion.' : 'Unfollowed discussion.',
+    });
+  } catch (err) {
+    return sendError(res, err, 'Failed to update discussion follow.');
+  }
+};
+
+const togglePostSave = async (req, res) => {
+  try {
+    const { id: postId } = parseOrThrow(uuidParamSchema, req.params);
+    const { saved } = parseOrThrow(toggleSaveSchema, req.body || {});
+    const viewer = await getCommunityViewerContext(req.user.id);
+    assertCanBrowse(viewer);
+
+    const post = await prisma.communityPost.findUnique({
+      where: { id: postId },
+      select: { id: true, authorId: true, status: true },
+    });
+    if (!post || post.status !== 'PUBLISHED') {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Discussion not found.' });
+    }
+    if (post.authorId && viewer.blocks.allExcluded.has(post.authorId)) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Discussion not found.' });
+    }
+
+    const existing = await prisma.communitySavedPost.findUnique({
+      where: { userId_postId: { userId: viewer.userId, postId } },
+    });
+    const desired = saved !== undefined ? saved : !existing;
+
+    if (desired && !existing) {
+      await prisma.communitySavedPost.create({ data: { userId: viewer.userId, postId } });
+    } else if (!desired && existing) {
+      await prisma.communitySavedPost.delete({ where: { id: existing.id } });
+    }
+
+    return res.json({
+      postId,
+      isSaved: desired,
+      message: desired ? 'Saved discussion.' : 'Removed from saved discussions.',
+    });
+  } catch (err) {
+    return sendError(res, err, 'Failed to save discussion.');
+  }
+};
+
+const getDiscoveryFeed = async (req, res) => {
+  try {
+    const { tab, channel: channelSlug, type, cursor, limit } = parseOrThrow(feedQuerySchema, req.query);
+    const viewer = await getCommunityViewerContext(req.user.id);
+    assertCanBrowse(viewer);
+
+    const decoded = decodeCursor(cursor);
+    const excludedAuthors = Array.from(viewer.blocks.allExcluded);
+    const filters = [
+      {
+        OR: [
+          { status: 'PUBLISHED' },
+          ...(tab === 'recent'
+            ? [{ status: { in: ['PENDING_REVIEW', 'REJECTED'] }, authorId: viewer.userId }]
+            : []),
+        ],
+      },
+    ];
+
+    if (channelSlug) {
+      const ch = await prisma.communityChannel.findUnique({ where: { slug: channelSlug }, select: { id: true } });
+      if (!ch) return res.json({ posts: [], hasMore: false, nextCursor: null });
+      filters.push({ channelId: ch.id });
+    }
+    if (type && type !== 'ALL') {
+      filters.push({ discussionType: type });
+    }
+    if (excludedAuthors.length > 0) {
+      filters.push({ OR: [{ authorId: null }, { authorId: { notIn: excludedAuthors } }] });
+    }
+
+    if (tab === 'unanswered') {
+      filters.push({ replyCount: 0, status: 'PUBLISHED' });
+    } else if (tab === 'saved') {
+      const savedRows = await prisma.communitySavedPost.findMany({
+        where: { userId: viewer.userId },
+        select: { postId: true },
+      });
+      const ids = savedRows.map((s) => s.postId);
+      if (ids.length === 0) return res.json({ posts: [], hasMore: false, nextCursor: null });
+      filters.push({ id: { in: ids } });
+    } else if (tab === 'following') {
+      const [followedPosts, followedChannels] = await Promise.all([
+        prisma.communityPostFollow.findMany({
+          where: { userId: viewer.userId },
+          select: { postId: true },
+        }),
+        prisma.communityChannelFollow.findMany({
+          where: { userId: viewer.userId },
+          select: { channelId: true },
+        }),
+      ]);
+      const pIds = followedPosts.map((f) => f.postId);
+      const cIds = followedChannels.map((f) => f.channelId);
+      if (pIds.length === 0 && cIds.length === 0) {
+        return res.json({ posts: [], hasMore: false, nextCursor: null });
+      }
+      filters.push({
+        OR: [
+          ...(pIds.length > 0 ? [{ id: { in: pIds } }] : []),
+          ...(cIds.length > 0 ? [{ channelId: { in: cIds } }] : []),
+        ],
+      });
+    }
+
+    if (decoded) {
+      filters.push({
+        OR: [
+          { createdAt: { lt: decoded.createdAt } },
+          { createdAt: decoded.createdAt, id: { lt: decoded.id } },
+        ],
+      });
+    }
+
+    const orderBy =
+      tab === 'most_helpful'
+        ? [{ helpfulCount: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]
+        : [{ isPinned: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }];
+
+    const rows = await prisma.communityPost.findMany({
+      where: { AND: filters },
+      orderBy,
+      take: limit + 1,
+      include: {
+        channel: { select: { slug: true, name: true, isActive: true } },
+        author: { select: COMMUNITY_AUTHOR_SELECT },
+      },
+    });
+
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
+    const postIds = items.map((p) => p.id);
+    const [{ postReactions, postMyReactions }, stateSets] = await Promise.all([
+      loadReactionMaps({ postIds, viewerUserId: viewer.userId }),
+      loadPostStateSets(postIds, viewer.userId),
+    ]);
+
+    const serialized = items.map((p) =>
+      serializePostDto(p, viewer, postReactions.get(p.id) || {}, postMyReactions.get(p.id) || [], {
+        isFollowing: stateSets.followedIds.has(p.id),
+        isSaved: stateSets.savedIds.has(p.id),
+      })
+    );
+
+    const lastItem = items[items.length - 1];
+    return res.json({
+      tab,
+      posts: serialized,
+      hasMore,
+      nextCursor: hasMore && lastItem ? encodeCursor(lastItem.createdAt, lastItem.id) : null,
+    });
+  } catch (err) {
+    return sendError(res, err, 'Failed to load Community feed.');
+  }
+};
+
+const getReflectionCandidates = async (req, res) => {
+  try {
+    const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
+    assertCanInteract(viewer, { requireProfile: false, requireGuidelines: false });
+    const trades = await listReflectionCandidates(viewer.userId, { limit: 20 });
+    return res.json({ trades });
+  } catch (err) {
+    return sendError(res, err, 'Unable to load journal trades for reflection.');
+  }
+};
+
+const previewReflectionCard = async (req, res) => {
+  try {
+    const parsed = parseOrThrow(reflectionInputSchema, req.body);
+    const viewer = await getCommunityViewerContext(req.user.id, { includeBlocks: false });
+    assertCanInteract(viewer, { requireProfile: false, requireGuidelines: false });
+    const card = await buildSafeReflectionCard({
+      userId: viewer.userId,
+      ...parsed,
+    });
+    return res.json({ card });
+  } catch (err) {
+    return sendError(res, err, 'Unable to build reflection preview.');
+  }
+};
+
 module.exports = {
   COMMUNITY_AUTHOR_SELECT,
   requireCommunityEnabled,
@@ -1911,12 +2470,17 @@ module.exports = {
   getPublicUserProfile,
   listChannels,
   toggleChannelMute,
+  toggleChannelFollow,
   markChannelRead,
   listChannelPosts,
+  getDiscoveryFeed,
   createPost,
   getPostById,
   updatePost,
   deletePost,
+  togglePostLock,
+  togglePostFollow,
+  togglePostSave,
   createReply,
   updateReply,
   deleteReply,
@@ -1927,4 +2491,8 @@ module.exports = {
   blockMember,
   unblockMember,
   suggestMentions,
+  getReflectionCandidates,
+  previewReflectionCard,
+  serializePostDto,
+  serializeReplyDto,
 };

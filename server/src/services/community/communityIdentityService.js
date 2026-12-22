@@ -81,7 +81,7 @@ const resolvePublicBadges = (user) => {
     badges.push({ type: 'MODERATOR', label: 'Mod' });
   }
   if (hasActiveMentorBadge(user)) {
-    badges.push({ type: 'MENTOR', label: 'Mentor' });
+    badges.push({ type: 'MENTOR', label: 'Verified Mentor' });
   }
   return badges;
 };
