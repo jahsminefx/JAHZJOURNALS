@@ -11,6 +11,9 @@ const SUPPORTED_GROUPS = new Set([
 ]);
 const { normalizeTradeResult } = require('../utils/tradeCalculations');
 
+const WEEKDAY_SHORT_ORDER = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MONTH_SHORT_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 const hasValue = (value) => value !== undefined && value !== null && value !== '';
 const round = (value, places = 2) => Number((Number(value) || 0).toFixed(places));
 const safeDivide = (numerator, denominator) => {
@@ -30,7 +33,7 @@ const normalizeDate = (value, endOfDay = false) => {
 
 const getTradeTimestamp = (trade) => trade.exitTime || trade.entryTime || trade.createdAt;
 
-const buildTradeWhere = (query = {}, userId) => {
+const buildTradeWhere = (query = {}, userId, { ignoreDateFilters = false } = {}) => {
   const where = {
     tradingAccount: { userId },
   };
@@ -39,12 +42,14 @@ const buildTradeWhere = (query = {}, userId) => {
     where.tradingAccountId = query.accountId;
   }
 
-  const startDate = normalizeDate(query.startDate);
-  const endDate = normalizeDate(query.endDate, true);
-  if (startDate || endDate) {
-    where.entryTime = {};
-    if (startDate) where.entryTime.gte = startDate;
-    if (endDate) where.entryTime.lte = endDate;
+  if (!ignoreDateFilters) {
+    const startDate = normalizeDate(query.startDate);
+    const endDate = normalizeDate(query.endDate, true);
+    if (startDate || endDate) {
+      where.entryTime = {};
+      if (startDate) where.entryTime.gte = startDate;
+      if (endDate) where.entryTime.lte = endDate;
+    }
   }
 
   if (hasValue(query.pair)) where.pair = String(query.pair).trim().toUpperCase();
@@ -64,9 +69,169 @@ const buildTradeWhere = (query = {}, userId) => {
 const getWeekday = (date, timezone = 'UTC') => {
   try {
     return new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: timezone }).format(date);
-  } catch (error) {
+  } catch {
     return new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' }).format(date);
   }
+};
+
+const getLocalDateParts = (dateValue, timezone = 'UTC') => {
+  const date = dateValue instanceof Date ? dateValue : new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return null;
+
+  let parts;
+  try {
+    parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone || 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+    }).formatToParts(date);
+  } catch {
+    parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+    }).formatToParts(date);
+  }
+
+  const map = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+
+  const year = Number(map.year);
+  const month = Number(map.month);
+  const day = Number(map.day);
+  const weekdayShort = String(map.weekday || '').slice(0, 3);
+  const weekdayIndex = WEEKDAY_SHORT_ORDER.indexOf(weekdayShort);
+  const dateKey = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+  return {
+    year,
+    month,
+    day,
+    weekdayShort: weekdayIndex >= 0 ? WEEKDAY_SHORT_ORDER[weekdayIndex] : 'Mon',
+    weekdayIndex: weekdayIndex >= 0 ? weekdayIndex : 0,
+    dateKey,
+  };
+};
+
+const getIsoWeekInfo = (dateKey) => {
+  const [y, m, d] = String(dateKey).split('-').map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const dayNum = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const isoYear = utc.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(isoYear, 0, 1, 12, 0, 0));
+  const isoWeek = Math.ceil((((utc - yearStart) / 86400000) + 1) / 7);
+  const weekKey = `${isoYear}-W${String(isoWeek).padStart(2, '0')}`;
+  return { isoYear, isoWeek, weekKey, label: String(isoWeek) };
+};
+
+const isClosedTrade = (trade) => normalizeTradeResult(trade) !== 'OPEN';
+
+const computeTradeRMultiple = (trade) => {
+  const risk = Number(trade?.riskAmount);
+  const pnl = Number(trade?.profitLossAmount);
+  if (!Number.isFinite(risk) || risk <= 0 || !Number.isFinite(pnl)) return null;
+  return round(pnl / risk, 2);
+};
+
+const buildDailyBuckets = (trades = [], initialBalance = 0, timezone = 'UTC') => {
+  const closed = trades
+    .filter(isClosedTrade)
+    .map((trade) => {
+      const ts = getTradeTimestamp(trade);
+      const parts = getLocalDateParts(ts, timezone);
+      if (!parts) return null;
+      return { trade, ts: new Date(ts), parts };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.ts - b.ts);
+
+  const dayMap = new Map();
+  for (const item of closed) {
+    const key = item.parts.dateKey;
+    if (!dayMap.has(key)) {
+      dayMap.set(key, {
+        date: key,
+        year: item.parts.year,
+        month: item.parts.month,
+        day: item.parts.day,
+        weekdayShort: item.parts.weekdayShort,
+        weekdayIndex: item.parts.weekdayIndex,
+        pnl: 0,
+        tradeCount: 0,
+        wins: 0,
+        losses: 0,
+        breakevens: 0,
+        rMultipleSum: 0,
+        rMultipleCount: 0,
+        trades: [],
+      });
+    }
+    const bucket = dayMap.get(key);
+    const pnl = Number(item.trade.profitLossAmount || 0);
+    const res = normalizeTradeResult(item.trade);
+    const rMult = computeTradeRMultiple(item.trade);
+
+    bucket.pnl = round(bucket.pnl + pnl, 2);
+    bucket.tradeCount += 1;
+    if (res === 'WIN') bucket.wins += 1;
+    else if (res === 'LOSS') bucket.losses += 1;
+    else if (res === 'BREAKEVEN') bucket.breakevens += 1;
+
+    if (rMult !== null) {
+      bucket.rMultipleSum = round(bucket.rMultipleSum + rMult, 2);
+      bucket.rMultipleCount += 1;
+    }
+
+    bucket.trades.push({
+      id: item.trade.id,
+      pair: item.trade.pair || 'UNKNOWN',
+      direction: item.trade.direction || 'BUY',
+      status: item.trade.status || 'CLOSED',
+      result: res,
+      profitLossAmount: round(pnl, 2),
+      riskAmount: item.trade.riskAmount !== null && item.trade.riskAmount !== undefined ? round(Number(item.trade.riskAmount), 2) : null,
+      riskRewardRatio: item.trade.riskRewardRatio !== null && item.trade.riskRewardRatio !== undefined ? round(Number(item.trade.riskRewardRatio), 2) : null,
+      rMultiple: rMult,
+      entryTime: item.trade.entryTime ? new Date(item.trade.entryTime).toISOString() : null,
+      exitTime: item.trade.exitTime ? new Date(item.trade.exitTime).toISOString() : null,
+      session: item.trade.session || null,
+      strategyName: item.trade.strategy?.name || null,
+      setupName: item.trade.setup?.name || null,
+    });
+  }
+
+  const sortedDays = [...dayMap.values()].sort((a, b) => a.date.localeCompare(b.date));
+  let runningBalance = Number(initialBalance) || 0;
+  const enrichedMap = new Map();
+
+  for (const day of sortedDays) {
+    const startBalance = round(runningBalance, 2);
+    const initialGainPercent = initialBalance > 0 ? round((day.pnl / initialBalance) * 100, 2) : null;
+    const runningGainPercent = startBalance > 0 ? round((day.pnl / startBalance) * 100, 2) : null;
+    const winRate = day.tradeCount > 0 ? round((day.wins / day.tradeCount) * 100, 1) : 0;
+    const rMultiple = day.rMultipleCount > 0 ? round(day.rMultipleSum, 2) : null;
+
+    enrichedMap.set(day.date, {
+      ...day,
+      startOfDayBalance: startBalance,
+      endOfDayBalance: round(startBalance + day.pnl, 2),
+      initialGainPercent,
+      runningGainPercent,
+      winRate,
+      rMultiple,
+      outcome: day.pnl > 0 ? 'PROFIT' : (day.pnl < 0 ? 'LOSS' : 'BREAKEVEN'),
+    });
+    runningBalance += day.pnl;
+  }
+
+  return { sortedDays: [...enrichedMap.values()], dayMap: enrichedMap };
 };
 
 const calculateSummary = (trades = []) => {
@@ -141,6 +306,7 @@ const calculateEquityCurve = (trades = [], accountsInput = null) => {
     cumulativeProfitLoss += tradePnl;
     const timestamp = getTradeTimestamp(trade);
     const accountBalance = netFunding + cumulativeProfitLoss;
+    const returnPercent = netFunding > 0 ? round((cumulativeProfitLoss / netFunding) * 100, 2) : 0;
 
     return {
       tradeId: trade.id,
@@ -148,6 +314,7 @@ const calculateEquityCurve = (trades = [], accountsInput = null) => {
       label: timestamp.toISOString(),
       profitLoss: round(tradePnl),
       cumulativeProfitLoss: round(cumulativeProfitLoss),
+      returnPercent,
       accountBalance: round(accountBalance),
       equity: round(accountBalance),
     };
@@ -310,6 +477,499 @@ const calculateRiskRewardDistribution = (trades = []) => {
   return buckets.map(({ min, max, ...bucket }) => bucket);
 };
 
+const calculateMonthlyPerformanceMatrix = (trades = [], {
+  initialBalance = 0,
+  currentBalance = 0,
+  timezone = 'UTC',
+  year = null,
+} = {}) => {
+  const safeInitial = Number(initialBalance) || 0;
+  const safeCurrent = Number(currentBalance) || 0;
+  const { sortedDays } = buildDailyBuckets(trades, safeInitial, timezone);
+
+  const monthBuckets = new Map();
+  for (const day of sortedDays) {
+    const mKey = `${day.year}-${String(day.month).padStart(2, '0')}`;
+    if (!monthBuckets.has(mKey)) {
+      monthBuckets.set(mKey, {
+        year: day.year,
+        month: day.month,
+        pnl: 0,
+        tradeCount: 0,
+        wins: 0,
+        losses: 0,
+        breakevens: 0,
+        activeDays: 0,
+        startOfMonthBalance: day.startOfDayBalance,
+        accumInitialPct: 0,
+        accumCurrentPct: 0,
+        hasAccumInitial: false,
+        hasAccumCurrent: false,
+      });
+    }
+    const mb = monthBuckets.get(mKey);
+    mb.pnl = round(mb.pnl + day.pnl, 2);
+    mb.tradeCount += day.tradeCount;
+    mb.wins += day.wins;
+    mb.losses += day.losses;
+    mb.breakevens += day.breakevens;
+    mb.activeDays += 1;
+    if (day.initialGainPercent !== null) {
+      mb.accumInitialPct += day.initialGainPercent;
+      mb.hasAccumInitial = true;
+    }
+    if (day.runningGainPercent !== null) {
+      mb.accumCurrentPct += day.runningGainPercent;
+      mb.hasAccumCurrent = true;
+    }
+  }
+
+  const allYears = [...new Set([...monthBuckets.values()].map((m) => m.year))].sort((a, b) => b - a);
+  if (allYears.length === 0) {
+    const currentYear = getLocalDateParts(new Date(), timezone)?.year || new Date().getUTCFullYear();
+    allYears.push(currentYear);
+  }
+  const yearsToInclude = year ? [Number(year)] : allYears;
+
+  const rows = yearsToInclude.map((yr) => {
+    let ytdPnl = 0;
+    let ytdTrades = 0;
+    let ytdWins = 0;
+    let ytdLosses = 0;
+    let ytdBreakevens = 0;
+    let ytdAccumInitial = 0;
+    let ytdAccumCurrent = 0;
+    let hasYtdAccumInitial = false;
+    let hasYtdAccumCurrent = false;
+    let ytdCompoundCurrentFactor = 1;
+    let hasYtdOverallCurrent = false;
+    let yearStartBalance = null;
+
+    const months = Array.from({ length: 12 }, (_, idx) => {
+      const mNum = idx + 1;
+      const mKey = `${yr}-${String(mNum).padStart(2, '0')}`;
+      const mb = monthBuckets.get(mKey);
+      if (!mb) {
+        return {
+          month: mNum,
+          label: MONTH_SHORT_NAMES[idx],
+          hasTrades: false,
+          pnl: 0,
+          tradeCount: 0,
+          wins: 0,
+          losses: 0,
+          breakevens: 0,
+          activeDays: 0,
+          startOfMonthBalance: null,
+          accumInitialPct: null,
+          accumCurrentPct: null,
+          overallInitialPct: null,
+          overallCurrentPct: null,
+        };
+      }
+
+      if (yearStartBalance === null) yearStartBalance = mb.startOfMonthBalance;
+
+      const accumInitialPct = mb.hasAccumInitial ? round(mb.accumInitialPct, 2) : null;
+      const accumCurrentPct = mb.hasAccumCurrent ? round(mb.accumCurrentPct, 2) : null;
+      const overallInitialPct = safeInitial > 0 ? round((mb.pnl / safeInitial) * 100, 2) : null;
+      const overallCurrentPct = mb.startOfMonthBalance > 0 ? round((mb.pnl / mb.startOfMonthBalance) * 100, 2) : null;
+
+      ytdPnl = round(ytdPnl + mb.pnl, 2);
+      ytdTrades += mb.tradeCount;
+      ytdWins += mb.wins;
+      ytdLosses += mb.losses;
+      ytdBreakevens += mb.breakevens;
+
+      if (accumInitialPct !== null) {
+        ytdAccumInitial += accumInitialPct;
+        hasYtdAccumInitial = true;
+      }
+      if (accumCurrentPct !== null) {
+        ytdAccumCurrent += accumCurrentPct;
+        hasYtdAccumCurrent = true;
+      }
+      if (overallCurrentPct !== null) {
+        ytdCompoundCurrentFactor *= (1 + (mb.pnl / mb.startOfMonthBalance));
+        hasYtdOverallCurrent = true;
+      }
+
+      return {
+        month: mNum,
+        label: MONTH_SHORT_NAMES[idx],
+        hasTrades: true,
+        pnl: mb.pnl,
+        tradeCount: mb.tradeCount,
+        wins: mb.wins,
+        losses: mb.losses,
+        breakevens: mb.breakevens,
+        activeDays: mb.activeDays,
+        startOfMonthBalance: mb.startOfMonthBalance,
+        accumInitialPct,
+        accumCurrentPct,
+        overallInitialPct,
+        overallCurrentPct,
+      };
+    });
+
+    return {
+      year: yr,
+      months,
+      ytd: {
+        hasTrades: ytdTrades > 0,
+        pnl: ytdPnl,
+        tradeCount: ytdTrades,
+        wins: ytdWins,
+        losses: ytdLosses,
+        breakevens: ytdBreakevens,
+        startOfYearBalance: yearStartBalance,
+        accumInitialPct: hasYtdAccumInitial ? round(ytdAccumInitial, 2) : null,
+        accumCurrentPct: hasYtdAccumCurrent ? round(ytdAccumCurrent, 2) : null,
+        overallInitialPct: (ytdTrades > 0 && safeInitial > 0) ? round((ytdPnl / safeInitial) * 100, 2) : null,
+        overallCurrentPct: hasYtdOverallCurrent ? round((ytdCompoundCurrentFactor - 1) * 100, 2) : null,
+      },
+    };
+  });
+
+  const totalTrades = rows.reduce((s, r) => s + r.ytd.tradeCount, 0);
+  const totalPnl = round(rows.reduce((s, r) => s + r.ytd.pnl, 0), 2);
+  let totalAccumInitial = 0;
+  let totalAccumCurrent = 0;
+  let hasTotalAccumInitial = false;
+  let hasTotalAccumCurrent = false;
+  let totalCompoundFactor = 1;
+  let hasTotalOverallCurrent = false;
+
+  for (const r of [...rows].sort((a, b) => a.year - b.year)) {
+    if (r.ytd.accumInitialPct !== null) {
+      totalAccumInitial += r.ytd.accumInitialPct;
+      hasTotalAccumInitial = true;
+    }
+    if (r.ytd.accumCurrentPct !== null) {
+      totalAccumCurrent += r.ytd.accumCurrentPct;
+      hasTotalAccumCurrent = true;
+    }
+    if (r.ytd.overallCurrentPct !== null) {
+      totalCompoundFactor *= (1 + (r.ytd.overallCurrentPct / 100));
+      hasTotalOverallCurrent = true;
+    }
+  }
+
+  return {
+    availableYears: allYears,
+    initialBalance: round(safeInitial, 2),
+    currentBalance: round(safeCurrent, 2),
+    rows,
+    totals: {
+      hasTrades: totalTrades > 0,
+      pnl: totalPnl,
+      tradeCount: totalTrades,
+      accumInitialPct: hasTotalAccumInitial ? round(totalAccumInitial, 2) : null,
+      accumCurrentPct: hasTotalAccumCurrent ? round(totalAccumCurrent, 2) : null,
+      overallInitialPct: (totalTrades > 0 && safeInitial > 0) ? round((totalPnl / safeInitial) * 100, 2) : null,
+      overallCurrentPct: hasTotalOverallCurrent ? round((totalCompoundFactor - 1) * 100, 2) : null,
+    },
+  };
+};
+
+const calculatePerformanceCalendar = (trades = [], {
+  initialBalance = 0,
+  currentBalance = 0,
+  timezone = 'UTC',
+  year,
+  month,
+  view = 'month',
+} = {}) => {
+  const safeInitial = Number(initialBalance) || 0;
+  const safeCurrent = Number(currentBalance) || 0;
+  const nowParts = getLocalDateParts(new Date(), timezone) || { year: new Date().getUTCFullYear(), month: new Date().getUTCMonth() + 1 };
+  const targetYear = Number(year) || nowParts.year;
+  const targetMonth = Number(month) || nowParts.month;
+
+  const { sortedDays, dayMap } = buildDailyBuckets(trades, safeInitial, timezone);
+  const availableYears = [...new Set([...sortedDays.map((d) => d.year), targetYear])].sort((a, b) => b - a);
+
+  const firstOfMonth = new Date(Date.UTC(targetYear, targetMonth - 1, 1, 12, 0, 0));
+  const startOffset = (firstOfMonth.getUTCDay() + 6) % 7;
+  const gridStart = new Date(firstOfMonth);
+  gridStart.setUTCDate(gridStart.getUTCDate() - startOffset);
+
+  const gridDays = Array.from({ length: 42 }, (_, idx) => {
+    const cursor = new Date(gridStart);
+    cursor.setUTCDate(gridStart.getUTCDate() + idx);
+    const y = cursor.getUTCFullYear();
+    const m = cursor.getUTCMonth() + 1;
+    const d = cursor.getUTCDate();
+    const dateKey = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const entry = dayMap.get(dateKey) || null;
+    return {
+      date: dateKey,
+      year: y,
+      month: m,
+      day: d,
+      inMonth: y === targetYear && m === targetMonth,
+      hasTrades: Boolean(entry),
+      pnl: entry ? entry.pnl : 0,
+      tradeCount: entry ? entry.tradeCount : 0,
+      wins: entry ? entry.wins : 0,
+      losses: entry ? entry.losses : 0,
+      breakevens: entry ? entry.breakevens : 0,
+      winRate: entry ? entry.winRate : 0,
+      rMultiple: entry ? entry.rMultiple : null,
+      initialGainPercent: entry ? entry.initialGainPercent : null,
+      runningGainPercent: entry ? entry.runningGainPercent : null,
+      startOfDayBalance: entry ? entry.startOfDayBalance : null,
+      outcome: entry ? entry.outcome : null,
+      trades: entry ? entry.trades : [],
+    };
+  });
+
+  const monthActiveDays = sortedDays.filter((d) => d.year === targetYear && d.month === targetMonth);
+  const monthPnl = round(monthActiveDays.reduce((s, d) => s + d.pnl, 0), 2);
+  const monthTrades = monthActiveDays.reduce((s, d) => s + d.tradeCount, 0);
+  const monthWins = monthActiveDays.reduce((s, d) => s + d.wins, 0);
+  const monthLosses = monthActiveDays.reduce((s, d) => s + d.losses, 0);
+  const monthBreakevens = monthActiveDays.reduce((s, d) => s + d.breakevens, 0);
+  const monthStartBalance = monthActiveDays.length > 0 ? monthActiveDays[0].startOfDayBalance : safeInitial;
+
+  const yearMonths = Array.from({ length: 12 }, (_, idx) => {
+    const mNum = idx + 1;
+    const daysInM = new Date(Date.UTC(targetYear, mNum, 0, 12, 0, 0)).getUTCDate();
+    const first = new Date(Date.UTC(targetYear, mNum - 1, 1, 12, 0, 0));
+    const offset = (first.getUTCDay() + 6) % 7;
+    const activeInM = sortedDays.filter((d) => d.year === targetYear && d.month === mNum);
+    const mPnl = round(activeInM.reduce((s, d) => s + d.pnl, 0), 2);
+    const mTrades = activeInM.reduce((s, d) => s + d.tradeCount, 0);
+    const mStartBal = activeInM.length > 0 ? activeInM[0].startOfDayBalance : safeInitial;
+    const mR = activeInM.filter((d) => d.rMultiple !== null);
+    const mRSum = mR.length > 0 ? round(mR.reduce((s, d) => s + d.rMultiple, 0), 2) : null;
+
+    const miniDays = Array.from({ length: daysInM }, (_, dayIdx) => {
+      const dayNum = dayIdx + 1;
+      const dateKey = `${String(targetYear).padStart(4, '0')}-${String(mNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+      const entry = dayMap.get(dateKey) || null;
+      return {
+        date: dateKey,
+        day: dayNum,
+        hasTrades: Boolean(entry),
+        pnl: entry ? entry.pnl : 0,
+        tradeCount: entry ? entry.tradeCount : 0,
+        wins: entry ? entry.wins : 0,
+        losses: entry ? entry.losses : 0,
+        breakevens: entry ? entry.breakevens : 0,
+        winRate: entry ? entry.winRate : 0,
+        rMultiple: entry ? entry.rMultiple : null,
+        initialGainPercent: entry ? entry.initialGainPercent : null,
+        runningGainPercent: entry ? entry.runningGainPercent : null,
+        outcome: entry ? entry.outcome : null,
+        trades: entry ? entry.trades : [],
+      };
+    });
+
+    return {
+      month: mNum,
+      label: MONTH_SHORT_NAMES[idx],
+      startOffset: offset,
+      pnl: mPnl,
+      tradeCount: mTrades,
+      initialGainPercent: (mTrades > 0 && safeInitial > 0) ? round((mPnl / safeInitial) * 100, 2) : null,
+      runningGainPercent: (mTrades > 0 && mStartBal > 0) ? round((mPnl / mStartBal) * 100, 2) : null,
+      rMultiple: mRSum,
+      days: miniDays,
+    };
+  });
+
+  return {
+    view: view === 'year' ? 'year' : 'month',
+    year: targetYear,
+    month: targetMonth,
+    availableYears,
+    initialBalance: round(safeInitial, 2),
+    currentBalance: round(safeCurrent, 2),
+    monthSummary: {
+      pnl: monthPnl,
+      tradeCount: monthTrades,
+      wins: monthWins,
+      losses: monthLosses,
+      breakevens: monthBreakevens,
+      activeDays: monthActiveDays.length,
+      winRate: monthTrades > 0 ? round((monthWins / monthTrades) * 100, 1) : 0,
+      initialGainPercent: (monthTrades > 0 && safeInitial > 0) ? round((monthPnl / safeInitial) * 100, 2) : null,
+      runningGainPercent: (monthTrades > 0 && monthStartBalance > 0) ? round((monthPnl / monthStartBalance) * 100, 2) : null,
+    },
+    gridDays,
+    yearMonths,
+  };
+};
+
+const calculateTradeFrequency = (trades = [], { timezone = 'UTC' } = {}) => {
+  const closed = trades
+    .filter(isClosedTrade)
+    .map((trade) => {
+      const parts = getLocalDateParts(getTradeTimestamp(trade), timezone);
+      return parts ? { trade, parts } : null;
+    })
+    .filter(Boolean);
+
+  const dayCounts = new Map();
+  const weekdayCounts = new Map(WEEKDAY_SHORT_ORDER.map((w) => [w, 0]));
+  const weekdayActiveDates = new Map(WEEKDAY_SHORT_ORDER.map((w) => [w, new Set()]));
+  const weekCounts = new Map();
+  const monthCounts = new Map();
+
+  for (const { parts } of closed) {
+    dayCounts.set(parts.dateKey, (dayCounts.get(parts.dateKey) || 0) + 1);
+    weekdayCounts.set(parts.weekdayShort, (weekdayCounts.get(parts.weekdayShort) || 0) + 1);
+    weekdayActiveDates.get(parts.weekdayShort).add(parts.dateKey);
+
+    const wk = getIsoWeekInfo(parts.dateKey);
+    if (!weekCounts.has(wk.weekKey)) {
+      weekCounts.set(wk.weekKey, { key: wk.weekKey, label: wk.label, isoYear: wk.isoYear, isoWeek: wk.isoWeek, count: 0 });
+    }
+    weekCounts.get(wk.weekKey).count += 1;
+
+    const mKey = `${parts.year}-${String(parts.month).padStart(2, '0')}`;
+    if (!monthCounts.has(mKey)) {
+      monthCounts.set(mKey, {
+        key: mKey,
+        year: parts.year,
+        month: parts.month,
+        label: MONTH_SHORT_NAMES[parts.month - 1],
+        shortLabel: MONTH_SHORT_NAMES[parts.month - 1],
+        count: 0,
+      });
+    }
+    monthCounts.get(mKey).count += 1;
+  }
+
+  const totalTrades = closed.length;
+  const activeDays = dayCounts.size;
+  const activeWeeks = weekCounts.size;
+  const activeMonths = monthCounts.size;
+  const hasWeekendTrades = (weekdayCounts.get('Sat') || 0) > 0 || (weekdayCounts.get('Sun') || 0) > 0;
+  const visibleWeekdays = hasWeekendTrades ? WEEKDAY_SHORT_ORDER : WEEKDAY_SHORT_ORDER.slice(0, 5);
+
+  const byDay = visibleWeekdays.map((wd) => {
+    const count = weekdayCounts.get(wd) || 0;
+    const instances = weekdayActiveDates.get(wd).size;
+    return {
+      key: wd,
+      label: wd.slice(0, 2),
+      fullLabel: wd,
+      totalCount: count,
+      activeDays: instances,
+      count: instances > 0 ? round(count / instances, 2) : 0,
+    };
+  });
+
+  const sortedWeeks = [...weekCounts.values()].sort((a, b) => a.key.localeCompare(b.key));
+  const byWeek = sortedWeeks.slice(-16).map((w) => ({
+    key: w.key,
+    label: w.label,
+    fullLabel: `Week ${w.isoWeek}, ${w.isoYear}`,
+    count: w.count,
+  }));
+
+  const sortedMonths = [...monthCounts.values()].sort((a, b) => a.key.localeCompare(b.key));
+  const multiYear = new Set(sortedMonths.map((m) => m.year)).size > 1;
+  const byMonth = sortedMonths.slice(-12).map((m) => ({
+    key: m.key,
+    label: multiYear ? `${m.shortLabel}'${String(m.year).slice(-2)}` : m.shortLabel,
+    fullLabel: `${m.label} ${m.year}`,
+    count: m.count,
+  }));
+
+  return {
+    totals: {
+      totalTrades,
+      activeDays,
+      activeWeeks,
+      activeMonths,
+      hasWeekendTrades,
+    },
+    daily: {
+      average: activeDays > 0 ? round(totalTrades / activeDays, 2) : 0,
+      data: byDay,
+    },
+    weekly: {
+      average: activeWeeks > 0 ? round(totalTrades / activeWeeks, 1) : 0,
+      data: byWeek,
+    },
+    monthly: {
+      average: activeMonths > 0 ? round(totalTrades / activeMonths, 2) : 0,
+      data: byMonth,
+    },
+  };
+};
+
+const calculateStreaksAndExtremes = (trades = [], timezone = 'UTC') => {
+  const closed = trades
+    .filter(isClosedTrade)
+    .map((trade) => ({ trade, ts: new Date(getTradeTimestamp(trade)), result: normalizeTradeResult(trade) }))
+    .sort((a, b) => a.ts - b.ts);
+
+  let longestWinStreak = 0;
+  let longestLossStreak = 0;
+  let runType = null;
+  let runCount = 0;
+
+  for (const item of closed) {
+    if (item.result === 'WIN' || item.result === 'LOSS') {
+      if (runType === item.result) {
+        runCount += 1;
+      } else {
+        runType = item.result;
+        runCount = 1;
+      }
+      if (item.result === 'WIN') longestWinStreak = Math.max(longestWinStreak, runCount);
+      if (item.result === 'LOSS') longestLossStreak = Math.max(longestLossStreak, runCount);
+    } else if (item.result === 'BREAKEVEN') {
+      runType = 'BREAKEVEN';
+      runCount = 0;
+    }
+  }
+
+  const { sortedDays } = buildDailyBuckets(trades, 0, timezone);
+  let bestDay = null;
+  let worstDay = null;
+  const monthTotals = new Map();
+
+  for (const day of sortedDays) {
+    if (!bestDay || day.pnl > bestDay.pnl) {
+      bestDay = { date: day.date, pnl: day.pnl, tradeCount: day.tradeCount };
+    }
+    if (!worstDay || day.pnl < worstDay.pnl) {
+      worstDay = { date: day.date, pnl: day.pnl, tradeCount: day.tradeCount };
+    }
+    const mKey = `${day.year}-${String(day.month).padStart(2, '0')}`;
+    if (!monthTotals.has(mKey)) {
+      monthTotals.set(mKey, {
+        key: mKey,
+        label: `${MONTH_SHORT_NAMES[day.month - 1]} ${day.year}`,
+        pnl: 0,
+        tradeCount: 0,
+      });
+    }
+    const mt = monthTotals.get(mKey);
+    mt.pnl = round(mt.pnl + day.pnl, 2);
+    mt.tradeCount += day.tradeCount;
+  }
+
+  const monthsArr = [...monthTotals.values()];
+  const bestMonth = monthsArr.length > 0 ? monthsArr.reduce((a, b) => (b.pnl > a.pnl ? b : a)) : null;
+  const worstMonth = monthsArr.length > 0 ? monthsArr.reduce((a, b) => (b.pnl < a.pnl ? b : a)) : null;
+
+  return {
+    longestWinStreak,
+    longestLossStreak,
+    currentStreak: { type: runType || 'NONE', count: runCount },
+    bestDay: bestDay && bestDay.pnl > 0 ? bestDay : null,
+    worstDay: worstDay && worstDay.pnl < 0 ? worstDay : null,
+    bestMonth: bestMonth && bestMonth.pnl > 0 ? bestMonth : null,
+    worstMonth: worstMonth && worstMonth.pnl < 0 ? worstMonth : null,
+  };
+};
+
 module.exports = {
   SUPPORTED_GROUPS,
   buildTradeWhere,
@@ -318,4 +978,11 @@ module.exports = {
   calculateDrawdown,
   calculateRiskRewardDistribution,
   groupTrades,
+  getLocalDateParts,
+  getIsoWeekInfo,
+  computeTradeRMultiple,
+  calculateMonthlyPerformanceMatrix,
+  calculatePerformanceCalendar,
+  calculateTradeFrequency,
+  calculateStreaksAndExtremes,
 };

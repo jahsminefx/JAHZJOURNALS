@@ -7,6 +7,10 @@ const {
   calculateDrawdown,
   calculateRiskRewardDistribution,
   groupTrades,
+  calculateMonthlyPerformanceMatrix,
+  calculatePerformanceCalendar,
+  calculateTradeFrequency,
+  calculateStreaksAndExtremes,
 } = require('../services/analyticsService');
 const { buildDashboardAnalytics } = require('../services/dashboardAnalyticsService');
 const currencyService = require('../services/fx/currencyService');
@@ -26,7 +30,7 @@ const validateAccountFilter = async (accountId, userId) => {
 
   const account = await prisma.tradingAccount.findFirst({
     where: { id: accountId, userId },
-    select: { id: true, startingBalance: true },
+    select: { id: true, name: true, startingBalance: true, currentBalance: true, currency: true },
   });
 
   if (!account) {
@@ -38,9 +42,9 @@ const validateAccountFilter = async (accountId, userId) => {
   return account;
 };
 
-const fetchAnalyticsTrades = async (req) => {
+const fetchAnalyticsTrades = async (req, { ignoreDateFilters = false } = {}) => {
   const account = await validateAccountFilter(req.query.accountId, req.user.id);
-  const where = buildTradeWhere(req.query, req.user.id);
+  const where = buildTradeWhere(req.query, req.user.id, { ignoreDateFilters });
   const trades = await prisma.trade.findMany({
     where,
     orderBy: [{ entryTime: 'asc' }, { createdAt: 'asc' }],
@@ -62,89 +66,91 @@ const fetchAnalyticsTrades = async (req) => {
   return { trades, account };
 };
 
-const handleAnalyticsError = (res, error, fallbackMessage) => {
-  console.error(error);
-  res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : fallbackMessage });
-};
+/**
+ * Shared multi-currency normalization context so every analytics endpoint
+ * converts mixed-currency accounts consistently into targetCurrency.
+ */
+const buildNormalizedAnalyticsContext = async (req, { ignoreDateFilters = false, includeCapital = false } = {}) => {
+  const userId = req.user.id;
+  const accountId = req.query.accountId;
+  const [{ trades, account }, timezone] = await Promise.all([
+    fetchAnalyticsTrades(req, { ignoreDateFilters }),
+    req.query.timezone ? Promise.resolve(req.query.timezone) : getUserTimezone(userId),
+  ]);
 
-const getDashboardAnalytics = async (req, res) => {
-  try {
-    const dashboard = await buildDashboardAnalytics({ userId: req.user.id, user: req.user, query: req.query });
-    res.set('Cache-Control', 'no-store');
-    res.json(dashboard);
-  } catch (error) {
-    handleAnalyticsError(res, error, 'We couldn\'t assemble your dashboard.');
+  let selectedAccounts = [];
+  if (accountId && account) {
+    selectedAccounts = [account];
+  } else {
+    selectedAccounts = await prisma.tradingAccount.findMany({
+      where: { userId },
+      select: { id: true, name: true, startingBalance: true, currentBalance: true, currency: true },
+    });
   }
-};
 
-const getPerformanceAnalytics = async (req, res) => {
-  try {
-    const groupBy = req.query.groupBy || 'pair';
+  const isMultiAccount = !accountId && selectedAccounts.length > 1;
+  const targetCurrency = isMultiAccount ? 'USD' : (selectedAccounts[0]?.currency || 'USD');
 
-    if (!SUPPORTED_GROUPS.has(groupBy)) {
-      return res.status(400).json({
-        success: false,
-        message: 'We can\'t group your analytics that way.',
-        supportedGroupBy: [...SUPPORTED_GROUPS],
+  const rateCache = new Map();
+  const getRate = async (src) => {
+    const code = src || 'USD';
+    if (code === targetCurrency) return 1;
+    if (rateCache.has(code)) return rateCache.get(code);
+    const conv = await currencyService.convertAmount(1, code, targetCurrency);
+    const rate = conv?.convertedAmount ?? 1;
+    rateCache.set(code, rate);
+    return rate;
+  };
+
+  const normalizedAccounts = [];
+  for (const acc of selectedAccounts) {
+    const rate = await getRate(acc.currency);
+    normalizedAccounts.push({
+      ...acc,
+      startingBalance: roundMoney(Number(acc.startingBalance || 0) * rate),
+      currentBalance: roundMoney(Number(acc.currentBalance || 0) * rate),
+    });
+  }
+
+  const normalizeTradeList = async (tradeList) => {
+    const result = [];
+    for (const t of tradeList) {
+      const acc = selectedAccounts.find((a) => a.id === t.tradingAccountId);
+      const accCurrency = acc?.currency || 'USD';
+      let convertedPnl = Number(t.profitLossAmount || 0);
+      let convertedRisk = t.riskAmount !== null && t.riskAmount !== undefined ? Number(t.riskAmount) : null;
+      if (accCurrency !== targetCurrency) {
+        let rate;
+        if (t.fxRateToReporting && targetCurrency === 'USD') {
+          rate = Number(t.fxRateToReporting);
+        } else {
+          rate = await getRate(accCurrency);
+        }
+        convertedPnl *= rate;
+        if (convertedRisk !== null && Number.isFinite(convertedRisk)) {
+          convertedRisk *= rate;
+        }
+      }
+      result.push({
+        ...t,
+        profitLossAmount: roundMoney(convertedPnl),
+        ...(convertedRisk !== null && Number.isFinite(convertedRisk) ? { riskAmount: roundMoney(convertedRisk) } : {}),
       });
     }
+    return result;
+  };
 
-    const timezone = req.query.timezone || await getUserTimezone(req.user.id);
-    const { trades } = await fetchAnalyticsTrades(req);
+  const normalizedTrades = await normalizeTradeList(trades);
 
-    res.json({
-      success: true,
-      filters: req.query,
-      groupBy,
-      summary: calculateSummary(trades),
-      data: groupTrades(trades, groupBy, timezone),
-    });
-  } catch (error) {
-    handleAnalyticsError(res, error, 'We couldn\'t assemble your performance analytics.');
-  }
-};
+  let capital = {
+    openingBalance: roundMoney(normalizedAccounts.reduce((s, a) => s + Number(a.startingBalance || 0), 0)),
+    currentAccountBalance: roundMoney(normalizedAccounts.reduce((s, a) => s + Number(a.currentBalance || 0), 0)),
+    allCashFlow: { deposits: 0, withdrawals: 0, payouts: 0, fees: 0, adjustments: 0, netCashFlow: 0 },
+    periodCashFlow: { deposits: 0, withdrawals: 0, payouts: 0, fees: 0, adjustments: 0, netCashFlow: 0 },
+    hasCashFlowTransactions: false,
+  };
 
-const getSummaryAnalytics = async (req, res) => {
-  try {
-    const { trades } = await fetchAnalyticsTrades(req);
-    const summary = calculateSummary(trades);
-    const aPlusTrades = trades.filter((trade) => trade.isAPlusSetup === true);
-    const newsTrades = trades.filter((trade) => trade.newsRelated === true);
-
-    res.json({
-      success: true,
-      filters: req.query,
-      summary: {
-        ...summary,
-        aPlusSetupPerformance: calculateSummary(aPlusTrades),
-        newsRelatedPerformance: calculateSummary(newsTrades),
-      },
-    });
-  } catch (error) {
-    handleAnalyticsError(res, error, 'We couldn\'t calculate your analytics summary.');
-  }
-};
-
-const getEquityCurve = async (req, res) => {
-  try {
-    const { trades, account } = await fetchAnalyticsTrades(req);
-    const userId = req.user.id;
-    const accountId = req.query.accountId;
-
-    let selectedAccounts = [];
-    if (accountId && account) {
-      const fullAccount = await prisma.tradingAccount.findFirst({
-        where: { id: accountId, userId },
-        select: { id: true, name: true, startingBalance: true, currentBalance: true, currency: true },
-      });
-      selectedAccounts = fullAccount ? [fullAccount] : [account];
-    } else {
-      selectedAccounts = await prisma.tradingAccount.findMany({
-        where: { userId },
-        select: { id: true, name: true, startingBalance: true, currentBalance: true, currency: true },
-      });
-    }
-
+  if (includeCapital) {
     const accountIds = selectedAccounts.map((a) => a.id);
     const [activeTransactions, allAccountClosedTrades] = await Promise.all([
       prisma.accountTransaction.findMany({
@@ -177,55 +183,7 @@ const getEquityCurve = async (req, res) => {
         : Promise.resolve([]),
     ]);
 
-    const isMultiAccount = !accountId && selectedAccounts.length > 1;
-    const targetCurrency = isMultiAccount ? 'USD' : (selectedAccounts[0]?.currency || 'USD');
-
-    const normalizedAccounts = [];
-    const rateCache = new Map();
-    const getRate = async (src) => {
-      const code = src || 'USD';
-      if (code === targetCurrency) return 1;
-      if (rateCache.has(code)) return rateCache.get(code);
-      const conv = await currencyService.convertAmount(1, code, targetCurrency);
-      const rate = conv?.convertedAmount ?? 1;
-      rateCache.set(code, rate);
-      return rate;
-    };
-
-    for (const acc of selectedAccounts) {
-      const rate = await getRate(acc.currency);
-      normalizedAccounts.push({
-        ...acc,
-        startingBalance: roundMoney(Number(acc.startingBalance || 0) * rate),
-        currentBalance: roundMoney(Number(acc.currentBalance || 0) * rate),
-      });
-    }
-
-    const normalizeTradeList = async (tradeList) => {
-      const result = [];
-      for (const t of tradeList) {
-        const acc = selectedAccounts.find((a) => a.id === t.tradingAccountId);
-        const accCurrency = acc?.currency || 'USD';
-        let convertedPnl = Number(t.profitLossAmount || 0);
-        if (accCurrency !== targetCurrency) {
-          if (t.fxRateToReporting && targetCurrency === 'USD') {
-            convertedPnl *= Number(t.fxRateToReporting);
-          } else {
-            const rate = await getRate(accCurrency);
-            convertedPnl *= rate;
-          }
-        }
-        result.push({
-          ...t,
-          profitLossAmount: roundMoney(convertedPnl),
-        });
-      }
-      return result;
-    };
-
-    const normalizedTrades = await normalizeTradeList(trades);
     const normalizedAllClosedTrades = await normalizeTradeList(allAccountClosedTrades);
-
     const normalizedTx = [];
     for (const tx of activeTransactions) {
       const accCurrency = tx.tradingAccount?.currency || tx.currency || 'USD';
@@ -237,8 +195,6 @@ const getEquityCurve = async (req, res) => {
       });
     }
 
-    // Resolve per-account opening baseline independently so mixed legacy + ledger accounts
-    // preserve every selected account's opening balance.
     let combinedOpeningBalance = 0;
     for (const acc of normalizedAccounts) {
       const accOpeningTx = normalizedTx.filter(
@@ -279,16 +235,123 @@ const getEquityCurve = async (req, res) => {
 
     const allCashFlow = summarizeCashFlowTransactions(normalizedTx);
     const periodCashFlow = summarizeCashFlowTransactions(periodNormalizedTx);
-    const equityCurvePoints = calculateEquityCurve(normalizedTrades, normalizedAccounts);
-    const summary = calculateSummary(normalizedTrades);
-    const tradingPnl = summary.netRealisedProfitLoss || 0;
     const allTimeRealisedTradingPnl = roundMoney(
       calculateSummary(normalizedAllClosedTrades).netRealisedProfitLoss || 0
     );
     const currentAccountBalance = selectedAccounts.length > 0
       ? roundMoney(combinedOpeningBalance + allTimeRealisedTradingPnl + allCashFlow.netCashFlow)
       : 0;
-    const hasCashFlowTransactions = normalizedTx.length > 0;
+
+    capital = {
+      openingBalance: combinedOpeningBalance,
+      currentAccountBalance,
+      allCashFlow,
+      periodCashFlow,
+      hasCashFlowTransactions: normalizedTx.length > 0,
+    };
+  }
+
+  return {
+    selectedAccounts,
+    normalizedAccounts,
+    normalizedTrades,
+    targetCurrency,
+    timezone,
+    capital,
+  };
+};
+
+const parseBoundedInt = (raw, min, max, fieldName) => {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < min || num > max) {
+    const error = new Error(`Invalid ${fieldName}. Expected an integer between ${min} and ${max}.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return num;
+};
+
+const handleAnalyticsError = (res, error, fallbackMessage) => {
+  console.error(error);
+  res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : fallbackMessage });
+};
+
+const getDashboardAnalytics = async (req, res) => {
+  try {
+    const dashboard = await buildDashboardAnalytics({ userId: req.user.id, user: req.user, query: req.query });
+    res.set('Cache-Control', 'no-store');
+    res.json(dashboard);
+  } catch (error) {
+    handleAnalyticsError(res, error, 'We couldn\'t assemble your dashboard.');
+  }
+};
+
+const getPerformanceAnalytics = async (req, res) => {
+  try {
+    const groupBy = req.query.groupBy || 'pair';
+
+    if (!SUPPORTED_GROUPS.has(groupBy)) {
+      return res.status(400).json({
+        success: false,
+        message: 'We can\'t group your analytics that way.',
+        supportedGroupBy: [...SUPPORTED_GROUPS],
+      });
+    }
+
+    const { normalizedTrades, targetCurrency, timezone } = await buildNormalizedAnalyticsContext(req);
+    const streaksAndExtremes = calculateStreaksAndExtremes(normalizedTrades, timezone);
+
+    res.json({
+      success: true,
+      filters: req.query,
+      currency: targetCurrency,
+      timezone,
+      groupBy,
+      summary: calculateSummary(normalizedTrades),
+      streaksAndExtremes,
+      data: groupTrades(normalizedTrades, groupBy, timezone),
+    });
+  } catch (error) {
+    handleAnalyticsError(res, error, 'We couldn\'t assemble your performance analytics.');
+  }
+};
+
+const getSummaryAnalytics = async (req, res) => {
+  try {
+    const { normalizedTrades, targetCurrency } = await buildNormalizedAnalyticsContext(req);
+    const summary = calculateSummary(normalizedTrades);
+    const aPlusTrades = normalizedTrades.filter((trade) => trade.isAPlusSetup === true);
+    const newsTrades = normalizedTrades.filter((trade) => trade.newsRelated === true);
+
+    res.json({
+      success: true,
+      filters: req.query,
+      currency: targetCurrency,
+      summary: {
+        ...summary,
+        aPlusSetupPerformance: calculateSummary(aPlusTrades),
+        newsRelatedPerformance: calculateSummary(newsTrades),
+      },
+    });
+  } catch (error) {
+    handleAnalyticsError(res, error, 'We couldn\'t calculate your analytics summary.');
+  }
+};
+
+const getEquityCurve = async (req, res) => {
+  try {
+    const {
+      normalizedAccounts,
+      normalizedTrades,
+      targetCurrency,
+      capital,
+    } = await buildNormalizedAnalyticsContext(req, { includeCapital: true });
+
+    const equityCurvePoints = calculateEquityCurve(normalizedTrades, normalizedAccounts);
+    const summary = calculateSummary(normalizedTrades);
+    const tradingPnl = summary.netRealisedProfitLoss || 0;
+    const { openingBalance, periodCashFlow, currentAccountBalance, hasCashFlowTransactions } = capital;
 
     res.json({
       success: true,
@@ -296,14 +359,14 @@ const getEquityCurve = async (req, res) => {
       currency: targetCurrency,
       summary,
       metrics: {
-        openingBalance: combinedOpeningBalance,
+        openingBalance,
         deposits: periodCashFlow.deposits,
         withdrawals: periodCashFlow.withdrawals,
         payouts: periodCashFlow.payouts,
         fees: periodCashFlow.fees,
         adjustments: periodCashFlow.adjustments,
         netCashFlow: periodCashFlow.netCashFlow,
-        totalDeposits: roundMoney(combinedOpeningBalance + periodCashFlow.deposits),
+        totalDeposits: roundMoney(openingBalance + periodCashFlow.deposits),
         totalWithdrawals: roundMoney(periodCashFlow.withdrawals + periodCashFlow.payouts + periodCashFlow.fees),
         tradingPnl,
         netAccountChange: roundMoney(tradingPnl + periodCashFlow.netCashFlow),
@@ -320,14 +383,15 @@ const getEquityCurve = async (req, res) => {
 
 const getDrawdown = async (req, res) => {
   try {
-    const { trades, account } = await fetchAnalyticsTrades(req);
-    const startingBalance = account ? Number(account.startingBalance || 0) : null;
-    const equityCurve = calculateEquityCurve(trades, startingBalance);
+    const { normalizedTrades, normalizedAccounts, targetCurrency, capital } = await buildNormalizedAnalyticsContext(req, { includeCapital: true });
+    const startingBalance = normalizedAccounts.length > 0 ? capital.openingBalance : null;
+    const equityCurve = calculateEquityCurve(normalizedTrades, startingBalance);
     const drawdown = calculateDrawdown(equityCurve, startingBalance);
 
     res.json({
       success: true,
       filters: req.query,
+      currency: targetCurrency,
       maximumDrawdown: drawdown.maximumDrawdown,
       data: drawdown.data,
     });
@@ -338,16 +402,92 @@ const getDrawdown = async (req, res) => {
 
 const getRiskReward = async (req, res) => {
   try {
-    const { trades } = await fetchAnalyticsTrades(req);
+    const { normalizedTrades, targetCurrency } = await buildNormalizedAnalyticsContext(req);
 
     res.json({
       success: true,
       filters: req.query,
-      summary: calculateSummary(trades),
-      data: calculateRiskRewardDistribution(trades),
+      currency: targetCurrency,
+      summary: calculateSummary(normalizedTrades),
+      data: calculateRiskRewardDistribution(normalizedTrades),
     });
   } catch (error) {
     handleAnalyticsError(res, error, 'We hit a snag loading your risk-reward metrics.');
+  }
+};
+
+const getMonthlyMatrix = async (req, res) => {
+  try {
+    const year = parseBoundedInt(req.query.year, 1970, 2100, 'year');
+    const { normalizedTrades, targetCurrency, timezone, capital } = await buildNormalizedAnalyticsContext(req, {
+      ignoreDateFilters: true,
+      includeCapital: true,
+    });
+
+    const matrix = calculateMonthlyPerformanceMatrix(normalizedTrades, {
+      initialBalance: capital.openingBalance,
+      currentBalance: capital.currentAccountBalance,
+      timezone,
+      year,
+    });
+
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      currency: targetCurrency,
+      timezone,
+      ...matrix,
+    });
+  } catch (error) {
+    handleAnalyticsError(res, error, 'We couldn\'t calculate your monthly performance matrix.');
+  }
+};
+
+const getPerformanceCalendar = async (req, res) => {
+  try {
+    const year = parseBoundedInt(req.query.year, 1970, 2100, 'year');
+    const month = parseBoundedInt(req.query.month, 1, 12, 'month');
+    const view = req.query.view === 'year' ? 'year' : 'month';
+
+    const { normalizedTrades, targetCurrency, timezone, capital } = await buildNormalizedAnalyticsContext(req, {
+      ignoreDateFilters: true,
+      includeCapital: true,
+    });
+
+    const calendar = calculatePerformanceCalendar(normalizedTrades, {
+      initialBalance: capital.openingBalance,
+      currentBalance: capital.currentAccountBalance,
+      timezone,
+      year,
+      month,
+      view,
+    });
+
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      currency: targetCurrency,
+      timezone,
+      ...calendar,
+    });
+  } catch (error) {
+    handleAnalyticsError(res, error, 'We couldn\'t load your performance calendar.');
+  }
+};
+
+const getTradeFrequency = async (req, res) => {
+  try {
+    const { normalizedTrades, timezone } = await buildNormalizedAnalyticsContext(req);
+    const frequency = calculateTradeFrequency(normalizedTrades, { timezone });
+
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      timezone,
+      ...frequency,
+    });
+  } catch (error) {
+    handleAnalyticsError(res, error, 'We couldn\'t calculate your trade frequency metrics.');
   }
 };
 
@@ -358,4 +498,7 @@ module.exports = {
   getEquityCurve,
   getDrawdown,
   getRiskReward,
+  getMonthlyMatrix,
+  getPerformanceCalendar,
+  getTradeFrequency,
 };

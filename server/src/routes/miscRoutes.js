@@ -10,6 +10,9 @@ const {
   getEquityCurve,
   getDrawdown,
   getRiskReward,
+  getMonthlyMatrix,
+  getPerformanceCalendar,
+  getTradeFrequency,
 } = require('../controllers/analyticsController');
 const { deleteScreenshot } = require('../controllers/screenshotController');
 const {
@@ -112,6 +115,9 @@ router.get('/analytics/summary', protect, getSummaryAnalytics);
 router.get('/analytics/equity-curve', protect, getEquityCurve);
 router.get('/analytics/drawdown', protect, requireProFeature('analytics'), getDrawdown);
 router.get('/analytics/risk-reward', protect, requireProFeature('analytics'), getRiskReward);
+router.get('/analytics/monthly-matrix', protect, getMonthlyMatrix);
+router.get('/analytics/calendar', protect, getPerformanceCalendar);
+router.get('/analytics/frequency', protect, getTradeFrequency);
 
 router.get('/weekly-reviews', protect, getWeeklyReviews);
 router.post('/weekly-reviews/generate', protect, generateWeeklyReview);

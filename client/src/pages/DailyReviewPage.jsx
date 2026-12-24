@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Calendar,
   ChevronLeft,
@@ -133,8 +133,14 @@ const formatTradeTime = (timeStr) => {
 };
 
 export default function DailyReviewPage() {
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [selectedAccountId, setSelectedAccountId] = useState('');
+  const [searchParams] = useSearchParams();
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const paramDate = searchParams.get('date');
+    return paramDate && /^\d{4}-\d{2}-\d{2}$/.test(paramDate)
+      ? paramDate
+      : new Date().toISOString().split('T')[0];
+  });
+  const [selectedAccountId, setSelectedAccountId] = useState(() => searchParams.get('accountId') || '');
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
