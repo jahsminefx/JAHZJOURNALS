@@ -140,22 +140,107 @@ const computeTradeRMultiple = (trade) => {
   return round(pnl / risk, 2);
 };
 
-const buildDailyBuckets = (trades = [], initialBalance = 0, timezone = 'UTC') => {
-  const closed = trades
-    .filter(isClosedTrade)
-    .map((trade) => {
-      const ts = getTradeTimestamp(trade);
+const EVENT_TYPE_ORDER = {
+  OPENING_BALANCE: 0,
+  DEPOSIT: 1,
+  WITHDRAWAL: 2,
+  PAYOUT: 2,
+  FEE: 2,
+  TRADE: 3,
+  ADJUSTMENT: 4,
+};
+
+const normalizeCashFlowEvents = (transactions = [], timezone = 'UTC') => {
+  if (!Array.isArray(transactions) || transactions.length === 0) return [];
+  return transactions
+    .map((tx) => {
+      const type = String(tx?.type || '').toUpperCase();
+      if (!type || type === 'OPENING_BALANCE') return null;
+      const rawTs = tx.occurredAt || tx.createdAt;
+      const ts = rawTs instanceof Date ? rawTs : new Date(rawTs);
+      if (Number.isNaN(ts.getTime())) return null;
       const parts = getLocalDateParts(ts, timezone);
       if (!parts) return null;
-      return { trade, ts: new Date(ts), parts };
+      const absAmount = Math.abs(Number(tx.amount ?? tx.signedAmount ?? 0)) || 0;
+      const hasSigned = tx.signedAmount !== undefined && tx.signedAmount !== null && Number.isFinite(Number(tx.signedAmount));
+      const signedAmount = hasSigned
+        ? Number(tx.signedAmount)
+        : (type === 'WITHDRAWAL' || type === 'PAYOUT' || type === 'FEE' || String(tx.direction || '').toUpperCase() === 'OUTFLOW'
+          ? -absAmount
+          : absAmount);
+      if (!Number.isFinite(signedAmount) || signedAmount === 0) return null;
+      return {
+        kind: 'CASH_FLOW',
+        type,
+        signedAmount,
+        isDeposit: type === 'DEPOSIT' && signedAmount > 0,
+        ts,
+        tsMs: ts.getTime(),
+        order: EVENT_TYPE_ORDER[type] ?? 4,
+        parts,
+      };
     })
-    .filter(Boolean)
-    .sort((a, b) => a.ts - b.ts);
+    .filter(Boolean);
+};
+
+const computeTotalFunded = (initialBalance = 0, cashFlowEvents = []) => {
+  const safeInitial = Number(initialBalance) || 0;
+  const depositSum = cashFlowEvents.reduce((sum, ev) => sum + (ev.isDeposit ? ev.signedAmount : 0), 0);
+  return round(safeInitial + depositSum, 2);
+};
+
+const buildDailyBuckets = (trades = [], initialBalance = 0, timezone = 'UTC', cashFlowTransactions = []) => {
+  const safeInitial = Number(initialBalance) || 0;
+  const cashFlowEvents = normalizeCashFlowEvents(cashFlowTransactions, timezone);
+  const totalFunded = computeTotalFunded(safeInitial, cashFlowEvents);
+
+  const tradeEvents = trades
+    .filter(isClosedTrade)
+    .map((trade) => {
+      const rawTs = getTradeTimestamp(trade);
+      const ts = rawTs instanceof Date ? rawTs : new Date(rawTs);
+      if (Number.isNaN(ts.getTime())) return null;
+      const parts = getLocalDateParts(ts, timezone);
+      if (!parts) return null;
+      return {
+        kind: 'TRADE',
+        type: 'TRADE',
+        trade,
+        ts,
+        tsMs: ts.getTime(),
+        order: EVENT_TYPE_ORDER.TRADE,
+        parts,
+      };
+    })
+    .filter(Boolean);
+
+  const timeline = [...cashFlowEvents, ...tradeEvents].sort((a, b) => {
+    if (a.tsMs !== b.tsMs) return a.tsMs - b.tsMs;
+    return a.order - b.order;
+  });
 
   const dayMap = new Map();
-  for (const item of closed) {
+  const dayCashFlowMap = new Map();
+  let runningBalance = safeInitial;
+  let runningFunded = safeInitial;
+
+  for (const event of timeline) {
+    if (event.kind === 'CASH_FLOW') {
+      runningBalance += event.signedAmount;
+      if (event.isDeposit) runningFunded += event.signedAmount;
+      const cfKey = event.parts.dateKey;
+      const prev = dayCashFlowMap.get(cfKey) || { cashFlowDelta: 0, depositDelta: 0 };
+      prev.cashFlowDelta = round(prev.cashFlowDelta + event.signedAmount, 2);
+      prev.depositDelta = round(prev.depositDelta + (event.isDeposit ? event.signedAmount : 0), 2);
+      dayCashFlowMap.set(cfKey, prev);
+      continue;
+    }
+
+    const item = event;
     const key = item.parts.dateKey;
+    const preTradeBalance = round(runningBalance, 2);
     if (!dayMap.has(key)) {
+      const cfStats = dayCashFlowMap.get(key) || { cashFlowDelta: 0, depositDelta: 0 };
       dayMap.set(key, {
         date: key,
         year: item.parts.year,
@@ -170,6 +255,12 @@ const buildDailyBuckets = (trades = [], initialBalance = 0, timezone = 'UTC') =>
         breakevens: 0,
         rMultipleSum: 0,
         rMultipleCount: 0,
+        cashFlowDelta: cfStats.cashFlowDelta,
+        depositDelta: cfStats.depositDelta,
+        startOfDayBalance: preTradeBalance,
+        fundedAtStartOfDay: round(runningFunded, 2),
+        twrFactor: 1,
+        hasValidTwr: false,
         trades: [],
       });
     }
@@ -177,6 +268,12 @@ const buildDailyBuckets = (trades = [], initialBalance = 0, timezone = 'UTC') =>
     const pnl = Number(item.trade.profitLossAmount || 0);
     const res = normalizeTradeResult(item.trade);
     const rMult = computeTradeRMultiple(item.trade);
+
+    if (runningBalance > 0) {
+      const stepFactor = Math.max(0, 1 + (pnl / runningBalance));
+      bucket.twrFactor *= stepFactor;
+      bucket.hasValidTwr = true;
+    }
 
     bucket.pnl = round(bucket.pnl + pnl, 2);
     bucket.tradeCount += 1;
@@ -205,33 +302,41 @@ const buildDailyBuckets = (trades = [], initialBalance = 0, timezone = 'UTC') =>
       strategyName: item.trade.strategy?.name || null,
       setupName: item.trade.setup?.name || null,
     });
+
+    runningBalance += pnl;
+    bucket.endOfDayBalance = round(runningBalance, 2);
   }
 
   const sortedDays = [...dayMap.values()].sort((a, b) => a.date.localeCompare(b.date));
-  let runningBalance = Number(initialBalance) || 0;
   const enrichedMap = new Map();
 
   for (const day of sortedDays) {
-    const startBalance = round(runningBalance, 2);
-    const initialGainPercent = initialBalance > 0 ? round((day.pnl / initialBalance) * 100, 2) : null;
-    const runningGainPercent = startBalance > 0 ? round((day.pnl / startBalance) * 100, 2) : null;
+    const cfStats = dayCashFlowMap.get(day.date);
+    if (cfStats) {
+      day.cashFlowDelta = cfStats.cashFlowDelta;
+      day.depositDelta = cfStats.depositDelta;
+    }
+    const startBalance = round(day.startOfDayBalance, 2);
+    const totalFundedGainPercent = totalFunded > 0 ? round((day.pnl / totalFunded) * 100, 2) : null;
+    const runningGainPercent = day.hasValidTwr ? round((day.twrFactor - 1) * 100, 2) : null;
     const winRate = day.tradeCount > 0 ? round((day.wins / day.tradeCount) * 100, 1) : 0;
     const rMultiple = day.rMultipleCount > 0 ? round(day.rMultipleSum, 2) : null;
 
     enrichedMap.set(day.date, {
       ...day,
       startOfDayBalance: startBalance,
-      endOfDayBalance: round(startBalance + day.pnl, 2),
-      initialGainPercent,
+      endOfDayBalance: day.endOfDayBalance ?? round(startBalance + day.pnl, 2),
+      initialGainPercent: totalFundedGainPercent,
+      totalFundedGainPercent,
       runningGainPercent,
+      twrFactor: day.hasValidTwr ? day.twrFactor : null,
       winRate,
       rMultiple,
       outcome: day.pnl > 0 ? 'PROFIT' : (day.pnl < 0 ? 'LOSS' : 'BREAKEVEN'),
     });
-    runningBalance += day.pnl;
   }
 
-  return { sortedDays: [...enrichedMap.values()], dayMap: enrichedMap };
+  return { sortedDays: [...enrichedMap.values()], dayMap: enrichedMap, totalFunded, hasCashFlowEvents: cashFlowEvents.length > 0 };
 };
 
 const calculateSummary = (trades = []) => {
@@ -281,74 +386,158 @@ const calculateSummary = (trades = []) => {
   };
 };
 
-const calculateEquityCurve = (trades = [], accountsInput = null) => {
-  let totalDeposits = 0;
-  let totalWithdrawals = 0;
+const calculateEquityCurve = (trades = [], accountsInput = null, { cashFlowTransactions = [], timezone = 'UTC' } = {}) => {
+  let startingDeposits = 0;
+  let startingWithdrawals = 0;
 
   if (Array.isArray(accountsInput)) {
     accountsInput.forEach((acc) => {
-      totalDeposits += Number(acc.startingBalance || 0);
-      totalWithdrawals += Number(acc.totalWithdrawals || 0);
+      startingDeposits += Number(acc.startingBalance || 0);
+      startingWithdrawals += Number(acc.totalWithdrawals || 0);
     });
   } else if (accountsInput !== null && typeof accountsInput === 'object') {
-    totalDeposits = Number(accountsInput.startingBalance || 0);
-    totalWithdrawals = Number(accountsInput.totalWithdrawals || 0);
+    startingDeposits = Number(accountsInput.startingBalance || 0);
+    startingWithdrawals = Number(accountsInput.totalWithdrawals || 0);
   } else if (typeof accountsInput === 'number') {
-    totalDeposits = accountsInput;
+    startingDeposits = accountsInput;
   }
 
-  const netFunding = totalDeposits - totalWithdrawals;
+  const openingFunding = startingDeposits - startingWithdrawals;
+  const cashFlowEvents = normalizeCashFlowEvents(cashFlowTransactions, timezone);
+  const totalFunded = computeTotalFunded(openingFunding, cashFlowEvents);
+  const totalOutflowsFromEvents = cashFlowEvents.reduce(
+    (sum, ev) => sum + ((ev.type === 'WITHDRAWAL' || ev.type === 'PAYOUT' || ev.type === 'FEE') ? Math.abs(ev.signedAmount) : 0),
+    0
+  );
+
+  const tradeEvents = [...trades]
+    .map((trade) => {
+      const rawTs = getTradeTimestamp(trade);
+      const ts = rawTs instanceof Date ? rawTs : new Date(rawTs);
+      if (Number.isNaN(ts.getTime())) return null;
+      return {
+        kind: 'TRADE',
+        type: 'TRADE',
+        trade,
+        ts,
+        tsMs: ts.getTime(),
+        order: EVENT_TYPE_ORDER.TRADE,
+      };
+    })
+    .filter(Boolean);
+
+  const timeline = [...cashFlowEvents, ...tradeEvents].sort((a, b) => {
+    if (a.tsMs !== b.tsMs) return a.tsMs - b.tsMs;
+    return a.order - b.order;
+  });
+
+  let runningBalance = openingFunding;
   let cumulativeProfitLoss = 0;
-  const sortedTrades = [...trades].sort((a, b) => getTradeTimestamp(a) - getTradeTimestamp(b));
+  let cumulativeCashFlow = 0;
+  let twrFactor = 1;
+  let pendingCashFlowDelta = 0;
+  let pendingCashFlowCount = 0;
+  const pendingCashFlowTypes = [];
+  const points = [];
 
-  const points = sortedTrades.map((trade) => {
+  for (const event of timeline) {
+    if (event.kind === 'CASH_FLOW') {
+      runningBalance += event.signedAmount;
+      cumulativeCashFlow += event.signedAmount;
+      pendingCashFlowDelta += event.signedAmount;
+      pendingCashFlowCount += 1;
+      pendingCashFlowTypes.push({ type: event.type, amount: round(event.signedAmount, 2) });
+      continue;
+    }
+
+    const trade = event.trade;
     const tradePnl = Number(trade.profitLossAmount || 0);
+    if (runningBalance > 0) {
+      twrFactor *= Math.max(0, 1 + (tradePnl / runningBalance));
+    }
     cumulativeProfitLoss += tradePnl;
-    const timestamp = getTradeTimestamp(trade);
-    const accountBalance = netFunding + cumulativeProfitLoss;
-    const returnPercent = netFunding > 0 ? round((cumulativeProfitLoss / netFunding) * 100, 2) : 0;
+    runningBalance += tradePnl;
 
-    return {
+    const returnPercent = openingFunding > 0 || cashFlowEvents.length > 0
+      ? round((twrFactor - 1) * 100, 2)
+      : 0;
+    const totalFundedReturnPercent = totalFunded > 0
+      ? round((cumulativeProfitLoss / totalFunded) * 100, 2)
+      : 0;
+
+    points.push({
       tradeId: trade.id,
-      timestamp,
-      label: timestamp.toISOString(),
+      timestamp: event.ts,
+      label: event.ts.toISOString(),
       profitLoss: round(tradePnl),
       cumulativeProfitLoss: round(cumulativeProfitLoss),
       returnPercent,
-      accountBalance: round(accountBalance),
-      equity: round(accountBalance),
-    };
-  });
+      totalFundedReturnPercent,
+      twrIndex: round(twrFactor * 100, 4),
+      accountBalance: round(runningBalance),
+      equity: round(runningBalance),
+      cashFlowDelta: round(pendingCashFlowDelta, 2),
+      cashFlowCount: pendingCashFlowCount,
+      ...(pendingCashFlowCount > 0 ? { cashFlows: pendingCashFlowTypes.slice() } : {}),
+    });
 
+    pendingCashFlowDelta = 0;
+    pendingCashFlowCount = 0;
+    pendingCashFlowTypes.length = 0;
+  }
+
+  // Account for any trailing cash flows after the last trade in the reported ending balance
   const tradingPnl = round(cumulativeProfitLoss);
-  const currentAccountBalance = round(netFunding + cumulativeProfitLoss);
+  const currentAccountBalance = round(openingFunding + cumulativeCashFlow + cumulativeProfitLoss);
 
   points.metrics = {
-    totalDeposits: round(totalDeposits),
-    totalWithdrawals: round(totalWithdrawals),
+    totalDeposits: round(totalFunded),
+    totalWithdrawals: round(startingWithdrawals + totalOutflowsFromEvents),
+    netCashFlow: round(cumulativeCashFlow),
     tradingPnl,
     currentAccountBalance,
+    hasCashFlowEvents: cashFlowEvents.length > 0,
+    twrReturnPercent: (openingFunding > 0 || cashFlowEvents.length > 0) ? round((twrFactor - 1) * 100, 2) : 0,
   };
 
   return points;
 };
 
 const calculateDrawdown = (equityCurve = [], startingBalance = null) => {
-  let runningPeak = startingBalance === null ? 0 : startingBalance;
+  const hasTwr = equityCurve.some((p) => Number.isFinite(Number(p.twrIndex)));
+  let runningPeakEquity = startingBalance === null ? 0 : startingBalance;
+  let runningPeakPnl = 0;
+  let runningPeakTwr = 100;
   let maximumDrawdown = 0;
+
   const data = equityCurve.map((point) => {
     const equity = Number(point.equity || 0);
-    runningPeak = Math.max(runningPeak, equity);
-    const drawdownAmount = Math.max(0, runningPeak - equity);
+    runningPeakEquity = Math.max(runningPeakEquity, equity);
+
+    // Measure trading drawdown from cumulative P/L peak so withdrawals never look like losses
+    const cumPnl = Number.isFinite(Number(point.cumulativeProfitLoss)) ? Number(point.cumulativeProfitLoss) : (equity - (startingBalance || 0));
+    runningPeakPnl = Math.max(runningPeakPnl, cumPnl);
+    const drawdownAmount = Math.max(0, runningPeakPnl - cumPnl);
     maximumDrawdown = Math.max(maximumDrawdown, drawdownAmount);
+
+    let drawdownPercentage = null;
+    if (hasTwr && Number.isFinite(Number(point.twrIndex))) {
+      const twr = Number(point.twrIndex);
+      runningPeakTwr = Math.max(runningPeakTwr, twr);
+      drawdownPercentage = startingBalance !== null && runningPeakTwr > 0
+        ? round(((runningPeakTwr - twr) / runningPeakTwr) * 100, 2)
+        : null;
+    } else if (startingBalance && runningPeakEquity > 0) {
+      drawdownPercentage = round((Math.max(0, runningPeakEquity - equity) / runningPeakEquity) * 100, 2);
+    }
 
     return {
       timestamp: point.timestamp,
       tradeId: point.tradeId,
       cumulativeEquity: round(equity),
-      runningPeak: round(runningPeak),
+      runningPeak: round(hasTwr ? (startingBalance || 0) + runningPeakPnl : runningPeakEquity),
       drawdownAmount: round(drawdownAmount),
-      drawdownPercentage: startingBalance && runningPeak > 0 ? round((drawdownAmount / runningPeak) * 100, 2) : null,
+      drawdownPercentage,
     };
   });
 
@@ -482,10 +671,11 @@ const calculateMonthlyPerformanceMatrix = (trades = [], {
   currentBalance = 0,
   timezone = 'UTC',
   year = null,
+  cashFlowTransactions = [],
 } = {}) => {
   const safeInitial = Number(initialBalance) || 0;
   const safeCurrent = Number(currentBalance) || 0;
-  const { sortedDays } = buildDailyBuckets(trades, safeInitial, timezone);
+  const { sortedDays, totalFunded, hasCashFlowEvents } = buildDailyBuckets(trades, safeInitial, timezone, cashFlowTransactions);
 
   const monthBuckets = new Map();
   for (const day of sortedDays) {
@@ -503,6 +693,8 @@ const calculateMonthlyPerformanceMatrix = (trades = [], {
         startOfMonthBalance: day.startOfDayBalance,
         accumInitialPct: 0,
         accumCurrentPct: 0,
+        twrFactor: 1,
+        hasTwr: false,
         hasAccumInitial: false,
         hasAccumCurrent: false,
       });
@@ -514,13 +706,17 @@ const calculateMonthlyPerformanceMatrix = (trades = [], {
     mb.losses += day.losses;
     mb.breakevens += day.breakevens;
     mb.activeDays += 1;
-    if (day.initialGainPercent !== null) {
-      mb.accumInitialPct += day.initialGainPercent;
+    if (day.totalFundedGainPercent !== null) {
+      mb.accumInitialPct += day.totalFundedGainPercent;
       mb.hasAccumInitial = true;
     }
     if (day.runningGainPercent !== null) {
       mb.accumCurrentPct += day.runningGainPercent;
       mb.hasAccumCurrent = true;
+    }
+    if (day.twrFactor !== null) {
+      mb.twrFactor *= day.twrFactor;
+      mb.hasTwr = true;
     }
   }
 
@@ -572,8 +768,8 @@ const calculateMonthlyPerformanceMatrix = (trades = [], {
 
       const accumInitialPct = mb.hasAccumInitial ? round(mb.accumInitialPct, 2) : null;
       const accumCurrentPct = mb.hasAccumCurrent ? round(mb.accumCurrentPct, 2) : null;
-      const overallInitialPct = safeInitial > 0 ? round((mb.pnl / safeInitial) * 100, 2) : null;
-      const overallCurrentPct = mb.startOfMonthBalance > 0 ? round((mb.pnl / mb.startOfMonthBalance) * 100, 2) : null;
+      const overallInitialPct = totalFunded > 0 ? round((mb.pnl / totalFunded) * 100, 2) : null;
+      const overallCurrentPct = mb.hasTwr ? round((mb.twrFactor - 1) * 100, 2) : null;
 
       ytdPnl = round(ytdPnl + mb.pnl, 2);
       ytdTrades += mb.tradeCount;
@@ -589,8 +785,8 @@ const calculateMonthlyPerformanceMatrix = (trades = [], {
         ytdAccumCurrent += accumCurrentPct;
         hasYtdAccumCurrent = true;
       }
-      if (overallCurrentPct !== null) {
-        ytdCompoundCurrentFactor *= (1 + (mb.pnl / mb.startOfMonthBalance));
+      if (mb.hasTwr) {
+        ytdCompoundCurrentFactor *= mb.twrFactor;
         hasYtdOverallCurrent = true;
       }
 
@@ -615,6 +811,7 @@ const calculateMonthlyPerformanceMatrix = (trades = [], {
     return {
       year: yr,
       months,
+      _twrFactor: hasYtdOverallCurrent ? ytdCompoundCurrentFactor : null,
       ytd: {
         hasTrades: ytdTrades > 0,
         pnl: ytdPnl,
@@ -625,7 +822,7 @@ const calculateMonthlyPerformanceMatrix = (trades = [], {
         startOfYearBalance: yearStartBalance,
         accumInitialPct: hasYtdAccumInitial ? round(ytdAccumInitial, 2) : null,
         accumCurrentPct: hasYtdAccumCurrent ? round(ytdAccumCurrent, 2) : null,
-        overallInitialPct: (ytdTrades > 0 && safeInitial > 0) ? round((ytdPnl / safeInitial) * 100, 2) : null,
+        overallInitialPct: (ytdTrades > 0 && totalFunded > 0) ? round((ytdPnl / totalFunded) * 100, 2) : null,
         overallCurrentPct: hasYtdOverallCurrent ? round((ytdCompoundCurrentFactor - 1) * 100, 2) : null,
       },
     };
@@ -649,24 +846,29 @@ const calculateMonthlyPerformanceMatrix = (trades = [], {
       totalAccumCurrent += r.ytd.accumCurrentPct;
       hasTotalAccumCurrent = true;
     }
-    if (r.ytd.overallCurrentPct !== null) {
-      totalCompoundFactor *= (1 + (r.ytd.overallCurrentPct / 100));
+    if (r._twrFactor !== null) {
+      totalCompoundFactor *= r._twrFactor;
       hasTotalOverallCurrent = true;
     }
   }
 
+  const cleanRows = rows.map(({ _twrFactor, ...rest }) => rest);
+
   return {
     availableYears: allYears,
     initialBalance: round(safeInitial, 2),
+    totalFunded: round(totalFunded, 2),
+    totalDepositsAdded: round(Math.max(0, totalFunded - safeInitial), 2),
     currentBalance: round(safeCurrent, 2),
-    rows,
+    hasCashFlowEvents,
+    rows: cleanRows,
     totals: {
       hasTrades: totalTrades > 0,
       pnl: totalPnl,
       tradeCount: totalTrades,
       accumInitialPct: hasTotalAccumInitial ? round(totalAccumInitial, 2) : null,
       accumCurrentPct: hasTotalAccumCurrent ? round(totalAccumCurrent, 2) : null,
-      overallInitialPct: (totalTrades > 0 && safeInitial > 0) ? round((totalPnl / safeInitial) * 100, 2) : null,
+      overallInitialPct: (totalTrades > 0 && totalFunded > 0) ? round((totalPnl / totalFunded) * 100, 2) : null,
       overallCurrentPct: hasTotalOverallCurrent ? round((totalCompoundFactor - 1) * 100, 2) : null,
     },
   };
@@ -679,6 +881,7 @@ const calculatePerformanceCalendar = (trades = [], {
   year,
   month,
   view = 'month',
+  cashFlowTransactions = [],
 } = {}) => {
   const safeInitial = Number(initialBalance) || 0;
   const safeCurrent = Number(currentBalance) || 0;
@@ -686,7 +889,7 @@ const calculatePerformanceCalendar = (trades = [], {
   const targetYear = Number(year) || nowParts.year;
   const targetMonth = Number(month) || nowParts.month;
 
-  const { sortedDays, dayMap } = buildDailyBuckets(trades, safeInitial, timezone);
+  const { sortedDays, dayMap, totalFunded, hasCashFlowEvents } = buildDailyBuckets(trades, safeInitial, timezone, cashFlowTransactions);
   const availableYears = [...new Set([...sortedDays.map((d) => d.year), targetYear])].sort((a, b) => b - a);
 
   const firstOfMonth = new Date(Date.UTC(targetYear, targetMonth - 1, 1, 12, 0, 0));
@@ -717,12 +920,26 @@ const calculatePerformanceCalendar = (trades = [], {
       winRate: entry ? entry.winRate : 0,
       rMultiple: entry ? entry.rMultiple : null,
       initialGainPercent: entry ? entry.initialGainPercent : null,
+      totalFundedGainPercent: entry ? entry.totalFundedGainPercent : null,
       runningGainPercent: entry ? entry.runningGainPercent : null,
       startOfDayBalance: entry ? entry.startOfDayBalance : null,
+      cashFlowDelta: entry ? entry.cashFlowDelta : 0,
       outcome: entry ? entry.outcome : null,
       trades: entry ? entry.trades : [],
     };
   });
+
+  const compoundTwrPct = (days) => {
+    let factor = 1;
+    let hasValid = false;
+    for (const d of days) {
+      if (d.twrFactor !== null && Number.isFinite(d.twrFactor)) {
+        factor *= d.twrFactor;
+        hasValid = true;
+      }
+    }
+    return hasValid ? round((factor - 1) * 100, 2) : null;
+  };
 
   const monthActiveDays = sortedDays.filter((d) => d.year === targetYear && d.month === targetMonth);
   const monthPnl = round(monthActiveDays.reduce((s, d) => s + d.pnl, 0), 2);
@@ -730,7 +947,6 @@ const calculatePerformanceCalendar = (trades = [], {
   const monthWins = monthActiveDays.reduce((s, d) => s + d.wins, 0);
   const monthLosses = monthActiveDays.reduce((s, d) => s + d.losses, 0);
   const monthBreakevens = monthActiveDays.reduce((s, d) => s + d.breakevens, 0);
-  const monthStartBalance = monthActiveDays.length > 0 ? monthActiveDays[0].startOfDayBalance : safeInitial;
 
   const yearMonths = Array.from({ length: 12 }, (_, idx) => {
     const mNum = idx + 1;
@@ -740,7 +956,6 @@ const calculatePerformanceCalendar = (trades = [], {
     const activeInM = sortedDays.filter((d) => d.year === targetYear && d.month === mNum);
     const mPnl = round(activeInM.reduce((s, d) => s + d.pnl, 0), 2);
     const mTrades = activeInM.reduce((s, d) => s + d.tradeCount, 0);
-    const mStartBal = activeInM.length > 0 ? activeInM[0].startOfDayBalance : safeInitial;
     const mR = activeInM.filter((d) => d.rMultiple !== null);
     const mRSum = mR.length > 0 ? round(mR.reduce((s, d) => s + d.rMultiple, 0), 2) : null;
 
@@ -760,7 +975,10 @@ const calculatePerformanceCalendar = (trades = [], {
         winRate: entry ? entry.winRate : 0,
         rMultiple: entry ? entry.rMultiple : null,
         initialGainPercent: entry ? entry.initialGainPercent : null,
+        totalFundedGainPercent: entry ? entry.totalFundedGainPercent : null,
         runningGainPercent: entry ? entry.runningGainPercent : null,
+        startOfDayBalance: entry ? entry.startOfDayBalance : null,
+        cashFlowDelta: entry ? entry.cashFlowDelta : 0,
         outcome: entry ? entry.outcome : null,
         trades: entry ? entry.trades : [],
       };
@@ -772,8 +990,8 @@ const calculatePerformanceCalendar = (trades = [], {
       startOffset: offset,
       pnl: mPnl,
       tradeCount: mTrades,
-      initialGainPercent: (mTrades > 0 && safeInitial > 0) ? round((mPnl / safeInitial) * 100, 2) : null,
-      runningGainPercent: (mTrades > 0 && mStartBal > 0) ? round((mPnl / mStartBal) * 100, 2) : null,
+      initialGainPercent: (mTrades > 0 && totalFunded > 0) ? round((mPnl / totalFunded) * 100, 2) : null,
+      runningGainPercent: mTrades > 0 ? compoundTwrPct(activeInM) : null,
       rMultiple: mRSum,
       days: miniDays,
     };
@@ -785,7 +1003,9 @@ const calculatePerformanceCalendar = (trades = [], {
     month: targetMonth,
     availableYears,
     initialBalance: round(safeInitial, 2),
+    totalFunded: round(totalFunded, 2),
     currentBalance: round(safeCurrent, 2),
+    hasCashFlowEvents,
     monthSummary: {
       pnl: monthPnl,
       tradeCount: monthTrades,
@@ -794,8 +1014,8 @@ const calculatePerformanceCalendar = (trades = [], {
       breakevens: monthBreakevens,
       activeDays: monthActiveDays.length,
       winRate: monthTrades > 0 ? round((monthWins / monthTrades) * 100, 1) : 0,
-      initialGainPercent: (monthTrades > 0 && safeInitial > 0) ? round((monthPnl / safeInitial) * 100, 2) : null,
-      runningGainPercent: (monthTrades > 0 && monthStartBalance > 0) ? round((monthPnl / monthStartBalance) * 100, 2) : null,
+      initialGainPercent: (monthTrades > 0 && totalFunded > 0) ? round((monthPnl / totalFunded) * 100, 2) : null,
+      runningGainPercent: monthTrades > 0 ? compoundTwrPct(monthActiveDays) : null,
     },
     gridDays,
     yearMonths,

@@ -35,8 +35,10 @@ test('Analytics tooltip and calendar use accessible roles and dual-theme semanti
   assert.ok(tooltip.includes('role="tooltip"'));
   assert.ok(matrix.includes('Accum. Sessions Gains %'));
   assert.ok(matrix.includes('Overall Gain %'));
-  assert.ok(matrix.includes('Initial Balance'));
-  assert.ok(matrix.includes('Current Balance'));
+  assert.ok(matrix.includes('Total Funded'));
+  assert.ok(matrix.includes('Running Capital (TWR)'));
+  assert.ok(calendar.includes('Total Funded'));
+  assert.ok(calendar.includes('Running Capital (TWR)'));
   assert.ok(calendar.includes('text-emerald-700 dark:text-emerald-400'));
   assert.ok(calendar.includes('text-rose-700 dark:text-rose-400'));
   assert.ok(freq.includes('Trades / day'));

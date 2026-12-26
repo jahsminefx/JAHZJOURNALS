@@ -60,7 +60,12 @@ const MonthlyPerformanceMatrix = ({
   onSelectMonth = null,
 }) => {
   const [gainMode, setGainMode] = useState('accum'); // 'accum' | 'overall'
-  const [balanceBasis, setBalanceBasis] = useState('initial'); // 'initial' | 'current'
+  const [manualBasis, setManualBasis] = useState(null); // null => auto
+  const balanceBasis = manualBasis ?? (data?.hasCashFlowEvents ? 'current' : 'initial');
+  const setBalanceBasis = (next) => setManualBasis(next);
+  const fundedBasisAmount = Number(data?.totalFunded ?? data?.initialBalance ?? 0);
+  const openingAmount = Number(data?.initialBalance ?? 0);
+  const addedDepositsAmount = Number(data?.totalDepositsAdded ?? Math.max(0, fundedBasisAmount - openingAmount));
 
   const valueKey = useMemo(() => {
     if (gainMode === 'accum' && balanceBasis === 'initial') return 'accumInitialPct';
@@ -109,14 +114,14 @@ const MonthlyPerformanceMatrix = ({
             <RadioPill
               checked={balanceBasis === 'initial'}
               onClick={() => setBalanceBasis('initial')}
-              label="Initial Balance"
-              tooltip="Uses your combined opening balance as the fixed denominator across every period."
+              label="Total Funded"
+              tooltip="Uses your opening balance plus all subsequent deposits as the denominator so later top-ups don't inflate profit %."
             />
             <RadioPill
               checked={balanceBasis === 'current'}
               onClick={() => setBalanceBasis('current')}
-              label="Current Balance"
-              tooltip="Uses the historical running balance entering each trading day or month for true compounded growth."
+              label="Running Capital (TWR)"
+              tooltip="Time-Weighted Return: adjusts your balance at every deposit, withdrawal, payout, fee, and adjustment so cash flows never fake profits or losses."
             />
           </div>
         </div>
@@ -208,7 +213,11 @@ const MonthlyPerformanceMatrix = ({
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <p className="text-[11px] text-muted">
                 {hasAnyTrades
-                  ? `Basis: ${balanceBasis === 'initial' ? `Initial Balance (${formatCurrency(data?.initialBalance || 0, currency)})` : 'Historical Running Balance'} · ${totals.tradeCount} closed trade${totals.tradeCount === 1 ? '' : 's'}`
+                  ? (balanceBasis === 'initial'
+                    ? (data?.hasCashFlowEvents && addedDepositsAmount > 0
+                      ? `Basis: Total Funded (${formatCurrency(fundedBasisAmount, currency)} = Opening ${formatCurrency(openingAmount, currency)} + Deposits ${formatCurrency(addedDepositsAmount, currency)}) · ${totals.tradeCount} closed trade${totals.tradeCount === 1 ? '' : 's'}`
+                      : `Basis: Total Funded (${formatCurrency(fundedBasisAmount, currency)}) · ${totals.tradeCount} closed trade${totals.tradeCount === 1 ? '' : 's'}`)
+                    : `Basis: Running Capital (TWR — deposits, withdrawals, payouts & fees excluded from P/L) · ${totals.tradeCount} closed trade${totals.tradeCount === 1 ? '' : 's'}`)
                   : 'Close your first trade to populate monthly returns.'}
               </p>
 

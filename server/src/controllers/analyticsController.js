@@ -178,6 +178,9 @@ const buildNormalizedAnalyticsContext = async (req, { ignoreDateFilters = false,
               result: true,
               profitLossAmount: true,
               fxRateToReporting: true,
+              entryTime: true,
+              exitTime: true,
+              createdAt: true,
             },
           })
         : Promise.resolve([]),
@@ -242,12 +245,40 @@ const buildNormalizedAnalyticsContext = async (req, { ignoreDateFilters = false,
       ? roundMoney(combinedOpeningBalance + allTimeRealisedTradingPnl + allCashFlow.netCashFlow)
       : 0;
 
+    const nonOpeningTx = normalizedTx.filter(
+      (tx) => String(tx.type || '').toUpperCase() !== 'OPENING_BALANCE'
+    );
+    const periodNonOpeningTx = periodNormalizedTx.filter(
+      (tx) => String(tx.type || '').toUpperCase() !== 'OPENING_BALANCE'
+    );
+
+    let openingIntoRange = combinedOpeningBalance;
+    if (rangeStart) {
+      const preRangeTradesPnl = normalizedAllClosedTrades.reduce((sum, t) => {
+        const ts = new Date(t.exitTime || t.entryTime || t.createdAt);
+        if (Number.isNaN(ts.getTime()) || ts >= rangeStart) return sum;
+        return sum + (Number(t.profitLossAmount) || 0);
+      }, 0);
+      const preRangeCashFlow = nonOpeningTx.reduce((sum, tx) => {
+        const ts = new Date(tx.occurredAt || tx.createdAt);
+        if (Number.isNaN(ts.getTime()) || ts >= rangeStart) return sum;
+        return sum + (Number(tx.signedAmount) || 0);
+      }, 0);
+      openingIntoRange = roundMoney(combinedOpeningBalance + preRangeTradesPnl + preRangeCashFlow);
+    }
+
+    const totalFundedAllTime = roundMoney(combinedOpeningBalance + allCashFlow.deposits);
+
     capital = {
       openingBalance: combinedOpeningBalance,
+      openingIntoRange,
+      totalFunded: totalFundedAllTime,
       currentAccountBalance,
       allCashFlow,
       periodCashFlow,
-      hasCashFlowTransactions: normalizedTx.length > 0,
+      transactions: nonOpeningTx,
+      periodTransactions: periodNonOpeningTx,
+      hasCashFlowTransactions: nonOpeningTx.length > 0,
     };
   }
 
@@ -345,13 +376,25 @@ const getEquityCurve = async (req, res) => {
       normalizedAccounts,
       normalizedTrades,
       targetCurrency,
+      timezone,
       capital,
     } = await buildNormalizedAnalyticsContext(req, { includeCapital: true });
 
-    const equityCurvePoints = calculateEquityCurve(normalizedTrades, normalizedAccounts);
+    const startBalanceForCurve = req.query.startDate
+      ? capital.openingIntoRange
+      : capital.openingBalance;
+    const cashFlowForCurve = (req.query.startDate || req.query.endDate)
+      ? (capital.periodTransactions || [])
+      : (capital.transactions || []);
+
+    const equityCurvePoints = calculateEquityCurve(
+      normalizedTrades,
+      normalizedAccounts.length > 0 ? startBalanceForCurve : 0,
+      { cashFlowTransactions: cashFlowForCurve, timezone }
+    );
     const summary = calculateSummary(normalizedTrades);
     const tradingPnl = summary.netRealisedProfitLoss || 0;
-    const { openingBalance, periodCashFlow, currentAccountBalance, hasCashFlowTransactions } = capital;
+    const { openingBalance, periodCashFlow, currentAccountBalance, hasCashFlowTransactions, totalFunded } = capital;
 
     res.json({
       success: true,
@@ -360,6 +403,7 @@ const getEquityCurve = async (req, res) => {
       summary,
       metrics: {
         openingBalance,
+        totalFunded: totalFunded ?? roundMoney(openingBalance + periodCashFlow.deposits),
         deposits: periodCashFlow.deposits,
         withdrawals: periodCashFlow.withdrawals,
         payouts: periodCashFlow.payouts,
@@ -369,6 +413,7 @@ const getEquityCurve = async (req, res) => {
         totalDeposits: roundMoney(openingBalance + periodCashFlow.deposits),
         totalWithdrawals: roundMoney(periodCashFlow.withdrawals + periodCashFlow.payouts + periodCashFlow.fees),
         tradingPnl,
+        twrReturnPercent: equityCurvePoints.metrics?.twrReturnPercent ?? 0,
         netAccountChange: roundMoney(tradingPnl + periodCashFlow.netCashFlow),
         currentAccountBalance,
         hasCashFlowTransactions,
@@ -383,9 +428,18 @@ const getEquityCurve = async (req, res) => {
 
 const getDrawdown = async (req, res) => {
   try {
-    const { normalizedTrades, normalizedAccounts, targetCurrency, capital } = await buildNormalizedAnalyticsContext(req, { includeCapital: true });
-    const startingBalance = normalizedAccounts.length > 0 ? capital.openingBalance : null;
-    const equityCurve = calculateEquityCurve(normalizedTrades, startingBalance);
+    const { normalizedTrades, normalizedAccounts, targetCurrency, timezone, capital } = await buildNormalizedAnalyticsContext(req, { includeCapital: true });
+    const startBalanceForCurve = req.query.startDate
+      ? capital.openingIntoRange
+      : capital.openingBalance;
+    const startingBalance = normalizedAccounts.length > 0 ? startBalanceForCurve : null;
+    const cashFlowForCurve = (req.query.startDate || req.query.endDate)
+      ? (capital.periodTransactions || [])
+      : (capital.transactions || []);
+    const equityCurve = calculateEquityCurve(normalizedTrades, startingBalance, {
+      cashFlowTransactions: cashFlowForCurve,
+      timezone,
+    });
     const drawdown = calculateDrawdown(equityCurve, startingBalance);
 
     res.json({
@@ -429,6 +483,7 @@ const getMonthlyMatrix = async (req, res) => {
       currentBalance: capital.currentAccountBalance,
       timezone,
       year,
+      cashFlowTransactions: capital.transactions || [],
     });
 
     res.set('Cache-Control', 'no-store');
@@ -461,6 +516,7 @@ const getPerformanceCalendar = async (req, res) => {
       year,
       month,
       view,
+      cashFlowTransactions: capital.transactions || [],
     });
 
     res.set('Cache-Control', 'no-store');

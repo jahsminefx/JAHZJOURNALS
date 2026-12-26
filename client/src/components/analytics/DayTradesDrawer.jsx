@@ -70,15 +70,24 @@ const DayTradesDrawer = ({ day, currency = 'USD', accountId = '', onClose }) => 
           </div>
         </div>
 
-        <div className="px-5 py-2.5 border-b border-border/60 text-xs text-muted flex items-center gap-3">
+        <div className="px-5 py-2.5 border-b border-border/60 text-xs text-muted flex flex-wrap items-center gap-x-3 gap-y-1">
           <span><strong className="text-emerald-700 dark:text-emerald-400">{day.wins}W</strong></span>
           <span><strong className="text-rose-700 dark:text-rose-400">{day.losses}L</strong></span>
           <span><strong className="text-foreground">{day.breakevens}BE</strong></span>
-          {day.initialGainPercent !== null && day.initialGainPercent !== undefined && (
-            <span className="ml-auto font-mono text-[11px]">
-              {day.initialGainPercent > 0 ? '+' : ''}{Number(day.initialGainPercent).toFixed(2)}% (init)
+          {Number(day.cashFlowDelta || 0) !== 0 && (
+            <span className="font-mono text-[11px] text-sky-700 dark:text-sky-300">
+              CF: {Number(day.cashFlowDelta) > 0 ? '+' : ''}{formatCurrency(day.cashFlowDelta, currency)}
             </span>
           )}
+          {day.runningGainPercent !== null && day.runningGainPercent !== undefined ? (
+            <span className="ml-auto font-mono text-[11px]">
+              {day.runningGainPercent > 0 ? '+' : ''}{Number(day.runningGainPercent).toFixed(2)}% (TWR)
+            </span>
+          ) : day.initialGainPercent !== null && day.initialGainPercent !== undefined ? (
+            <span className="ml-auto font-mono text-[11px]">
+              {day.initialGainPercent > 0 ? '+' : ''}{Number(day.initialGainPercent).toFixed(2)}% (funded)
+            </span>
+          ) : null}
         </div>
 
         {/* Trade List */}

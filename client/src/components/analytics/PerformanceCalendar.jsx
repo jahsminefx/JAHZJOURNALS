@@ -102,7 +102,9 @@ const PerformanceCalendar = ({
   onSelectDay,
 }) => {
   const [metric, setMetric] = useState('profit');
-  const [basis, setBasis] = useState('initial'); // 'initial' | 'current'
+  const [manualBasis, setManualBasis] = useState(null); // null => auto
+  const basis = manualBasis ?? (data?.hasCashFlowEvents ? 'current' : 'initial');
+  const setBasis = (next) => setManualBasis(next);
 
   const gridDays = data?.gridDays || [];
   const yearMonths = data?.yearMonths || [];
@@ -162,8 +164,24 @@ const PerformanceCalendar = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2" role="radiogroup" aria-label="Calendar balance basis">
-            <RadioDot checked={basis === 'initial'} onClick={() => setBasis('initial')} label="Initial Balance" />
-            <RadioDot checked={basis === 'current'} onClick={() => setBasis('current')} label="Current Balance" />
+            <span className="inline-flex items-center gap-1">
+              <RadioDot checked={basis === 'initial'} onClick={() => setBasis('initial')} label="Total Funded" />
+              <AnalyticsTooltip
+                text="Uses Opening Balance plus all deposits as the denominator so later top-ups don't inflate % gains."
+                label="About Total Funded"
+                align="right"
+                size={13}
+              />
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <RadioDot checked={basis === 'current'} onClick={() => setBasis('current')} label="Running Capital (TWR)" />
+              <AnalyticsTooltip
+                text="Time-Weighted Return: replays deposits, withdrawals, payouts, fees & adjustments into your capital base before each trade."
+                label="About Running Capital (TWR)"
+                align="right"
+                size={13}
+              />
+            </span>
           </div>
         </div>
 

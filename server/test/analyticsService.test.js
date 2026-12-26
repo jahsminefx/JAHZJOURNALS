@@ -194,3 +194,94 @@ test('calculateTradeFrequency and calculateStreaksAndExtremes compute accurate a
   assert.equal(extremes.worstDay.date, '2026-03-03');
   assert.equal(extremes.worstDay.pnl, -80);
 });
+
+test('cash-flow adjusted TWR and Total Funded handle mid-history deposits cleanly', () => {
+  const { calculateMonthlyPerformanceMatrix, calculatePerformanceCalendar } = require('../src/services/analyticsService');
+  const trades = [
+    makeTrade({ id: 'twr1', result: 'WIN', status: 'CLOSED', profitLossAmount: 2, entryTime: '2026-11-05T10:00:00Z' }),
+    makeTrade({ id: 'twr2', result: 'WIN', status: 'CLOSED', profitLossAmount: 10, entryTime: '2026-12-05T10:00:00Z' }),
+  ];
+  const cashFlows = [
+    { type: 'DEPOSIT', direction: 'INFLOW', amount: 88, signedAmount: 88, occurredAt: '2026-12-01T00:00:00Z' },
+  ];
+
+  const eq = calculateEquityCurve(trades, 10, { cashFlowTransactions: cashFlows });
+  assert.equal(eq[0].returnPercent, 20);
+  assert.equal(eq[1].returnPercent, 32); // (1 + 20%) * (1 + 10%) - 1
+  assert.equal(eq[1].totalFundedReturnPercent, 12.24); // 12 / 98
+  assert.equal(eq[1].accountBalance, 110);
+  assert.equal(eq.metrics.totalDeposits, 98);
+  assert.equal(eq.metrics.currentAccountBalance, 110);
+  assert.equal(eq.metrics.hasCashFlowEvents, true);
+
+  const matrix = calculateMonthlyPerformanceMatrix(trades, {
+    initialBalance: 10,
+    currentBalance: 110,
+    timezone: 'UTC',
+    cashFlowTransactions: cashFlows,
+  });
+  assert.equal(matrix.totalFunded, 98);
+  assert.equal(matrix.hasCashFlowEvents, true);
+  assert.equal(matrix.totals.overallInitialPct, 12.24);
+  assert.equal(matrix.totals.overallCurrentPct, 32);
+
+  const cal = calculatePerformanceCalendar(trades, {
+    initialBalance: 10,
+    currentBalance: 110,
+    timezone: 'UTC',
+    year: 2026,
+    month: 12,
+    cashFlowTransactions: cashFlows,
+  });
+  assert.equal(cal.totalFunded, 98);
+  const dec5 = cal.gridDays.find((d) => d.date === '2026-12-05');
+  assert.equal(dec5.startOfDayBalance, 100);
+  assert.equal(dec5.runningGainPercent, 10);
+});
+
+test('exact user scenario ($3.30 opening + $99.42 deposit - $48.33 withdrawal + $0.16 adj + $45.45 P/L) avoids 1377% inflation and fake withdrawal drawdown', () => {
+  const { calculateMonthlyPerformanceMatrix } = require('../src/services/analyticsService');
+  const trades = [
+    makeTrade({ id: 'u1', result: 'WIN', status: 'CLOSED', profitLossAmount: 20.00, entryTime: '2026-11-20T10:00:00Z' }),
+    makeTrade({ id: 'u2', result: 'WIN', status: 'CLOSED', profitLossAmount: 25.45, entryTime: '2026-12-10T10:00:00Z' }),
+  ];
+  const cashFlows = [
+    { type: 'DEPOSIT', direction: 'INFLOW', amount: 99.42, signedAmount: 99.42, occurredAt: '2026-11-01T00:00:00Z' },
+    { type: 'WITHDRAWAL', direction: 'OUTFLOW', amount: 48.33, signedAmount: -48.33, occurredAt: '2026-12-05T00:00:00Z' },
+    { type: 'ADJUSTMENT', direction: 'INFLOW', amount: 0.16, signedAmount: 0.16, occurredAt: '2026-12-06T00:00:00Z' },
+  ];
+
+  const eq = calculateEquityCurve(trades, 3.30, { cashFlowTransactions: cashFlows });
+  assert.equal(eq.metrics.totalDeposits, 102.72);
+  assert.equal(eq.metrics.currentAccountBalance, 100);
+  assert.equal(eq[1].accountBalance, 100);
+  assert.equal(eq[1].totalFundedReturnPercent, 44.25); // 45.45 / 102.72, NOT 1377.27%
+  // Trade 1: +20 on 102.72 (+19.47%); withdrawal reduces bal to 74.39 (+0.16 adj -> 74.55); Trade 2: +25.45 on 74.55 (+34.14%)
+  // Compounded TWR: 1.194704 * 1.341382 - 1 = ~60.26%
+  assert.ok(eq[1].returnPercent > 59 && eq[1].returnPercent < 62, `Expected TWR around 60.26%, got ${eq[1].returnPercent}`);
+
+  const dd = calculateDrawdown(eq, 3.30);
+  assert.equal(dd.maximumDrawdown, 0, 'Withdrawal of $48.33 must never create a fake trading drawdown');
+  assert.equal(dd.data[1].drawdownPercentage, 0);
+
+  const matrix = calculateMonthlyPerformanceMatrix(trades, {
+    initialBalance: 3.30,
+    currentBalance: 100,
+    timezone: 'UTC',
+    cashFlowTransactions: cashFlows,
+  });
+  assert.equal(matrix.totalFunded, 102.72);
+  assert.equal(matrix.totals.overallInitialPct, 44.25);
+});
+
+test('buildDailyBuckets safely guards zero or negative balance without Infinity', () => {
+  const { calculateMonthlyPerformanceMatrix } = require('../src/services/analyticsService');
+  const trades = [
+    makeTrade({ id: 'z1', result: 'LOSS', status: 'CLOSED', profitLossAmount: -100, entryTime: '2026-01-02T10:00:00Z' }),
+    makeTrade({ id: 'z2', result: 'WIN', status: 'CLOSED', profitLossAmount: 50, entryTime: '2026-01-03T10:00:00Z' }),
+  ];
+  const matrix = calculateMonthlyPerformanceMatrix(trades, { initialBalance: 50, currentBalance: 0, timezone: 'UTC' });
+  const jan = matrix.rows[0].months[0];
+  assert.ok(Number.isFinite(jan.overallCurrentPct), 'TWR must remain finite after account wipeout');
+  assert.equal(jan.overallCurrentPct, -100);
+});

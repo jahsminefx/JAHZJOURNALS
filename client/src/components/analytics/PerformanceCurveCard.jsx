@@ -26,7 +26,7 @@ const PerformanceCurveCard = ({
   const modeLabel = curveMode === 'cumulative'
     ? 'Cumulative P/L'
     : curveMode === 'percent'
-      ? 'Return %'
+      ? 'Return % (TWR)'
       : 'Account Balance';
 
   return (
@@ -44,8 +44,8 @@ const PerformanceCurveCard = ({
               {curveMode === 'cumulative'
                 ? 'Tracks realized trading edge independently of deposits/withdrawals.'
                 : curveMode === 'percent'
-                  ? 'Tracks cumulative percentage return against your opening baseline.'
-                  : 'Tracks actual account balance over time (Deposits + Trading P/L - Withdrawals).'}
+                  ? 'Tracks time-weighted return (TWR %) adjusted for deposits, withdrawals, payouts & fees.'
+                  : 'Tracks actual account balance over time (Opening + Deposits + Trading P/L - Outflows).'}
             </p>
           </div>
 
@@ -141,10 +141,23 @@ const PerformanceCurveCard = ({
                 <YAxis stroke="rgb(var(--muted-foreground))" axisLine={false} tickLine={false} tick={{ fill: 'rgb(var(--muted-foreground))', fontSize: 11 }} />
                 <Tooltip
                   contentStyle={{ backgroundColor: 'rgb(var(--surface-elevated))', borderColor: 'rgb(var(--border))', color: 'rgb(var(--foreground))', borderRadius: '0.75rem', fontSize: '12px' }}
-                  formatter={(val) => [
-                    curveMode === 'percent' ? `${Number(val || 0).toFixed(2)}%` : formatCurrency(val || 0, currency),
-                    modeLabel,
-                  ]}
+                  labelFormatter={(label, payload) => {
+                    const point = payload?.[0]?.payload;
+                    const dateText = label ? String(label).slice(0, 10) : '';
+                    if (point && Number(point.cashFlowDelta || 0) !== 0) {
+                      const sign = Number(point.cashFlowDelta) > 0 ? '+' : '';
+                      return `${dateText} · Cash flow ${sign}${formatCurrency(point.cashFlowDelta, currency)}`;
+                    }
+                    return dateText;
+                  }}
+                  formatter={(val, _name, item) => {
+                    if (curveMode === 'percent') {
+                      const funded = item?.payload?.totalFundedReturnPercent;
+                      const formatted = `${Number(val || 0).toFixed(2)}%`;
+                      return [funded !== undefined && funded !== null ? `${formatted} (Total Funded: ${Number(funded).toFixed(2)}%)` : formatted, modeLabel];
+                    }
+                    return [formatCurrency(val || 0, currency), modeLabel];
+                  }}
                 />
                 <Line
                   type="monotone"

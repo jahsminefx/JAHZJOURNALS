@@ -111,6 +111,7 @@ test('Analytics Upgrade API — Monthly Matrix, Calendar, Frequency & Ownership'
     const ids = [userA?.id, userB?.id].filter(Boolean);
     if (ids.length > 0) {
       await prisma.trade.deleteMany({ where: { tradingAccount: { userId: { in: ids } } } });
+      await prisma.accountTransaction.deleteMany({ where: { userId: { in: ids } } });
       await prisma.tradingAccount.deleteMany({ where: { userId: { in: ids } } });
       await prisma.user.deleteMany({ where: { email: { startsWith: 'analytics_upg_' } } });
     }
@@ -174,5 +175,107 @@ test('Analytics Upgrade API — Monthly Matrix, Calendar, Frequency & Ownership'
       const res = await request(app).get(path).set('Authorization', `Bearer ${tokenB}`);
       assert.equal(res.status, 404);
     }
+  });
+
+  await t.test('Cash-flow transactions adjust Total Funded, TWR %, Balance curve, and Drawdown across API endpoints', async () => {
+    const cfAcc = await prisma.tradingAccount.create({
+      data: {
+        userId: userA.id,
+        name: 'Small Open Cashflow Account',
+        accountCategory: 'REGULAR',
+        startingBalance: 3.30,
+        currentBalance: 100.00,
+        currency: 'USD',
+      },
+    });
+    await prisma.accountTransaction.createMany({
+      data: [
+        {
+          userId: userA.id,
+          tradingAccountId: cfAcc.id,
+          type: 'DEPOSIT',
+          direction: 'INFLOW',
+          amount: 99.42,
+          signedAmount: 99.42,
+          currency: 'USD',
+          occurredAt: new Date('2026-11-01T00:00:00Z'),
+        },
+        {
+          userId: userA.id,
+          tradingAccountId: cfAcc.id,
+          type: 'WITHDRAWAL',
+          direction: 'OUTFLOW',
+          amount: 48.33,
+          signedAmount: -48.33,
+          currency: 'USD',
+          occurredAt: new Date('2026-12-05T00:00:00Z'),
+        },
+        {
+          userId: userA.id,
+          tradingAccountId: cfAcc.id,
+          type: 'ADJUSTMENT',
+          direction: 'INFLOW',
+          amount: 0.16,
+          signedAmount: 0.16,
+          currency: 'USD',
+          occurredAt: new Date('2026-12-06T00:00:00Z'),
+        },
+      ],
+    });
+    await prisma.trade.createMany({
+      data: [
+        {
+          tradingAccountId: cfAcc.id,
+          pair: 'EURUSD',
+          direction: 'BUY',
+          status: 'CLOSED',
+          result: 'WIN',
+          entryPrice: 1.1,
+          exitPrice: 1.102,
+          stopLoss: 1.099,
+          lotSize: 0.1,
+          profitLossAmount: 20.00,
+          entryTime: new Date('2026-11-20T10:00:00Z'),
+          exitTime: new Date('2026-11-20T12:00:00Z'),
+        },
+        {
+          tradingAccountId: cfAcc.id,
+          pair: 'XAUUSD',
+          direction: 'BUY',
+          status: 'CLOSED',
+          result: 'WIN',
+          entryPrice: 2600,
+          exitPrice: 2605,
+          stopLoss: 2595,
+          lotSize: 0.05,
+          profitLossAmount: 25.45,
+          entryTime: new Date('2026-12-10T10:00:00Z'),
+          exitTime: new Date('2026-12-10T12:00:00Z'),
+        },
+      ],
+    });
+
+    const matrixRes = await request(app)
+      .get(`/api/analytics/monthly-matrix?accountId=${cfAcc.id}`)
+      .set('Authorization', `Bearer ${tokenA}`);
+    assert.equal(matrixRes.status, 200);
+    assert.equal(matrixRes.body.hasCashFlowEvents, true);
+    assert.equal(matrixRes.body.totalFunded, 102.72);
+    assert.equal(matrixRes.body.totals.overallInitialPct, 44.25);
+
+    const eqRes = await request(app)
+      .get(`/api/analytics/equity-curve?accountId=${cfAcc.id}`)
+      .set('Authorization', `Bearer ${tokenA}`);
+    assert.equal(eqRes.status, 200);
+    assert.equal(eqRes.body.metrics.totalDeposits, 102.72);
+    assert.equal(eqRes.body.metrics.currentAccountBalance, 100);
+    assert.equal(eqRes.body.data[eqRes.body.data.length - 1].accountBalance, 100);
+    assert.equal(eqRes.body.data[eqRes.body.data.length - 1].totalFundedReturnPercent, 44.25);
+
+    const ddRes = await request(app)
+      .get(`/api/analytics/drawdown?accountId=${cfAcc.id}`)
+      .set('Authorization', `Bearer ${tokenA}`);
+    assert.equal(ddRes.status, 200);
+    assert.equal(ddRes.body.maximumDrawdown, 0);
   });
 });
