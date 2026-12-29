@@ -10,10 +10,81 @@ import { formatCurrency } from './dashboard';
  * 3. Super Admin Business Intelligence
  */
 
-const LOGO_MARK_BASE64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAsTAAALEwEAmpwYAAADwElEQVRYR7WXX0hTYRzHv21O3VzO9Zqduf26s7nRlr0quuvFFpaZGXnnDNOjB4pOUO9I0yN056e3687p1vL0VqKQMj3+Rv+ef/5+cu8+IkP/sQHveb7vBtDukMCcDtzmCgACsAA8eQEQ3X/6/3kAmAigF4A0vBAA6PgJ6cHzPATASf2LIPaLEPSLf0/dBSrg38D4m1w7DxF4D+n2/buhh50vBui4v0ne/Y9ZsLBA5yyLpOn1ANy1lT+P3N+Py7ezy8tx16P3+1L4x39sRojOr3wzC8DtqP7b2jNAuT73lJ2FEwDhdQC8Fsdf5qHNT3axzdZWO93w9Da4L0P3Q2+sL8/Q0K5upP7Y9owtTcFCItYd3s3SWJgCw5anadSWLdbmxW7wAH7fL3jDT3jzLz/Qge9s3j3LlhQEwM8AZG8H+sQD0A1A/gOABMC4/kMAQD0GAC01CAAgvw829ZygW+KkzIDLg8gb731bmq2b1y8DlyVesG+77qItXg/s5r2Hj0QoY51o+Zet0y4W1kftB698d2uW99aVaoZ7d+C01y+w5YvD5zMA0Qc4t8VwL7pYl/u262u6eKWWg91/vG/wz9/3U0X68KWDWnRA4j2A6wLAdwDE3hD4fAA6AYj/A6C5AD6h/6N22z1D4y7p7P0/hB/x76Sj09Uf3rLgY2dmt0y23Zp56V4/w96x0S1u9+Q3dlybFwO6y6Pvu+Xy0o78zB2fD1DQA4ipmQegfRbg2lYjPn8n2bIuhxb2yNKSv2W+5IOPdc/ojM1omrU06wTgA0gfTR4ARACIQIS62drK+QAAoYIxr/nQBcgf0a4f5t886J2N158z+F1//aKvvvjTPvxCgC4A3wPQ62+0EIBzABr8+Qh38b+2eT12u0y2rN/h7FqW2aV53gE0BtR/tQnNv3m68819r5i7038166X03Fp+z713n66G169vS2a+1L8CgPEHkBAAs3v0t/b1lF0e/5Sdr6u189yX6/81aZ0H4m8Gfg/4tUcA4S80r8f1L92437s5K1wB2JbBw44n0TEtnhxE9b1k0CPhqF90kM8A+gQAw772Yv85r8yv5+769P41+W32z9z4a796o2l9pGk9h12P9hL3v2mH9152O8wz2G1+3vP3nly5Nn9+VlG6y5w9wLgSggAAL+d/wM/6d/o0EAAfAAAAAElFTkSuQmCC';
+let cachedBrandLogo = null;
+let logoLoadAttempted = false;
+
+const loadBrandLogo = async () => {
+  if (logoLoadAttempted) return cachedBrandLogo;
+  logoLoadAttempted = true;
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
+  try {
+    const res = await fetch('/icon-192.png');
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        cachedBrandLogo = typeof reader.result === 'string' ? reader.result : null;
+        resolve(cachedBrandLogo);
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+};
+
+const KNOWN_ENUM_LABELS = {
+  LONDON_NEW_YORK_OVERLAP: 'London / NY Overlap',
+  NEW_YORK: 'New York',
+  ASIAN: 'Asian',
+  LONDON: 'London',
+  OTHER: 'Other',
+  A_PLUS: 'A+',
+  BREAK_EVEN: 'Break Even',
+  HIGHER_TIMEFRAME_ANALYSIS: 'HTF Analysis',
+  BEFORE_ENTRY: 'Before Entry',
+  DURING_TRADE: 'During Trade',
+  POST_ANALYSIS: 'Post Analysis',
+  REVENGE_MINDSET: 'Revenge Mindset',
+};
+
+export const formatReportLabel = (value) => {
+  const raw = String(value ?? '').trim();
+  if (!raw) return 'Group';
+  const upper = raw.toUpperCase();
+  if (KNOWN_ENUM_LABELS[upper]) return KNOWN_ENUM_LABELS[upper];
+  if (/^[A-Z0-9_]+$/.test(raw) && raw.includes('_')) {
+    return raw
+      .split('_')
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+      .join(' ');
+  }
+  if (['LONDON', 'ASIAN', 'BUY', 'SELL', 'WIN', 'LOSS', 'MISTAKE'].includes(upper)) {
+    return upper.charAt(0) + upper.slice(1).toLowerCase();
+  }
+  return raw;
+};
+
+const GROUP_HEADER_LABELS = {
+  session: 'SESSION',
+  pair: 'PAIR / INSTRUMENT',
+  strategy: 'STRATEGY',
+  setup: 'SETUP',
+  direction: 'DIRECTION',
+  timeframe: 'TIMEFRAME',
+  result: 'RESULT',
+  emotion: 'EMOTION',
+  ruleViolation: 'RULE VIOLATION',
+  grade: 'GRADE',
+};
+
+export const formatGroupHeader = (groupBy) => GROUP_HEADER_LABELS[groupBy] || 'GROUP / ASSET';
 
 // Helper to draw standard JAHZJOURNALS PDF Header
-const drawPdfHeader = (doc, title, subtitle, pageNum, totalPages) => {
+const drawPdfHeader = (doc, title, subtitle, pageNum, totalPages, logoDataUrl = cachedBrandLogo) => {
   const pageWidth = doc.internal.pageSize.getWidth();
 
   // Dark Header Bar
@@ -24,15 +95,19 @@ const drawPdfHeader = (doc, title, subtitle, pageNum, totalPages) => {
   doc.setFillColor(16, 185, 129); // Emerald 500
   doc.rect(0, 27, pageWidth, 1.5, 'F');
 
-  // Embedded Brand Logo Icon
-  try {
-    doc.addImage(LOGO_MARK_BASE64, 'PNG', 14, 5, 16, 16);
-  } catch (err) {
-    console.warn('Could not render logo in PDF header:', err);
+  // Embedded Brand Logo Icon (fallback shifts text left so no blank gap appears)
+  let hasLogo = false;
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, 'PNG', 14, 5, 16, 16);
+      hasLogo = true;
+    } catch (err) {
+      console.warn('Could not render logo in PDF header:', err);
+    }
   }
 
   // Brand Logo Text: JAHZ (Red) JOURNALS (Green)
-  const textX = 34;
+  const textX = hasLogo ? 34 : 14;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
 
@@ -74,7 +149,7 @@ const drawPdfFooter = (doc) => {
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(7);
   doc.setTextColor(148, 163, 184);
-  doc.text('Confidential — Generated for personal trading review on JAHZJOURNALS.COM', 14, pageHeight - 6);
+  doc.text('Confidential — Generated for personal trading review on JAHZJOURNAL.COM', 14, pageHeight - 6);
   doc.text(`Generated: ${new Date().toUTCString()}`, pageWidth - 14, pageHeight - 6, { align: 'right' });
 };
 
@@ -88,15 +163,18 @@ export const generatePerformancePdfReport = async ({
   drawdown,
   filters = {},
   breakdownData = [],
+  groupBy = '',
+  accountName = '',
   chartElementRef = null,
   currency = 'USD',
 }) => {
   try {
+    const logoDataUrl = await loadBrandLogo();
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     const pageWidth = doc.internal.pageSize.getWidth();
 
     // Header & Footer
-    drawPdfHeader(doc, 'TRADER PERFORMANCE & ANALYTICS REPORT', `Trader: ${user?.name || 'Trader'} (${user?.subscriptionPlan || 'PRO'})`, 1, 1);
+    drawPdfHeader(doc, 'TRADER PERFORMANCE & ANALYTICS REPORT', `Trader: ${user?.name || 'Trader'}`, 1, 1, logoDataUrl);
     drawPdfFooter(doc);
 
     let y = 36;
@@ -115,15 +193,20 @@ export const generatePerformancePdfReport = async ({
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
 
-    const filterTexts = [
+    const accountLabel = accountName || (filters.accountId ? 'Selected Account' : 'All Accounts');
+    const pairLabel = filters.pair ? String(filters.pair).trim().toUpperCase() : 'All Pairs';
+    const filterLine1 = [
+      `Account: ${accountLabel}`,
       `Date Range: ${filters.startDate || 'All Time'} to ${filters.endDate || 'Present'}`,
-      `Currency: ${currency} ${filters.accountId ? '(Native Account Currency)' : '(Reporting Currency: USD Normalized)'}`,
-      `Pair: ${filters.pair || 'All Pairs'}`,
+      `Currency: ${currency} ${filters.accountId ? '(Native)' : '(Normalized)'}`,
+    ].join('  |  ');
+    const filterLine2 = [
+      `Pair: ${pairLabel}`,
       `Strategy: ${filters.strategy || 'All Strategies'}`,
-      `Setup: ${filters.setup || 'All Setups'}`
-    ];
-    doc.text(filterTexts.slice(0, 2).join('  |  '), 18, y + 12);
-    doc.text(filterTexts.slice(2).join('  |  '), 18, y + 17);
+      `Setup: ${filters.setup || 'All Setups'}`,
+    ].join('  |  ');
+    doc.text(filterLine1, 18, y + 12);
+    doc.text(filterLine2, 18, y + 17);
 
     y += 28;
 
@@ -226,8 +309,9 @@ export const generatePerformancePdfReport = async ({
           doc.setTextColor(15, 23, 42);
           doc.text('EQUITY CURVE & PERFORMANCE VISUALIZATION', 14, y);
           y += 4;
-          doc.addImage(imgData, 'PNG', 14, y, imgWidth, Math.min(imgHeight, 50));
-          y += Math.min(imgHeight, 50) + 8;
+          const maxChartH = Math.min(imgHeight, 68);
+          doc.addImage(imgData, 'PNG', 14, y, imgWidth, maxChartH);
+          y += maxChartH + 8;
         }
       } catch (chartErr) {
         console.warn('Could not capture chart image:', chartErr);
@@ -238,7 +322,7 @@ export const generatePerformancePdfReport = async ({
     if (breakdownData && breakdownData.length > 0) {
       if (y > doc.internal.pageSize.getHeight() - 50) {
         doc.addPage();
-        drawPdfHeader(doc, 'TRADER PERFORMANCE BREAKDOWN', `Trader: ${user?.name || 'Trader'}`, 2, 2);
+        drawPdfHeader(doc, 'TRADER PERFORMANCE BREAKDOWN', `Trader: ${user?.name || 'Trader'}`, 2, 2, logoDataUrl);
         drawPdfFooter(doc);
         y = 36;
       }
@@ -255,7 +339,7 @@ export const generatePerformancePdfReport = async ({
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7);
       doc.setTextColor(255, 255, 255);
-      doc.text('GROUP / ASSET', 18, y + 5);
+      doc.text(formatGroupHeader(groupBy), 18, y + 5);
       doc.text('TRADES', 70, y + 5);
       doc.text('WIN RATE', 110, y + 5);
       doc.text('NET P&L', pageWidth - 18, y + 5, { align: 'right' });
@@ -271,7 +355,7 @@ export const generatePerformancePdfReport = async ({
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
         doc.setTextColor(30, 41, 59);
-        const itemLabel = String(item.label || item.group || item.pair || item.key || 'Group');
+        const itemLabel = formatReportLabel(item.label || item.group || item.pair || item.key || 'Group');
         const itemTrades = String(item.totalTrades ?? item.trades ?? item.count ?? 0);
         doc.text(itemLabel, 18, y + 4.5);
         doc.text(itemTrades, 70, y + 4.5);
@@ -299,6 +383,7 @@ export const generatePerformancePdfReport = async ({
  */
 export const generateWeeklyPdfReport = async ({ user, weeklyData, aiCoaching, currency = 'USD' }) => {
   try {
+    await loadBrandLogo();
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     const pageWidth = doc.internal.pageSize.getWidth();
     const pageHeight = doc.internal.pageSize.getHeight();

@@ -98,6 +98,7 @@ const Analytics = () => {
   const [drawdown, setDrawdown] = useState(null);
   const [riskRewardData, setRiskRewardData] = useState([]);
   const [directionPerformance, setDirectionPerformance] = useState(null);
+  const curveCardRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [exportingPdf, setExportingPdf] = useState(false);
 
@@ -496,6 +497,9 @@ const Analytics = () => {
     try {
       setExportingPdf(true);
       toast.loading('Generating Performance PDF...', { id: 'pdf-gen' });
+      const selectedAccountName = filters.accountId
+        ? (accounts.find((a) => a.id === filters.accountId)?.name || 'Selected Account')
+        : 'All Accounts';
       await generatePerformancePdfReport({
         user,
         performance,
@@ -503,6 +507,9 @@ const Analytics = () => {
         drawdown,
         filters,
         breakdownData: performance?.data || [],
+        groupBy,
+        accountName: selectedAccountName,
+        chartElementRef: curveCardRef,
         currency: activeCurrency,
       });
       toast.success('PDF report exported successfully!', { id: 'pdf-gen' });
@@ -627,15 +634,17 @@ const Analytics = () => {
         <>
           {/* 5. Performance Curve & Edge Summary */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr] min-w-0">
-            <PerformanceCurveCard
-              equityCurve={equityCurve}
-              capitalMetrics={capitalMetrics}
-              curveMode={curveMode}
-              setCurveMode={setCurveMode}
-              activeDatePreset={activeDatePreset}
-              applyDatePreset={applyDatePreset}
-              currency={activeCurrency}
-            />
+            <div ref={curveCardRef} className="min-w-0">
+              <PerformanceCurveCard
+                equityCurve={equityCurve}
+                capitalMetrics={capitalMetrics}
+                curveMode={curveMode}
+                setCurveMode={setCurveMode}
+                activeDatePreset={activeDatePreset}
+                applyDatePreset={applyDatePreset}
+                currency={activeCurrency}
+              />
+            </div>
 
             <div className="min-w-0 rounded-2xl border border-border/80 bg-surface/90 p-5 sm:p-6 shadow-sm flex flex-col">
               <div className="flex items-center justify-between mb-4 border-b border-border/70 pb-3">
