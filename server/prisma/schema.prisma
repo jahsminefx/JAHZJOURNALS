@@ -399,11 +399,6 @@ model UserSettings {
   userId String @unique
 
   theme                    ThemePreference @default(system)
-  dashboardDensity         String          @default("comfortable")
-  tradeTableDensity        String          @default("comfortable")
-  chartAnimations          Boolean         @default(true)
-  preferredDateFormat      String?         @default("DD/MM/YYYY")
-  preferredNumberFormat    String?         @default("1,234.56")
   breakEvenThresholdAmount Float?          @default(2.50)
 
   defaultTradingAccountId String?
@@ -428,27 +423,17 @@ model UserSettings {
   defaultAnalyticsPeriod            String   @default("30d")
   requiredTradeFields               String[] @default(["pair", "direction", "entryPrice", "stopLoss", "takeProfit"])
 
-  defaultScreenshotType           String  @default("MARKED_CHART")
-  defaultScreenshotQuality        String  @default("high")
-  maximumScreenshotsPerTrade      Int     @default(6)
-  automaticallyCompressImages     Boolean @default(true)
-  keepOriginalImage               Boolean @default(false)
-  deleteCloudinaryImagesWithTrade Boolean @default(true)
+  defaultScreenshotType String @default("MARKED_CHART")
 
-  enableAiTradeReviews     Boolean @default(false)
   generateReviewAfterClose Boolean @default(false)
-  includeEmotions          Boolean @default(true)
-  includeRuleViolations    Boolean @default(true)
   includeScreenshots       Boolean @default(false)
   weeklyAiSummary          Boolean @default(false)
   coachingTone             String  @default("analytical")
 
-  assignedMentor        String?
   shareTradesWithMentor Boolean @default(false)
   shareScreenshots      Boolean @default(false)
   shareEmotions         Boolean @default(false)
   shareWeeklyReviews    Boolean @default(false)
-  allowMentorComments   Boolean @default(true)
 
   weeklyReviewReminders       Boolean @default(false)
   dailyJournalingReminders    Boolean @default(false)
@@ -470,7 +455,6 @@ model UserSettings {
 
   loginAlerts Boolean @default(false)
 
-  billingEmail     String?
   renewalReminders Boolean @default(false)
 
   enableJahzAi            Boolean @default(true)

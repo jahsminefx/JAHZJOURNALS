@@ -60,7 +60,7 @@ const floatFields = [
 ];
 const intFields = [
   'maxTradesPerDay', 'maxLossesPerDay', 'maximumOpenTrades', 
-  'stopAfterLosses', 'maximumScreenshotsPerTrade'
+  'stopAfterLosses'
 ];
 
 const updateSettingsSection = async (req, res, sectionFields) => {
@@ -161,25 +161,15 @@ const updateJournalPreferences = (req, res) => updateSettingsSection(req, res, [
   'defaultAnalyticsPeriod',
   'requiredTradeFields',
   'defaultScreenshotType',
-  'defaultScreenshotQuality',
-  'maximumScreenshotsPerTrade',
-  'automaticallyCompressImages',
-  'keepOriginalImage',
-  'deleteCloudinaryImagesWithTrade',
-  'enableAiTradeReviews',
   'generateReviewAfterClose',
-  'includeEmotions',
-  'includeRuleViolations',
   'includeScreenshots',
   'allowScreenshotAnalysis',
   'weeklyAiSummary',
   'coachingTone',
-  'assignedMentor',
   'shareTradesWithMentor',
   'shareScreenshots',
   'shareEmotions',
   'shareWeeklyReviews',
-  'allowMentorComments',
 ]);
 
 const updateNotifications = (req, res) => updateSettingsSection(req, res, [
@@ -196,11 +186,6 @@ const updateNotifications = (req, res) => updateSettingsSection(req, res, [
 
 const updateAppearance = (req, res) => updateSettingsSection(req, res, [
   'theme',
-  'dashboardDensity',
-  'tradeTableDensity',
-  'chartAnimations',
-  'preferredDateFormat',
-  'preferredNumberFormat',
 ]);
 
 const updateSecurity = (req, res) => updateSettingsSection(req, res, [
@@ -208,7 +193,6 @@ const updateSecurity = (req, res) => updateSettingsSection(req, res, [
 ]);
 
 const updateBilling = (req, res) => updateSettingsSection(req, res, [
-  'billingEmail',
   'renewalReminders',
 ]);
 
@@ -221,7 +205,6 @@ const updateDataPrivacy = (req, res) => updateSettingsSection(req, res, [
   'shareScreenshots',
   'shareEmotions',
   'shareWeeklyReviews',
-  'allowMentorComments',
 ]);
 
 module.exports = {

@@ -159,7 +159,7 @@ test('JAHZJOURNALS Complete Reliability & Data-Persistence Audit (Local PostgreS
       const setAppear = await request(app)
         .put('/api/users/settings/appearance')
         .set('Authorization', `Bearer ${tokenA}`)
-        .send({ theme: 'dark', dashboardDensity: 'COMPACT' });
+        .send({ theme: 'dark' });
       assert.equal(setAppear.status, 200);
       assert.equal(setAppear.body.theme, 'dark');
 

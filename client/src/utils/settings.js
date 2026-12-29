@@ -41,12 +41,7 @@ export const defaultSettings = {
     defaultAnalyticsPeriod: '30d',
   },
   screenshot: {
-    defaultScreenshotQuality: 'high',
-    maximumScreenshotsPerTrade: '6',
-    automaticallyCompressImages: true,
-    keepOriginalImage: false,
     defaultScreenshotType: 'MARKED_CHART',
-    deleteCloudinaryImagesWithTrade: true,
   },
   notifications: {
     weeklyReviewReminders: true,
@@ -61,38 +56,27 @@ export const defaultSettings = {
   },
   appearance: {
     theme: 'system',
-    dashboardDensity: 'comfortable',
-    tradeTableDensity: 'comfortable',
-    chartAnimations: true,
-    preferredDateFormat: 'DD/MM/YYYY',
-    preferredNumberFormat: '1,234.56',
   },
   security: {
     loginAlerts: true,
   },
   billing: {
-    billingEmail: '',
     renewalReminders: true,
   },
   dataPrivacy: {
     allowAiUseOfJournalData: true,
   },
   ai: {
-    enableAiTradeReviews: false,
     generateReviewAfterClose: false,
     coachingTone: 'analytical',
-    includeEmotions: true,
-    includeRuleViolations: true,
     includeScreenshots: false,
     weeklyAiSummary: false,
   },
   mentor: {
-    assignedMentor: '',
     shareTradesWithMentor: false,
     shareScreenshots: false,
     shareEmotions: false,
     shareWeeklyReviews: false,
-    allowMentorComments: true,
   },
 };
 
@@ -142,11 +126,6 @@ export const mapApiToSettings = (apiData) => {
 
   if (apiData.theme) {
     s.appearance.theme = apiData.theme;
-    s.appearance.dashboardDensity = apiData.dashboardDensity;
-    s.appearance.tradeTableDensity = apiData.tradeTableDensity;
-    s.appearance.chartAnimations = apiData.chartAnimations;
-    s.appearance.preferredDateFormat = apiData.preferredDateFormat;
-    s.appearance.preferredNumberFormat = apiData.preferredNumberFormat;
   }
   
   if (apiData.defaultTradingAccountId !== undefined) {
@@ -187,30 +166,20 @@ export const mapApiToSettings = (apiData) => {
 
   if (apiData.defaultScreenshotType !== undefined) {
     s.screenshot.defaultScreenshotType = apiData.defaultScreenshotType || 'MARKED_CHART';
-    s.screenshot.defaultScreenshotQuality = apiData.defaultScreenshotQuality || 'high';
-    s.screenshot.maximumScreenshotsPerTrade = apiData.maximumScreenshotsPerTrade?.toString() || '6';
-    s.screenshot.automaticallyCompressImages = apiData.automaticallyCompressImages ?? true;
-    s.screenshot.keepOriginalImage = apiData.keepOriginalImage ?? false;
-    s.screenshot.deleteCloudinaryImagesWithTrade = apiData.deleteCloudinaryImagesWithTrade ?? true;
   }
 
-  if (apiData.enableAiTradeReviews !== undefined) {
-    s.ai.enableAiTradeReviews = apiData.enableAiTradeReviews ?? false;
+  if (apiData.generateReviewAfterClose !== undefined) {
     s.ai.generateReviewAfterClose = apiData.generateReviewAfterClose ?? false;
-    s.ai.includeEmotions = apiData.includeEmotions ?? true;
-    s.ai.includeRuleViolations = apiData.includeRuleViolations ?? true;
     s.ai.includeScreenshots = apiData.includeScreenshots ?? false;
     s.ai.weeklyAiSummary = apiData.weeklyAiSummary ?? false;
     s.ai.coachingTone = apiData.coachingTone || 'analytical';
   }
 
-  if (apiData.assignedMentor !== undefined) {
-    s.mentor.assignedMentor = apiData.assignedMentor || '';
+  if (apiData.shareTradesWithMentor !== undefined) {
     s.mentor.shareTradesWithMentor = apiData.shareTradesWithMentor ?? false;
     s.mentor.shareScreenshots = apiData.shareScreenshots ?? false;
     s.mentor.shareEmotions = apiData.shareEmotions ?? false;
     s.mentor.shareWeeklyReviews = apiData.shareWeeklyReviews ?? false;
-    s.mentor.allowMentorComments = apiData.allowMentorComments ?? true;
   }
 
   if (apiData.weeklyReviewReminders !== undefined) {
@@ -225,8 +194,7 @@ export const mapApiToSettings = (apiData) => {
     s.notifications.inAppNotifications = apiData.inAppNotifications ?? true;
   }
 
-  if (apiData.billingEmail !== undefined) {
-    s.billing.billingEmail = apiData.billingEmail || '';
+  if (apiData.renewalReminders !== undefined) {
     s.billing.renewalReminders = apiData.renewalReminders ?? false;
   }
 
