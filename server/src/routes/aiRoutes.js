@@ -11,6 +11,7 @@ const {
   generateTradingPlan,
   generateVisionInsight,
   getVisionInsight,
+  getAllVisionScreenshots,
   getVisionInsightsByTrade,
   generateJournalDraft,
   getAiOverview,
@@ -35,6 +36,7 @@ router.post('/psychology', protect, aiFeaturesLimiter, generatePsychologyInsight
 router.get('/psychology/latest', protect, getLatestPsychologyInsights);
 router.post('/vision-analysis', protect, aiFeaturesLimiter, generateVisionInsight);
 router.get('/vision-analysis/:screenshotId', protect, getVisionInsight);
+router.get('/vision-insights', protect, getAllVisionScreenshots);
 router.get('/vision-insights/trade/:tradeId', protect, getVisionInsightsByTrade);
 router.post('/journal-draft', protect, aiFeaturesLimiter, generateJournalDraft);
 router.get('/journal-draft/:requestId', protect, getJournalDraft);

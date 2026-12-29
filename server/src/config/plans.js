@@ -41,7 +41,7 @@ const PLANS = {
     propFirmAccess: false,
     aiAccess: false,
     weeklyCoachAccess: true,
-    aiTradeCapture: false,
+    aiTradeCapture: true,
     reportsAccess: false,
     mentorAccess: false,
     mt5Sync: false,
@@ -325,12 +325,16 @@ const buildLimitReachedPayload = ({ feature, current, limit, userPlan, requiredP
       message = `You've reached your ${planNames[userPlan] || userPlan} plan limit of ${limit} trades this month. Upgrade to ${reqPlanName} to continue journaling without interruption.`;
     } else if (feature === 'accounts') {
       message = `You've reached your ${planNames[userPlan] || userPlan} plan limit of ${limit} trading ${limit === 1 ? 'account' : 'accounts'}. Upgrade to ${reqPlanName} to connect more accounts.`;
+    } else if (feature === 'accounts_readonly') {
+      message = `This trading account is in read-only mode because your ${planNames[userPlan] || userPlan} plan includes up to ${limit} active ${limit === 1 ? 'account' : 'accounts'}. All your past data is safe—delete unused accounts or upgrade to ${reqPlanName} to edit or log new activity here.`;
     } else if (feature === 'screenshots') {
       message = `You've reached your ${planNames[userPlan] || userPlan} plan limit of ${limit} screenshots per trade. Upgrade to ${reqPlanName} to attach more chart images.`;
     } else if (feature === 'ai_trade_capture') {
       message = (limit && limit > 0)
-        ? `You've reached your ${planNames[userPlan] || userPlan} plan limit of ${limit} AI trade captures this month. Upgrade to Starter Sync or Pro Sync for unlimited AI trade logging or wait for your quota to reset on the 1st of next month.`
-        : `Logging trades with JAHZ AI is reserved for Pro, Starter Sync, Pro Sync, and Mentor plans. Upgrade to Pro to capture trades via AI chat and screenshots.`;
+        ? (userPlan === 'STARTER'
+          ? `You've reached your Starter plan limit of ${limit} AI trade captures this month. Upgrade to Pro (300/mo) or a Sync plan (Unlimited) for more capacity, or wait for your quota to reset on the 1st of next month.`
+          : `You've reached your ${planNames[userPlan] || userPlan} plan limit of ${limit} AI trade captures this month. Upgrade to Starter Sync or Pro Sync for unlimited AI trade logging or wait for your quota to reset on the 1st of next month.`)
+        : `Logging trades with JAHZ AI is available starting on the Starter plan (50/mo). Upgrade to Starter, Pro, Sync, or Mentor plans to capture trades via AI chat and screenshots.`;
     } else if (feature === 'weekly_coach') {
       message = (limit && limit > 0)
         ? `You've reached your ${planNames[userPlan] || userPlan} plan limit of ${limit} Weekly AI Coach summaries this month. Upgrade to ${reqPlanName} for expanded capacity.`

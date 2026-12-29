@@ -229,12 +229,40 @@ const checkMt5SyncAllowed = async (req, res, next) => {
   }
 };
 
+/**
+ * Middleware to enforce access to Log Trades with JAHZ AI (Starter 50/mo, Pro 300/mo, Sync Unlimited, Mentor, Admin)
+ */
+const requireAiTradeCapture = async (req, res, next) => {
+  try {
+    if (req.user?.role === 'ADMIN' || req.user?.role === 'SUPER_ADMIN') {
+      return next();
+    }
+
+    const userPlanKey = getEffectivePlanKey(req.user);
+    if (hasFeatureAccess(req.user, 'aiTradeCapture')) {
+      return next();
+    }
+
+    return res.status(403).json(buildLimitReachedPayload({
+      feature: 'ai_trade_capture',
+      current: 0,
+      limit: 0,
+      userPlan: userPlanKey,
+      requiredPlan: 'STARTER',
+    }));
+  } catch (error) {
+    console.error('Subscription Gate Error (ai_trade_capture):', error);
+    next(error);
+  }
+};
+
 module.exports = {
   checkTradeLimit,
   checkAccountLimit,
   checkScreenshotLimit,
   requireFeature,
   requireProFeature,
+  requireAiTradeCapture,
   requireMentorPlan,
   checkMt5SyncAllowed,
 };

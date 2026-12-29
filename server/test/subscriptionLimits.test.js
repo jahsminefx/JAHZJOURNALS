@@ -50,34 +50,40 @@ test('Sync Plus Plan has local MT5 Cloud Sync enabled at target price', () => {
   assert.strictEqual(config.priceNgn, 38000);
 });
 
-test('Pro Sync Plan has international MT5 Cloud Sync enabled ($27/mo)', () => {
+test('Pro Sync Plan has MT5 Cloud Sync enabled (₦72,000/mo, up to 5 accounts)', () => {
   const config = getPlanConfig('PRO_SYNC');
   assert.strictEqual(config.tradeLimit, Infinity);
   assert.strictEqual(config.accountLimit, Infinity);
+  assert.strictEqual(config.cloudSyncAccountLimit, 5);
   assert.strictEqual(config.screenshotLimit, 10);
   assert.strictEqual(config.aiAccess, true);
   assert.strictEqual(config.propFirmAccess, true);
   assert.strictEqual(config.mt5Sync, true);
-  assert.strictEqual(config.priceUsd, 27);
+  assert.strictEqual(config.priceNgn, 72000);
 });
 
-test('Elite Plan has highest individual trader limits and unlimited screenshots ($32/mo)', () => {
+test('Deprecated Elite key falls back safely to Free limits (no phantom tier access)', () => {
   const config = getPlanConfig('ELITE');
-  assert.strictEqual(config.tradeLimit, Infinity);
-  assert.strictEqual(config.accountLimit, Infinity);
-  assert.strictEqual(config.screenshotLimit, Infinity);
-  assert.strictEqual(config.aiAccess, true);
-  assert.strictEqual(config.propFirmAccess, true);
-  assert.strictEqual(config.mt5Sync, true);
-  assert.strictEqual(config.priceUsd, 32);
+  assert.strictEqual(config.key, 'FREE');
+  assert.strictEqual(config.tradeLimit, 20);
+  assert.strictEqual(config.accountLimit, 1);
+  assert.strictEqual(config.mt5Sync, false);
 });
 
-test('Mentor Plan has unlimited features, mentor access, and MT5 sync', () => {
+test('Base Mentor Plan has unlimited features and mentor access; Mega Academy tiers include MT5 sync', () => {
   const config = getPlanConfig('MENTOR');
   assert.strictEqual(config.tradeLimit, Infinity);
   assert.strictEqual(config.accountLimit, Infinity);
   assert.strictEqual(config.mentorAccess, true);
-  assert.strictEqual(config.mt5Sync, true);
+  assert.strictEqual(config.mt5Sync, false);
+
+  const megaConfig = getPlanConfig({ subscriptionPlan: 'MENTOR', subscriptionStatus: 'ACTIVE', mentorTier: 'MEGA' });
+  assert.strictEqual(megaConfig.mt5Sync, true);
+  assert.strictEqual(megaConfig.cloudSyncAccountLimit, 2);
+
+  const megaProSyncConfig = getPlanConfig({ subscriptionPlan: 'MENTOR', subscriptionStatus: 'ACTIVE', mentorTier: 'MEGA_PRO_SYNC' });
+  assert.strictEqual(megaProSyncConfig.mt5Sync, true);
+  assert.strictEqual(megaProSyncConfig.cloudSyncAccountLimit, 5);
 });
 
 test('Effective plan key resolution correctly falls back to FREE or active status', () => {
@@ -157,11 +163,19 @@ test('checkMt5SyncAllowed middleware enforces MT5 Cloud Sync access according to
   await checkMt5SyncAllowed(eliteReq, createMockRes(), () => { eliteNextCalled = true; });
   assert.strictEqual(eliteNextCalled, true);
 
-  // Test Mentor user allowed
-  let mentorNextCalled = false;
-  const mentorReq = { user: { id: 'u6', subscriptionPlan: 'MENTOR', subscriptionStatus: 'ACTIVE', role: 'MENTOR' } };
-  await checkMt5SyncAllowed(mentorReq, createMockRes(), () => { mentorNextCalled = true; });
-  assert.strictEqual(mentorNextCalled, true);
+  // Test base Mentor user blocked (cloud sync is bundled on MEGA / MEGA_PRO_SYNC mentor tiers)
+  let mentorBaseNextCalled = false;
+  const mentorBaseRes = createMockRes();
+  const mentorBaseReq = { user: { id: 'u6', subscriptionPlan: 'MENTOR', subscriptionStatus: 'ACTIVE', role: 'MENTOR' } };
+  await checkMt5SyncAllowed(mentorBaseReq, mentorBaseRes, () => { mentorBaseNextCalled = true; });
+  assert.strictEqual(mentorBaseNextCalled, false);
+  assert.strictEqual(mentorBaseRes.statusCode, 403);
+
+  // Test Mentor Mega Academy user allowed
+  let mentorMegaNextCalled = false;
+  const mentorMegaReq = { user: { id: 'u6m', subscriptionPlan: 'MENTOR', subscriptionStatus: 'ACTIVE', role: 'MENTOR', mentorTier: 'MEGA' } };
+  await checkMt5SyncAllowed(mentorMegaReq, createMockRes(), () => { mentorMegaNextCalled = true; });
+  assert.strictEqual(mentorMegaNextCalled, true);
 
   // Test Admin allowed
   let adminNextCalled = false;

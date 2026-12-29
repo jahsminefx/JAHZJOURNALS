@@ -4,6 +4,7 @@ const { parseRiskRewardInput, resolveTradePlannedRiskReward } = require('../util
 const { classifyTrade } = require('../services/tradeClassificationService');
 const { buildAudienceSafeTradeSnapshot } = require('./cohortSharingController');
 const { sanitizeTradingAccountDto } = require('../utils/accountDto');
+const { getAccountAccessStatus } = require('../services/entitlementService');
 
 const prisma = require('../config/prisma');
 
@@ -190,6 +191,11 @@ const createTrade = async (req, res) => {
 
     if (!account) {
       return res.status(404).json({ message: 'Trading account not found' });
+    }
+
+    const accessCheck = await getAccountAccessStatus(req.user, account.id);
+    if (!accessCheck.allowed) {
+      return res.status(403).json(accessCheck.payload);
     }
 
     if (strategyId) {
@@ -584,6 +590,10 @@ const updateTrade = async (req, res) => {
         where: { id: tradingAccountId, userId: req.user.id }
       });
       if (targetAccount) {
+        const targetAccess = await getAccountAccessStatus(req.user, targetAccount.id);
+        if (!targetAccess.allowed) {
+          return res.status(403).json(targetAccess.payload);
+        }
         targetAccountId = targetAccount.id;
       }
     }

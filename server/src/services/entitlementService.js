@@ -17,15 +17,16 @@ const AI_FEATURE_LIMITS = {
     SUPPORT_ASSISTANT: 20,
   },
   STARTER: {
-    TRADE_REVIEW: 10,
+    TRADE_REVIEW: 100,
     WEEKLY_COACH: 5,
     ANALYTICS_ASSISTANT: 10,
     SUPPORT_ASSISTANT: 50,
     JOURNAL_ASSISTANT: 20,
     DAILY_REVIEW: 10,
+    AI_TRADE_CAPTURE: 50,
   },
   PRO: {
-    TRADE_REVIEW: 50,
+    TRADE_REVIEW: 150,
     WEEKLY_COACH: 20,
     ANALYTICS_ASSISTANT: 50,
     SUPPORT_ASSISTANT: 150,
@@ -38,7 +39,7 @@ const AI_FEATURE_LIMITS = {
     AI_TRADE_CAPTURE: 300,
   },
   STARTER_SYNC: {
-    TRADE_REVIEW: 50,
+    TRADE_REVIEW: 200,
     WEEKLY_COACH: 20,
     ANALYTICS_ASSISTANT: 50,
     SUPPORT_ASSISTANT: 150,
@@ -51,7 +52,7 @@ const AI_FEATURE_LIMITS = {
     AI_TRADE_CAPTURE: Infinity,
   },
   SYNC_PLUS: {
-    TRADE_REVIEW: 50,
+    TRADE_REVIEW: 200,
     WEEKLY_COACH: 20,
     ANALYTICS_ASSISTANT: 50,
     SUPPORT_ASSISTANT: 150,
@@ -64,7 +65,7 @@ const AI_FEATURE_LIMITS = {
     AI_TRADE_CAPTURE: Infinity,
   },
   PRO_SYNC: {
-    TRADE_REVIEW: 50,
+    TRADE_REVIEW: 200,
     WEEKLY_COACH: 20,
     ANALYTICS_ASSISTANT: 50,
     SUPPORT_ASSISTANT: 150,
@@ -565,7 +566,7 @@ const checkAiAllowance = async (userIdOrUser, rawFeatureType, txOrPrisma = prism
     });
 
     if (usageCount >= limit) {
-      const reqPlan = plan === 'MENTOR' ? 'MEGA' : 'PRO_SYNC';
+      const reqPlan = plan === 'MENTOR' ? 'MEGA' : (plan === 'STARTER' ? 'PRO' : 'PRO_SYNC');
       return {
         allowed: false,
         current: usageCount,
@@ -735,12 +736,69 @@ const getQuotaSummary = async (userIdOrUser, txOrPrisma = prisma) => {
   };
 };
 
+/**
+ * Computes which trading accounts exceed the user's active plan accountLimit.
+ * Oldest `accountLimit` accounts (createdAt ASC, id ASC) stay fully writable; excess accounts become read-only
+ * (viewable and deletable, but blocked from edits, new trades, imports, and cash-flow mutations).
+ */
+const getReadOnlyAccountIds = async (userIdOrUser, txOrPrisma = prisma) => {
+  const user = await resolveUser(userIdOrUser, txOrPrisma);
+  const userPlanKey = getEffectivePlanKey(user);
+  const planConfig = getPlanConfig(userPlanKey);
+
+  if (user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN' || planConfig.accountLimit === Infinity) {
+    return { readOnlyIds: new Set(), limit: Infinity, plan: userPlanKey };
+  }
+
+  const userId = user?.id || (typeof userIdOrUser === 'string' ? userIdOrUser : (userIdOrUser?.id || null));
+  if (!userId) {
+    return { readOnlyIds: new Set(), limit: planConfig.accountLimit, plan: userPlanKey };
+  }
+
+  const ordered = await txOrPrisma.tradingAccount.findMany({
+    where: { userId },
+    select: { id: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+
+  const readOnlyIds = new Set(ordered.slice(planConfig.accountLimit).map((a) => a.id));
+  return { readOnlyIds, limit: planConfig.accountLimit, plan: userPlanKey };
+};
+
+/**
+ * Checks whether a specific owned trading account is writable under the user's current plan.
+ */
+const getAccountAccessStatus = async (userIdOrUser, accountId, txOrPrisma = prisma) => {
+  if (!accountId) return { allowed: true, isReadOnly: false, limit: Infinity };
+  const { readOnlyIds, limit, plan } = await getReadOnlyAccountIds(userIdOrUser, txOrPrisma);
+  if (!readOnlyIds.has(accountId)) {
+    return { allowed: true, isReadOnly: false, limit, plan };
+  }
+  const requiredPlan = plan === 'FREE' ? 'STARTER' : 'PRO';
+  return {
+    allowed: false,
+    isReadOnly: true,
+    limit,
+    plan,
+    requiredPlan,
+    payload: buildLimitReachedPayload({
+      feature: 'accounts_readonly',
+      current: readOnlyIds.size + limit,
+      limit,
+      userPlan: plan,
+      requiredPlan,
+    }),
+  };
+};
+
 module.exports = {
   AI_FEATURE_LIMITS,
   getStartOfUtcMonth,
   resolveUser,
   canCreateTrades,
   canCreateAccount,
+  getReadOnlyAccountIds,
+  getAccountAccessStatus,
   canConnectCloudSyncAccount,
   canAttachScreenshot,
   checkAiAllowance,

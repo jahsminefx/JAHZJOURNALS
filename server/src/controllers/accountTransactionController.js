@@ -15,6 +15,7 @@ const {
   archiveAccountTransaction,
   confirmSyncedTransactionAsPayout,
 } = require('../services/accountTransactionService');
+const { getAccountAccessStatus } = require('../services/entitlementService');
 
 const sendSafeError = (res, error, fallbackMessage) => {
   if (error?.statusCode) {
@@ -78,6 +79,11 @@ const postAccountTransaction = async (req, res) => {
       return res.status(400).json(formatTransactionZodError(parsed.error));
     }
 
+    const accessCheck = await getAccountAccessStatus(req.user, req.params.accountId);
+    if (!accessCheck.allowed) {
+      return res.status(403).json(accessCheck.payload);
+    }
+
     const headerKey = req.get('x-idempotency-key') || req.headers?.['x-idempotency-key'];
     const idempotencyKey = headerKey || parsed.data.idempotencyKey || null;
 
@@ -110,6 +116,11 @@ const putAccountTransaction = async (req, res) => {
     const parsed = updateAccountTransactionSchema.safeParse(req.body || {});
     if (!parsed.success) {
       return res.status(400).json(formatTransactionZodError(parsed.error));
+    }
+
+    const accessCheck = await getAccountAccessStatus(req.user, req.params.accountId);
+    if (!accessCheck.allowed) {
+      return res.status(403).json(accessCheck.payload);
     }
 
     const result = await updateAccountTransaction({

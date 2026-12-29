@@ -93,20 +93,20 @@ const handleChatTradeCapture = async (req, res) => {
       return res.status(400).json({ message: 'Please provide trade details in text or attach at least one screenshot.' });
     }
 
-    // Check Pro / Mentor tier access for AI trade capture
+    // Check Starter / Pro / Sync / Mentor tier access for AI trade capture
     const effectiveUser = (req.user?.role && req.user?.subscriptionStatus !== undefined)
       ? req.user
       : (req.user?.id ? await prisma.user.findUnique({ where: { id: req.user.id } }) : req.user);
     const userPlanKey = getEffectivePlanKey(effectiveUser);
-    const proEquivalentPlans = new Set(['PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'MENTOR']);
-    const isProOrMentor = proEquivalentPlans.has(userPlanKey) || effectiveUser?.role === 'ADMIN' || effectiveUser?.role === 'SUPER_ADMIN';
-    if (!isProOrMentor) {
+    const aiCaptureAllowedPlans = new Set(['STARTER', 'PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'MENTOR']);
+    const isAiCaptureAllowed = aiCaptureAllowedPlans.has(userPlanKey) || effectiveUser?.role === 'ADMIN' || effectiveUser?.role === 'SUPER_ADMIN';
+    if (!isAiCaptureAllowed) {
       return res.status(403).json(buildLimitReachedPayload({
         feature: 'ai_trade_capture',
         current: 0,
         limit: 0,
         userPlan: userPlanKey,
-        requiredPlan: 'PRO',
+        requiredPlan: 'STARTER',
       }));
     }
 
@@ -420,22 +420,22 @@ const handleConfirmSave = async (req, res) => {
       return res.status(400).json({ message: 'No trades supplied to save.' });
     }
 
-    // Check Pro / Mentor tier access for confirming and saving AI captured trades
+    // Check Starter / Pro / Sync / Mentor tier access for confirming and saving AI captured trades
     const saveEffectiveUser = (req.user?.role && req.user?.subscriptionStatus !== undefined)
       ? req.user
       : (req.user?.id ? await prisma.user.findUnique({ where: { id: req.user.id } }) : req.user);
     if (saveEffectiveUser && saveEffectiveUser.role) {
       const saveUserPlanKey = getEffectivePlanKey(saveEffectiveUser);
-      const saveProEquivalentPlans = new Set(['PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'MENTOR']);
-      const isSaveProOrMentor = saveProEquivalentPlans.has(saveUserPlanKey) || saveEffectiveUser.role === 'ADMIN' || saveEffectiveUser.role === 'SUPER_ADMIN';
-      if (!isSaveProOrMentor) {
+      const saveAllowedPlans = new Set(['STARTER', 'PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'MENTOR']);
+      const isSaveAllowed = saveAllowedPlans.has(saveUserPlanKey) || saveEffectiveUser.role === 'ADMIN' || saveEffectiveUser.role === 'SUPER_ADMIN';
+      if (!isSaveAllowed) {
         if (idempotencyKey) await releaseIdempotencyKey(idempotencyKey, userId);
         return res.status(403).json(buildLimitReachedPayload({
           feature: 'ai_trade_capture',
           current: 0,
           limit: 0,
           userPlan: saveUserPlanKey,
-          requiredPlan: 'PRO',
+          requiredPlan: 'STARTER',
         }));
       }
     }
@@ -448,13 +448,18 @@ const handleConfirmSave = async (req, res) => {
     }
     if (aiQuotaCheck.limit !== Infinity && (aiQuotaCheck.current + tradesToSave.length > aiQuotaCheck.limit)) {
       if (idempotencyKey) await releaseIdempotencyKey(idempotencyKey, userId);
+      const remainingCap = Math.max(0, aiQuotaCheck.limit - aiQuotaCheck.current);
+      const nextPlan = aiQuotaCheck.plan === 'STARTER' ? 'PRO' : 'PRO_SYNC';
+      const upgradeHint = aiQuotaCheck.plan === 'STARTER'
+        ? 'Upgrade to Pro (300/mo) or a Sync plan (Unlimited) for more AI trade logging.'
+        : 'Upgrade to Pro Sync for unlimited AI trade logging.';
       return res.status(403).json(buildLimitReachedPayload({
         feature: 'ai_trade_capture',
         current: aiQuotaCheck.current,
         limit: aiQuotaCheck.limit,
         userPlan: aiQuotaCheck.plan,
-        requiredPlan: 'PRO_SYNC',
-        customMessage: `You have ${Math.max(0, aiQuotaCheck.limit - aiQuotaCheck.current)} AI trade capture${aiQuotaCheck.limit - aiQuotaCheck.current === 1 ? '' : 's'} remaining this month on your ${aiQuotaCheck.plan} plan, but this operation saves ${tradesToSave.length}. Upgrade to Pro Sync for unlimited AI trade logging.`,
+        requiredPlan: nextPlan,
+        customMessage: `You have ${remainingCap} AI trade capture${remainingCap === 1 ? '' : 's'} remaining this month on your ${aiQuotaCheck.plan} plan, but this operation saves ${tradesToSave.length}. ${upgradeHint}`,
       }));
     }
 
@@ -900,14 +905,17 @@ const handleJournalAssist = async (req, res) => {
       },
     });
 
-    const suggestions = await generateJournalEnrichment({ trade, userNotes });
+    const rawSuggestions = await generateJournalEnrichment({ trade, userNotes });
+    const meta = rawSuggestions?._meta || {};
+    const suggestions = { ...rawSuggestions };
+    delete suggestions._meta;
 
     await prisma.aiRequest.update({
       where: { id: aiRequest.id },
       data: {
         status: 'COMPLETED',
-        provider: suggestions?.provider || 'AI',
-        model: suggestions?.model || 'AI',
+        provider: meta.provider || suggestions?.provider || 'AI',
+        model: meta.model || suggestions?.model || 'AI',
         completedAt: new Date(),
         structuredOutput: suggestions,
       },

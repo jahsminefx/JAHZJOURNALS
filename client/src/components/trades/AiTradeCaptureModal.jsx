@@ -982,33 +982,46 @@ const AiTradeCaptureModal = ({
     const targetId = journalTarget?.tradeId || tradeId;
     if (!targetId || !journalSuggestions || enrichingNotes) return;
     setEnrichingNotes(true);
-    const baseNotes = journalTarget?.notesBefore ?? activeDraft.notesBefore ?? '';
 
     try {
-      const combinedNotes = [
-        baseNotes,
-        journalSuggestions.suggestedEntryReason
-          ? `\nEntry Rationale: ${journalSuggestions.suggestedEntryReason}`
-          : '',
-        journalSuggestions.suggestedExitReason
-          ? `\nExit Execution: ${journalSuggestions.suggestedExitReason}`
+      const updatePayload = {};
+      if (journalSuggestions.suggestedEntryReason) {
+        updatePayload.entryReason = journalSuggestions.suggestedEntryReason.trim();
+      }
+      if (journalSuggestions.suggestedExitReason) {
+        updatePayload.exitReason = journalSuggestions.suggestedExitReason.trim();
+      }
+
+      const afterParts = [
+        journalSuggestions.summaryReflection
+          ? `Summary: ${journalSuggestions.summaryReflection}`
           : '',
         journalSuggestions.ruleAdherenceFeedback
-          ? `\nDiscipline Feedback: ${journalSuggestions.ruleAdherenceFeedback}`
+          ? `Discipline & Rules: ${journalSuggestions.ruleAdherenceFeedback}`
+          : '',
+        journalSuggestions.riskManagementReflection
+          ? `Risk Management: ${journalSuggestions.riskManagementReflection}`
+          : '',
+        journalSuggestions.suggestedMistakes?.length > 0
+          ? `Potential Mistakes: ${journalSuggestions.suggestedMistakes.join('; ')}`
           : '',
         journalSuggestions.keyLessons?.length > 0
-          ? `\nKey Lessons: ${journalSuggestions.keyLessons.join('; ')}`
+          ? `Key Lessons: ${journalSuggestions.keyLessons.join('; ')}`
           : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
-        .trim();
+      ].filter(Boolean);
 
-      await api.put(`/trades/${targetId}`, {
-        notesBefore: combinedNotes,
-      });
+      if (afterParts.length > 0) {
+        updatePayload.notesAfter = afterParts.join('\n\n');
+      }
 
-      toast.success('Reflections successfully attached to your trade journal!');
+      if (Object.keys(updatePayload).length === 0) {
+        toast('No suggestions to attach.');
+        return;
+      }
+
+      await api.put(`/trades/${targetId}`, updatePayload);
+
+      toast.success('Reflections saved to your trade review fields!');
       setJournalTarget(null);
       setJournalSuggestions(null);
       onClose();
@@ -1152,7 +1165,7 @@ const AiTradeCaptureModal = ({
               }}
               className="w-full sm:flex-1 py-3 px-4 bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 text-slate-950 font-black rounded-xl text-sm shadow-md shadow-emerald-500/20 transition flex items-center justify-center gap-2"
             >
-              <span>Upgrade to Pro</span>
+              <span>Upgrade Plan</span>
               <ArrowRight size={16} />
             </button>
             <button
@@ -1319,27 +1332,51 @@ const AiTradeCaptureModal = ({
               </div>
 
               <div className="space-y-3 max-h-[60vh] overflow-y-auto text-xs pr-1">
+                {journalSuggestions.summaryReflection && (
+                  <div className="p-3 bg-indigo-500/10 rounded-xl border border-indigo-500/20">
+                    <span className="font-bold text-indigo-400 block mb-1">Summary</span>
+                    <p className="text-foreground">{journalSuggestions.summaryReflection}</p>
+                  </div>
+                )}
                 {journalSuggestions.suggestedEntryReason && (
                   <div className="p-3 bg-surface-muted/40 rounded-xl border border-border">
-                    <span className="font-bold text-muted block mb-1">Entry Rationale</span>
+                    <span className="font-bold text-muted block mb-1">Entry Rationale (→ Entry Thesis)</span>
                     <p className="text-foreground">{journalSuggestions.suggestedEntryReason}</p>
                   </div>
                 )}
                 {journalSuggestions.suggestedExitReason && (
                   <div className="p-3 bg-surface-muted/40 rounded-xl border border-border">
-                    <span className="font-bold text-muted block mb-1">Exit Execution</span>
+                    <span className="font-bold text-muted block mb-1">Exit Execution (→ Exit Reason)</span>
                     <p className="text-foreground">{journalSuggestions.suggestedExitReason}</p>
                   </div>
                 )}
                 {journalSuggestions.ruleAdherenceFeedback && (
                   <div className="p-3 bg-surface-muted/40 rounded-xl border border-border">
-                    <span className="font-bold text-muted block mb-1">Discipline & Rules</span>
+                    <span className="font-bold text-muted block mb-1">Discipline &amp; Rules</span>
                     <p className="text-foreground">{journalSuggestions.ruleAdherenceFeedback}</p>
+                  </div>
+                )}
+                {journalSuggestions.riskManagementReflection && (
+                  <div className="p-3 bg-surface-muted/40 rounded-xl border border-border">
+                    <span className="font-bold text-muted block mb-1">Risk Management</span>
+                    <p className="text-foreground">{journalSuggestions.riskManagementReflection}</p>
+                  </div>
+                )}
+                {journalSuggestions.suggestedMistakes?.length > 0 && (
+                  <div className="p-3 bg-rose-500/10 rounded-xl border border-rose-500/20">
+                    <span className="font-bold text-rose-400 block mb-1.5">Potential Mistakes Flagged</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {journalSuggestions.suggestedMistakes.map((m, i) => (
+                        <span key={i} className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[11px]">
+                          {m}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
                 {journalSuggestions.keyLessons?.length > 0 && (
                   <div className="p-3 bg-surface-muted/40 rounded-xl border border-border">
-                    <span className="font-bold text-muted block mb-1">Key Lessons</span>
+                    <span className="font-bold text-muted block mb-1">Key Lessons (→ Post-Trade Reflection)</span>
                     <ul className="list-disc pl-4 space-y-1 text-foreground">
                       {journalSuggestions.keyLessons.map((l, i) => (
                         <li key={i}>{l}</li>

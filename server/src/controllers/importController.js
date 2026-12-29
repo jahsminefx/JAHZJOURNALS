@@ -1,7 +1,7 @@
 const csv = require('csv-parser');
 const streamifier = require('streamifier');
 const prisma = require('../config/prisma');
-const { canCreateTrades } = require('../services/entitlementService');
+const { canCreateTrades, getAccountAccessStatus } = require('../services/entitlementService');
 const {
   classifyTrade,
   isStopAtOrPastEntry,
@@ -392,6 +392,11 @@ const importTrades = async (req, res) => {
 
     if (!account) {
       return res.status(404).json({ message: 'Target trading account not found' });
+    }
+
+    const accessCheck = await getAccountAccessStatus(req.user, account.id);
+    if (!accessCheck.allowed) {
+      return res.status(403).json(accessCheck.payload);
     }
 
     const candidateLockKey = `${req.user.id}:${account.id}`;

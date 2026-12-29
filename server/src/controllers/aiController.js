@@ -425,18 +425,19 @@ const generateVisionInsight = async (req, res) => {
       return res.status(403).json(limitCheck.payload);
     }
 
-    // Prevent duplicate processing
-    const existingReq = await prisma.aiRequest.findFirst({
+    // Prevent duplicate processing for this exact screenshot across all in-flight jobs
+    const activeVisionRequests = await prisma.aiRequest.findMany({
       where: {
         userId: req.user.id,
         featureType: 'SCREENSHOT_REVIEW',
         status: { in: ['QUEUED', 'PROCESSING'] },
-      }
+      },
+      select: { id: true, inputSnapshot: true },
+      take: 25,
     });
 
-    // Check if the exact screenshot is being processed inside inputSnapshot JSON
-    if (existingReq && existingReq.inputSnapshot?.screenshotId === screenshotId) {
-      return res.status(400).json({ message: 'This screenshot is already being analyzed.' });
+    if (activeVisionRequests.some((r) => r.inputSnapshot?.screenshotId === screenshotId)) {
+      return res.status(409).json({ message: 'This screenshot is already being analyzed.' });
     }
 
     const aiRequest = await prisma.aiRequest.create({
@@ -474,33 +475,99 @@ const generateVisionInsight = async (req, res) => {
 const getVisionInsight = async (req, res) => {
   try {
     const { screenshotId } = req.params;
-    const aiRequest = await prisma.aiRequest.findFirst({
-       where: {
-         userId: req.user.id,
-         featureType: 'SCREENSHOT_REVIEW',
-         // postgres json containment check using loosely matched snapshot string
-       },
-       orderBy: { createdAt: 'desc' }
+    const recentRequests = await prisma.aiRequest.findMany({
+      where: {
+        userId: req.user.id,
+        featureType: 'SCREENSHOT_REVIEW',
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
     });
-    
-    // Fallback manual filtering since prisma JSON path matching is strict
-    if (aiRequest && aiRequest.inputSnapshot && aiRequest.inputSnapshot.screenshotId === screenshotId) {
-       return res.json(aiRequest);
-    }
 
-    // Try finding all and returning the first matching one
-    const allRequests = await prisma.aiRequest.findMany({
-       where: { userId: req.user.id, featureType: 'SCREENSHOT_REVIEW' },
-       orderBy: { createdAt: 'desc' }
-    });
-    
-    const matched = allRequests.find(r => r.inputSnapshot && r.inputSnapshot.screenshotId === screenshotId);
+    const matched = recentRequests.find((r) => r.inputSnapshot?.screenshotId === screenshotId);
     if (matched) return res.json(matched);
 
-    res.json(null);
+    return res.json(null);
   } catch (error) {
     console.error(error);
-    res.status(500).json({ message: 'Error retrieving vision insight' });
+    return res.status(500).json({ message: 'Error retrieving vision insight' });
+  }
+};
+
+const getAllVisionScreenshots = async (req, res) => {
+  try {
+    await cleanupStalledAiRequests(req.user.id, 60000);
+
+    const screenshots = await prisma.tradeScreenshot.findMany({
+      where: {
+        trade: {
+          tradingAccount: { userId: req.user.id },
+        },
+      },
+      include: {
+        trade: {
+          select: {
+            id: true,
+            pair: true,
+            direction: true,
+            result: true,
+            status: true,
+            entryTimeframe: true,
+            entryTime: true,
+            profitLossAmount: true,
+            setup: { select: { name: true } },
+            tradingAccount: { select: { name: true, currency: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+
+    const visionRequests = await prisma.aiRequest.findMany({
+      where: {
+        userId: req.user.id,
+        featureType: 'SCREENSHOT_REVIEW',
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      select: {
+        id: true,
+        tradeId: true,
+        status: true,
+        structuredOutput: true,
+        errorMessage: true,
+        inputSnapshot: true,
+        provider: true,
+        model: true,
+        createdAt: true,
+        completedAt: true,
+      },
+    });
+
+    const insightByScreenshot = new Map();
+    for (const r of visionRequests) {
+      const sid = r.inputSnapshot?.screenshotId;
+      if (sid && !insightByScreenshot.has(sid)) {
+        insightByScreenshot.set(sid, r);
+      }
+    }
+
+    const items = screenshots.map((shot) => ({
+      id: shot.id,
+      tradeId: shot.tradeId,
+      imageUrl: shot.imageUrl,
+      screenshotType: shot.screenshotType,
+      note: shot.note,
+      createdAt: shot.createdAt,
+      trade: shot.trade,
+      visionInsight: insightByScreenshot.get(shot.id) || null,
+    }));
+
+    return res.json({ items });
+  } catch (error) {
+    console.error('Vision Screenshots Hub Error:', error);
+    return res.status(500).json({ message: 'Error loading vision screenshots.' });
   }
 };
 
@@ -525,16 +592,50 @@ const getVisionInsightsByTrade = async (req, res) => {
 
 const generateJournalDraft = async (req, res) => {
   try {
-    const { draftType, tradeData } = req.body;
-    
+    const { draftType, tradeData = {} } = req.body;
+    const normalizedDraftType = String(draftType || 'AFTER').toUpperCase() === 'BEFORE' ? 'BEFORE' : 'AFTER';
+
     await cleanupStalledAiRequests(req.user.id, 60000);
 
-    // Check consent limit
+    // Hydrate verified trade context from DB when tradeData.id is provided
     let verifiedTradeId = null;
+    let enrichedTradeData = { ...(tradeData && typeof tradeData === 'object' ? tradeData : {}) };
     if (tradeData?.id) {
-      const ownedTrade = await prisma.trade.findFirst({ where: { id: tradeData.id, tradingAccount: { userId: req.user.id } }, select: { id: true } });
+      const ownedTrade = await prisma.trade.findFirst({
+        where: { id: tradeData.id, tradingAccount: { userId: req.user.id } },
+        include: {
+          setup: { select: { name: true } },
+          ruleViolations: { include: { tradeRule: { select: { name: true } } } },
+          emotionLogs: { select: { stage: true, emotion: true, intensity: true, note: true } },
+        },
+      });
       if (!ownedTrade) return res.status(404).json({ message: 'Trade not found or unauthorized.' });
       verifiedTradeId = ownedTrade.id;
+      enrichedTradeData = {
+        ...enrichedTradeData,
+        id: ownedTrade.id,
+        pair: ownedTrade.pair,
+        direction: ownedTrade.direction,
+        setupType: ownedTrade.setup?.name || enrichedTradeData.setupType || null,
+        result: ownedTrade.result,
+        profitLossAmount: ownedTrade.profitLossAmount,
+        riskRewardRatio: ownedTrade.riskRewardRatio,
+        higherTimeframe: enrichedTradeData.higherTimeframe || ownedTrade.higherTimeframe,
+        entryTimeframe: enrichedTradeData.entryTimeframe || ownedTrade.entryTimeframe,
+        htfBias: enrichedTradeData.htfBias || ownedTrade.htfBias,
+        entryReason: enrichedTradeData.entryReason || ownedTrade.entryReason,
+        exitReason: enrichedTradeData.exitReason || ownedTrade.exitReason,
+        notesBefore: enrichedTradeData.notesBefore ?? ownedTrade.notesBefore,
+        notesAfter: enrichedTradeData.notesAfter ?? ownedTrade.notesAfter,
+        followedPlan: enrichedTradeData.followedPlan ?? ownedTrade.followedPlan,
+        grade: enrichedTradeData.grade || ownedTrade.grade,
+        ruleViolations: Array.isArray(enrichedTradeData.ruleViolations) && enrichedTradeData.ruleViolations.length > 0
+          ? enrichedTradeData.ruleViolations
+          : ownedTrade.ruleViolations.map((v) => ({ name: v.tradeRule?.name || 'Rule', severity: v.severity, note: v.note })),
+        emotionLogs: Array.isArray(enrichedTradeData.emotionLogs) && enrichedTradeData.emotionLogs.length > 0
+          ? enrichedTradeData.emotionLogs
+          : ownedTrade.emotionLogs,
+      };
     }
     const limitCheck = await checkAiLimit(req.user.id, req.user, 'JOURNAL_ASSISTANT');
     if (!limitCheck.allowed) return res.status(403).json(limitCheck.payload);
@@ -547,16 +648,16 @@ const generateJournalDraft = async (req, res) => {
         status: 'QUEUED',
         provider: 'Pending',
         model: 'Pending',
-        promptVersion: '1.0',
-        inputSnapshot: { draftType, tradeData }
-      }
+        promptVersion: '1.1',
+        inputSnapshot: { draftType: normalizedDraftType, tradeData: enrichedTradeData },
+      },
     });
 
     await enqueueAiJob('processJournalDraft', {
       aiRequestId: aiRequest.id,
-      draftType,
-      tradeData,
-      userId: req.user.id
+      draftType: normalizedDraftType,
+      tradeData: enrichedTradeData,
+      userId: req.user.id,
     });
 
     res.json({ success: true, requestId: aiRequest.id, status: 'PROCESSING' });
@@ -815,6 +916,7 @@ module.exports = {
   generateTradingPlan,
   generateVisionInsight,
   getVisionInsight,
+  getAllVisionScreenshots,
   getVisionInsightsByTrade,
   generateJournalDraft,
   getAiOverview,

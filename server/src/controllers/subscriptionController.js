@@ -716,10 +716,53 @@ const cancelSubscription = async (req, res) => {
       select: { subscriptionStatus: true, subscriptionPlan: true },
     });
 
-    if (user.subscriptionPlan === 'FREE') {
+    if (!user || user.subscriptionPlan === 'FREE') {
       return res.status(400).json({ message: 'You are currently on the Free plan.' });
     }
 
+    const now = new Date();
+    const activeSubWithFutureExpiry = await prisma.subscription.findFirst({
+      where: {
+        userId: req.user.id,
+        status: 'ACTIVE',
+        expiresAt: { gt: now },
+      },
+      orderBy: { expiresAt: 'desc' },
+    });
+
+    if (activeSubWithFutureExpiry) {
+      await prisma.$transaction([
+        prisma.subscription.updateMany({
+          where: { userId: req.user.id, status: 'ACTIVE' },
+          data: { autoRenew: false },
+        }),
+        prisma.subscriptionHistory.create({
+          data: {
+            userId: req.user.id,
+            previousPlan: user.subscriptionPlan,
+            newPlan: user.subscriptionPlan,
+            source: activeSubWithFutureExpiry.source || 'PAYMENT',
+            reason: null,
+            notes: `Auto-renew cancelled; paid access remains active until ${new Date(activeSubWithFutureExpiry.expiresAt).toISOString()}`,
+            changedBy: 'USER',
+          },
+        }),
+      ]);
+
+      const endDateLabel = new Date(activeSubWithFutureExpiry.expiresAt).toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      });
+
+      return res.json({
+        message: `Your subscription will not renew. You will keep full access until ${endDateLabel}.`,
+        cancelAtPeriodEnd: true,
+        expiresAt: activeSubWithFutureExpiry.expiresAt,
+      });
+    }
+
+    // No active paid cycle remaining — downgrade immediately and pause cloud sync
     await prisma.$transaction([
       prisma.user.update({
         where: { id: req.user.id },
@@ -736,7 +779,15 @@ const cancelSubscription = async (req, res) => {
       }),
     ]);
 
-    res.json({ message: 'Your subscription has been cancelled. It will remain active until the end of your billing cycle.' });
+    const { pauseCloudSyncForUser } = require('./mtCloudSyncController');
+    await pauseCloudSyncForUser(req.user.id).catch((err) => {
+      console.warn('[Cancel Subscription] Cloud sync pause warning:', err?.message);
+    });
+
+    return res.json({
+      message: 'Your subscription has been cancelled and your account has moved to the Free plan.',
+      cancelAtPeriodEnd: false,
+    });
   } catch (error) {
     console.error('Cancel Subscription Error:', error);
     res.status(500).json({ message: 'Failed to cancel subscription.' });

@@ -930,6 +930,51 @@ const getCloudSyncStatus = async (req, res) => {
  * Background Auto-Sync: Sync ALL cloud-connected accounts
  * Called by the cron scheduler every 5 minutes
  */
+/**
+ * Pause/disconnect all cloud-synced MT4/MT5 accounts for a user who no longer has mt5Sync entitlement.
+ * Preserves all historical trades and trading accounts; removes remote MetaApi instance best-effort to prevent ongoing hosting charges.
+ */
+const pauseCloudSyncForUser = async (userId, reason = 'Auto-sync paused because your subscription no longer includes MT4/MT5 Cloud Sync. Upgrade to reconnect.') => {
+  if (!userId) return { pausedCount: 0 };
+  const activeAccounts = await prisma.tradingAccount.findMany({
+    where: {
+      userId,
+      cloudSyncEnabled: true,
+    },
+    select: {
+      id: true,
+      cloudAccountId: true,
+    },
+  });
+
+  let pausedCount = 0;
+  for (const acc of activeAccounts) {
+    if (acc.cloudAccountId && !String(acc.cloudAccountId).startsWith('dev_cloud_')) {
+      try {
+        await removeCloudAccount(acc.cloudAccountId);
+      } catch (err) {
+        console.warn(`[AUTO-SYNC] Failed to remove remote MetaApi account ${acc.cloudAccountId}:`, err?.message || err);
+      }
+    }
+    await prisma.tradingAccount.update({
+      where: { id: acc.id },
+      data: {
+        cloudSyncEnabled: false,
+        cloudSyncStatus: 'DISCONNECTED',
+        cloudAccountId: null,
+        cloudError: reason,
+      },
+    });
+    pausedCount += 1;
+  }
+
+  return { pausedCount };
+};
+
+/**
+ * Background Cron Job: Sync all active connected MT4/MT5 Cloud Accounts
+ * Skips and pauses accounts whose owners no longer hold an active mt5Sync plan.
+ */
 const syncAllCloudAccounts = async () => {
   try {
     // Find all accounts that have cloud sync enabled and are connected
@@ -943,20 +988,55 @@ const syncAllCloudAccounts = async () => {
         id: true,
         name: true,
         cloudLogin: true,
+        cloudAccountId: true,
         userId: true,
+        user: {
+          select: {
+            id: true,
+            role: true,
+            subscriptionPlan: true,
+            subscriptionStatus: true,
+            hasUsedMentorTrial: true,
+            mentorTrialExpiresAt: true,
+            mentorTier: true,
+          },
+        },
       },
     });
 
     if (connectedAccounts.length === 0) {
-      return { totalAccounts: 0, synced: 0, errors: 0 };
+      return { totalAccounts: 0, synced: 0, paused: 0, errors: 0 };
     }
 
     let syncedCount = 0;
+    let pausedCount = 0;
     let errorCount = 0;
     let totalImported = 0;
     let totalEnriched = 0;
 
     for (const account of connectedAccounts) {
+      // Strictly stop polling and disconnect accounts whose owner no longer has mt5Sync entitlement
+      if (!account.user || !hasFeatureAccess(account.user, 'mt5Sync')) {
+        if (account.cloudAccountId && !String(account.cloudAccountId).startsWith('dev_cloud_')) {
+          try {
+            await removeCloudAccount(account.cloudAccountId);
+          } catch (err) {
+            console.warn(`[AUTO-SYNC] Failed to remove remote MetaApi account ${account.cloudAccountId}:`, err?.message || err);
+          }
+        }
+        await prisma.tradingAccount.update({
+          where: { id: account.id },
+          data: {
+            cloudSyncEnabled: false,
+            cloudSyncStatus: 'DISCONNECTED',
+            cloudAccountId: null,
+            cloudError: 'Auto-sync paused because your subscription no longer includes MT4/MT5 Cloud Sync. Upgrade to reconnect.',
+          },
+        }).catch(() => {});
+        pausedCount++;
+        continue;
+      }
+
       try {
         const result = await syncAccountTrades(account.id, { isCronJob: true });
 
@@ -1004,13 +1084,14 @@ const syncAllCloudAccounts = async () => {
     return {
       totalAccounts: connectedAccounts.length,
       synced: syncedCount,
+      paused: pausedCount,
       errors: errorCount,
       totalImported,
       totalEnriched,
     };
   } catch (error) {
     console.error('[AUTO-SYNC] Critical error in background sync:', error);
-    return { totalAccounts: 0, synced: 0, errors: 1 };
+    return { totalAccounts: 0, synced: 0, paused: 0, errors: 1 };
   }
 };
 
@@ -1021,6 +1102,7 @@ module.exports = {
   disconnectCloudSync,
   getCloudSyncStatus,
   syncAllCloudAccounts,
+  pauseCloudSyncForUser,
   findMatchingTrade,
   syncAccountTrades,
 };

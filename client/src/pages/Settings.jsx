@@ -29,8 +29,6 @@ import {
   X,
   ExternalLink,
   CheckCircle2,
-  BellRing,
-  Send,
   RefreshCw,
 } from 'lucide-react';
 import api from '../utils/api';
@@ -44,15 +42,8 @@ import NotificationPreferencesPanel from '../components/settings/NotificationPre
 import CommunityIdentitySettingsCard from '../components/settings/CommunityIdentitySettingsCard';
 import { useConsent } from '../context/ConsentProvider';
 import { getConsentTimestamp } from '../utils/consentService';
-import {
-  isPushNotificationSupported,
-  getPushPermissionState,
-  getPushBackendStatus,
-  enablePushNotifications,
-  disablePushNotifications,
-  sendTestPushNotification,
-  syncPushSubscription,
-} from '../utils/pushNotificationHelper';
+import { dialog } from '../components/common/dialog';
+import { getPlanConfig } from '../utils/planHelpers';
 import { FormSelect } from '../components/common/CustomSelect';
 
 const inputClass = 'mt-2 block w-full rounded-xl border border-border bg-surface-muted px-4 py-3 text-sm text-foreground placeholder:text-muted outline-none transition focus:border-emerald-500 focus:bg-surface disabled:cursor-not-allowed disabled:opacity-60 shadow-sm';
@@ -197,7 +188,7 @@ const CheckboxGroup = ({ options, value, onChange }) => (
 const Settings = () => {
   const { user, refreshUser } = useAuth();
   const { setTheme } = useTheme();
-  const { consent, acceptAll: consentAcceptAll, rejectNonEssential: consentRejectNonEssential, savePreferences: consentSavePreferences, resetConsent: consentReset, openPreferences: consentOpenPrefs } = useConsent();
+  const { consent, acceptAll: consentAcceptAll, rejectNonEssential: consentRejectNonEssential, savePreferences: consentSavePreferences, resetConsent: consentReset } = useConsent();
   const [searchParams] = useSearchParams();
   const [activeSection, setActiveSection] = useState(() => getInitialSettingsSection(searchParams));
   const [mobileActiveSection, setMobileActiveSection] = useState(() => {
@@ -215,6 +206,7 @@ const Settings = () => {
   const [avatarPreview, setAvatarPreview] = useState('');
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportAccountId, setExportAccountId] = useState('');
   const [passwordData, setPasswordData] = useState({ currentPassword: '', newPassword: '' });
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const navigate = useNavigate();
@@ -227,80 +219,6 @@ const Settings = () => {
   const [showPaymentMethodModal, setShowPaymentMethodModal] = useState(false);
   const [showCancelSubModal, setShowCancelSubModal] = useState(false);
   const [cancellingSub, setCancellingSub] = useState(false);
-
-  // Web Push Notification Device States
-  const [pushSupported, setPushSupported] = useState(true);
-  const [pushPermission, setPushPermission] = useState('default');
-  const [pushBackendStatus, setPushBackendStatus] = useState({ subscribed: false, deviceCount: 0, devices: [] });
-  const [pushLoading, setPushLoading] = useState(false);
-  const [testingPush, setTestingPush] = useState(false);
-
-  useEffect(() => {
-    async function initPushStatus() {
-      const supported = isPushNotificationSupported();
-      setPushSupported(supported);
-      if (supported) {
-        const perm = await getPushPermissionState();
-        setPushPermission(perm);
-        if (perm === 'granted') {
-          await syncPushSubscription().catch(() => {});
-        }
-        const status = await getPushBackendStatus();
-        setPushBackendStatus(status);
-      }
-    }
-    initPushStatus();
-  }, []);
-
-  const handleEnablePush = async () => {
-    setPushLoading(true);
-    try {
-      await enablePushNotifications();
-      setPushPermission('granted');
-      const status = await getPushBackendStatus();
-      setPushBackendStatus(status);
-      toast.success('🎉 Push notifications enabled! You will now receive instant trade alerts and daily reminders.');
-    } catch (err) {
-      toast.error(err.message || 'Failed to enable push notifications.');
-      const perm = await getPushPermissionState();
-      setPushPermission(perm);
-    } finally {
-      setPushLoading(false);
-    }
-  };
-
-  const handleDisablePush = async () => {
-    setPushLoading(true);
-    try {
-      await disablePushNotifications();
-      const status = await getPushBackendStatus();
-      setPushBackendStatus(status);
-      setPushPermission('default');
-      toast.success('Push notifications removed for this device.');
-    } catch (err) {
-      toast.error('Failed to disable push notifications.');
-    } finally {
-      setPushLoading(false);
-    }
-  };
-
-  const handleSendTestPush = async () => {
-    setTestingPush(true);
-    try {
-      // Guarantee browser is synchronized with active permanent VAPID key
-      await syncPushSubscription(true).catch(() => {});
-      const res = await sendTestPushNotification();
-      toast.success(res.message || 'Test push notification sent! Check your desktop/phone screen.');
-      const status = await getPushBackendStatus();
-      setPushBackendStatus(status);
-    } catch (err) {
-      toast.error(err.response?.data?.message || err.message || 'Failed to send test push notification.');
-      const status = await getPushBackendStatus().catch(() => null);
-      if (status) setPushBackendStatus(status);
-    } finally {
-      setTestingPush(false);
-    }
-  };
 
   const handleUpgradePlan = () => {
     navigate('/pricing');
@@ -591,24 +509,61 @@ const Settings = () => {
     });
   };
 
-  const handleExportData = async () => {
+  const handleExportData = async (accountId = '') => {
     setExporting(true);
     try {
-      const response = await api.get('/users/profile/export', { responseType: 'blob' });
+      const url = accountId
+        ? `/users/profile/export?accountId=${encodeURIComponent(accountId)}`
+        : '/users/profile/export';
+      const response = await api.get(url, { responseType: 'blob' });
       const blob = new Blob([response.data], { type: 'application/json' });
       const href = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = href;
-      link.download = `jahzjournals-export-${new Date().toISOString().slice(0, 10)}.json`;
+      link.download = accountId
+        ? `jahzjournals-account-${accountId}-${new Date().toISOString().slice(0, 10)}.json`
+        : `jahzjournals-export-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(href);
-      toast.success('Your data is yours. Export complete.');
+      toast.success(accountId ? 'Account export complete.' : 'Your data is yours. Export complete.');
     } catch (error) {
-      toast.error('We hit a snag exporting your data.');
+      toast.error(error?.response?.data?.message || 'We hit a snag exporting your data.');
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleDeleteJournalData = async () => {
+    if (!deleteConfirmation) {
+      toast.error('Please enter your current password to confirm deleting journal data.');
+      return;
+    }
+    const confirmed = await dialog.danger({
+      title: 'Delete all journal data?',
+      message: 'This permanently deletes all trading accounts, trades, screenshots, reviews, rules, strategies, and weekly goals. Your login and subscription will remain active. This cannot be undone.',
+      confirmText: 'Delete Journal Data',
+      cancelText: 'Cancel',
+    });
+    if (!confirmed) return;
+    setSavingSection('deleteJournalData');
+    try {
+      await api.delete('/users/journal-data', { data: { currentPassword: deleteConfirmation } });
+      setAccounts([]);
+      setExportAccountId('');
+      setWeeklyGoal(emptyWeeklyGoal);
+      setPersistedWeeklyGoal(emptyWeeklyGoal);
+      setDeleteConfirmation('');
+      invalidateCache('/accounts');
+      invalidateCache('/trades');
+      invalidateCache('/analytics');
+      invalidateCache('/users/trading-goals');
+      toast.success('All journal data deleted. Your account and subscription remain active.');
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'We hit a snag deleting your journal data.');
+    } finally {
+      setSavingSection(null);
     }
   };
 
@@ -617,6 +572,13 @@ const Settings = () => {
       toast.error('Please enter your current password to confirm account deletion.');
       return;
     }
+    const confirmed = await dialog.danger({
+      title: 'Permanently delete your account?',
+      message: 'This permanently removes your login, profile, subscription, trading accounts, trades, and all journal history. This cannot be undone.',
+      confirmText: 'Delete Account Forever',
+      cancelText: 'Cancel',
+    });
+    if (!confirmed) return;
     setSavingSection('deleteAccount');
     try {
       await api.delete('/users/profile', { data: { currentPassword: deleteConfirmation } });
@@ -626,10 +588,6 @@ const Settings = () => {
       toast.error(error.response?.data?.message || 'We hit a snag trying to delete your account.');
       setSavingSection(null);
     }
-  };
-
-  const comingSoon = (label) => {
-    toast(`${label} is coming to your sanctuary soon.`);
   };
 
   const renderProfile = () => (
@@ -680,17 +638,23 @@ const Settings = () => {
           <TextInput label="Country" value={profile.country} onChange={(event) => setProfile((current) => ({ ...current, country: event.target.value }))} />
           <SelectInput label="Timezone" value={profile.timezone} onChange={(event) => setProfile((current) => ({ ...current, timezone: event.target.value }))}>
             <option value="">Select timezone</option>
-            <option value="Africa/Lagos">Africa/Lagos</option>
             <option value="UTC">UTC</option>
-            <option value="Europe/London">Europe/London</option>
-            <option value="America/New_York">America/New_York</option>
-            <option value="Asia/Dubai">Asia/Dubai</option>
-          </SelectInput>
-          <SelectInput label="Preferred currency" value={profile.preferredCurrency} onChange={(event) => setProfile((current) => ({ ...current, preferredCurrency: event.target.value }))}>
-            <option value="USD">USD</option>
-            <option value="NGN">NGN</option>
-            <option value="GBP">GBP</option>
-            <option value="EUR">EUR</option>
+            <option value="Africa/Lagos">Africa/Lagos (WAT)</option>
+            <option value="Africa/Johannesburg">Africa/Johannesburg (SAST)</option>
+            <option value="Africa/Cairo">Africa/Cairo (EET)</option>
+            <option value="Europe/London">Europe/London (GMT/BST)</option>
+            <option value="Europe/Berlin">Europe/Berlin (CET/CEST)</option>
+            <option value="Europe/Paris">Europe/Paris (CET/CEST)</option>
+            <option value="America/New_York">America/New_York (ET)</option>
+            <option value="America/Chicago">America/Chicago (CT)</option>
+            <option value="America/Denver">America/Denver (MT)</option>
+            <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
+            <option value="America/Toronto">America/Toronto (ET)</option>
+            <option value="Asia/Dubai">Asia/Dubai (GST)</option>
+            <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+            <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+            <option value="Asia/Tokyo">Asia/Tokyo (JST)</option>
+            <option value="Australia/Sydney">Australia/Sydney (AEST/AEDT)</option>
           </SelectInput>
           <SelectInput label="Trading experience level" value={profile.tradingExperience} onChange={(event) => setProfile((current) => ({ ...current, tradingExperience: event.target.value }))}>
             <option value="">Select level</option>
@@ -909,18 +873,6 @@ const Settings = () => {
             <Toggle label="Require emotion tracking" checked={settings.journal.requireEmotionTracking} onChange={(value) => updateSettingsSection('journal', 'requireEmotionTracking', value)} />
             <Toggle label="Require rule checklist" checked={settings.journal.requireRuleChecklist} onChange={(value) => updateSettingsSection('journal', 'requireRuleChecklist', value)} />
             <Toggle label="Show open trades first" checked={settings.journal.showOpenTradesFirst} onChange={(value) => updateSettingsSection('journal', 'showOpenTradesFirst', value)} />
-            <Toggle label="Automatically compress images" checked={settings.screenshot.automaticallyCompressImages} onChange={(value) => updateSettingsSection('screenshot', 'automaticallyCompressImages', value)} />
-            <Toggle label="Keep original image" checked={settings.screenshot.keepOriginalImage} onChange={(value) => updateSettingsSection('screenshot', 'keepOriginalImage', value)} />
-            <Toggle label="Delete Cloudinary images when a trade is deleted" checked={settings.screenshot.deleteCloudinaryImagesWithTrade} onChange={(value) => updateSettingsSection('screenshot', 'deleteCloudinaryImagesWithTrade', value)} />
-          </div>
-
-          <div className="grid gap-5 md:grid-cols-2">
-            <SelectInput label="Default screenshot quality" value={settings.screenshot.defaultScreenshotQuality} onChange={(event) => updateSettingsSection('screenshot', 'defaultScreenshotQuality', event.target.value)}>
-              <option value="standard">Standard</option>
-              <option value="high">High</option>
-              <option value="original">Original</option>
-            </SelectInput>
-            <TextInput type="number" label="Maximum screenshots per trade" value={settings.screenshot.maximumScreenshotsPerTrade} onChange={(event) => updateSettingsSection('screenshot', 'maximumScreenshotsPerTrade', event.target.value)} />
           </div>
 
           <div className="rounded-xl border border-border bg-surface p-4">
@@ -929,10 +881,7 @@ const Settings = () => {
               <h3 className="font-bold text-foreground">AI Settings</h3>
             </div>
             <div className="grid gap-3 md:grid-cols-2">
-              <Toggle label="Enable AI trade reviews" checked={settings.ai.enableAiTradeReviews} onChange={(value) => updateSettingsSection('ai', 'enableAiTradeReviews', value)} />
               <Toggle label="Generate review after closing a trade" checked={settings.ai.generateReviewAfterClose} onChange={(value) => updateSettingsSection('ai', 'generateReviewAfterClose', value)} />
-              <Toggle label="Include emotions in AI analysis" checked={settings.ai.includeEmotions} onChange={(value) => updateSettingsSection('ai', 'includeEmotions', value)} />
-              <Toggle label="Include rule violations" checked={settings.ai.includeRuleViolations} onChange={(value) => updateSettingsSection('ai', 'includeRuleViolations', value)} />
               <Toggle label="Include screenshots" checked={settings.ai.includeScreenshots} onChange={(value) => updateSettingsSection('ai', 'includeScreenshots', value)} />
               <Toggle label="Weekly AI summary" checked={settings.ai.weeklyAiSummary} onChange={(value) => updateSettingsSection('ai', 'weeklyAiSummary', value)} />
             </div>
@@ -943,9 +892,6 @@ const Settings = () => {
                 <option value="analytical">Analytical</option>
               </SelectInput>
             </div>
-            <button type="button" onClick={() => comingSoon('Clear AI review history')} className="mt-4 rounded-lg border border-border px-4 py-2 text-sm text-muted hover:bg-surface-muted">
-              Clear AI review history
-            </button>
           </div>
           
           <AiUsageDashboard />
@@ -955,18 +901,16 @@ const Settings = () => {
               <Users size={20} className="text-green-400" />
               <h3 className="font-bold text-foreground">Mentor Settings</h3>
             </div>
-            <div className="grid gap-5 md:grid-cols-2">
-              <TextInput label="Assigned mentor" value={settings.mentor.assignedMentor} onChange={(event) => updateSettingsSection('mentor', 'assignedMentor', event.target.value)} />
-              <div className="grid gap-3">
+            <div className="space-y-3">
+              <div className="grid gap-3 md:grid-cols-2">
                 <Toggle label="Share trades with mentor" checked={settings.mentor.shareTradesWithMentor} onChange={(value) => updateSettingsSection('mentor', 'shareTradesWithMentor', value)} />
                 <Toggle label="Share screenshots" checked={settings.mentor.shareScreenshots} onChange={(value) => updateSettingsSection('mentor', 'shareScreenshots', value)} />
                 <Toggle label="Share emotions" checked={settings.mentor.shareEmotions} onChange={(value) => updateSettingsSection('mentor', 'shareEmotions', value)} />
                 <Toggle label="Share weekly reviews" checked={settings.mentor.shareWeeklyReviews} onChange={(value) => updateSettingsSection('mentor', 'shareWeeklyReviews', value)} />
-                <Toggle label="Allow mentor comments" checked={settings.mentor.allowMentorComments} onChange={(value) => updateSettingsSection('mentor', 'allowMentorComments', value)} />
-                <button type="button" onClick={() => comingSoon('Leave mentor group')} className="rounded-lg border border-border px-4 py-3 text-left text-sm text-muted hover:bg-surface-muted">
-                  Leave mentor group
-                </button>
               </div>
+              <Link to="/my-cohorts" className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-foreground hover:bg-surface-muted transition">
+                Manage or leave mentor cohorts <ExternalLink size={14} className="text-muted" />
+              </Link>
             </div>
           </div>
         </div>
@@ -1015,25 +959,7 @@ const Settings = () => {
               ))}
             </div>
           </div>
-          <SelectInput label="Dashboard density" value={settings.appearance.dashboardDensity} onChange={(event) => updateSettingsSection('appearance', 'dashboardDensity', event.target.value)}>
-            <option value="comfortable">Comfortable</option>
-            <option value="compact">Compact</option>
-          </SelectInput>
-          <SelectInput label="Trade table density" value={settings.appearance.tradeTableDensity} onChange={(event) => updateSettingsSection('appearance', 'tradeTableDensity', event.target.value)}>
-            <option value="comfortable">Comfortable</option>
-            <option value="compact">Compact</option>
-          </SelectInput>
-          <Toggle label="Chart animation" checked={settings.appearance.chartAnimations} onChange={(value) => updateSettingsSection('appearance', 'chartAnimations', value)} />
-          <SelectInput label="Preferred date format" value={settings.appearance.preferredDateFormat} onChange={(event) => updateSettingsSection('appearance', 'preferredDateFormat', event.target.value)}>
-            <option value="DD/MM/YYYY">DD/MM/YYYY</option>
-            <option value="MM/DD/YYYY">MM/DD/YYYY</option>
-            <option value="YYYY-MM-DD">YYYY-MM-DD</option>
-          </SelectInput>
-          <SelectInput label="Preferred number format" value={settings.appearance.preferredNumberFormat} onChange={(event) => updateSettingsSection('appearance', 'preferredNumberFormat', event.target.value)}>
-            <option value="1,234.56">1,234.56</option>
-            <option value="1.234,56">1.234,56</option>
-            <option value="1234.56">1234.56</option>
-          </SelectInput>
+          <p className="md:col-span-2 text-xs text-muted">Additional density, date, and number formatting options are applied automatically based on your device and account currencies.</p>
         </div>
       </SettingsCard>
     </form>
@@ -1053,12 +979,6 @@ const Settings = () => {
               <h3 className="font-semibold text-foreground">Active session</h3>
               <p className="mt-2 text-sm text-muted">Current browser session, secured with an HTTP-only auth cookie.</p>
             </div>
-            <button type="button" onClick={() => comingSoon('Active session history')} className="w-full rounded-lg border border-border px-4 py-3 text-left text-sm text-muted hover:bg-surface-muted">
-              View active sessions
-            </button>
-            <button type="button" onClick={() => comingSoon('Account activity history')} className="w-full rounded-lg border border-border px-4 py-3 text-left text-sm text-muted hover:bg-surface-muted">
-              Account activity history
-            </button>
             <div className="pt-4 border-t border-border">
               <button type="button" onClick={handleLogoutAll} disabled={savingSection === 'logoutAll'} className="w-full rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-bold text-red-400 hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50">
                 {savingSection === 'logoutAll' ? 'Revoking sessions...' : 'Log out of all devices'}
@@ -1140,7 +1060,6 @@ const Settings = () => {
             </div>
           </div>
           <div className="space-y-4">
-            <TextInput label="Billing email" value={settings.billing.billingEmail} onChange={(event) => updateSettingsSection('billing', 'billingEmail', event.target.value)} placeholder={profile.email} />
             <Toggle label="Subscription renewal reminders" checked={settings.billing.renewalReminders} onChange={(value) => updateSettingsSection('billing', 'renewalReminders', value)} />
             <div className="grid gap-3 sm:grid-cols-2">
               <button
@@ -1178,41 +1097,42 @@ const Settings = () => {
               </button>
             </div>
 
-            {/* Live Plan Limits & Paystack Gateway Status */}
-            <div className="rounded-xl border border-border bg-surface p-4 text-sm space-y-3">
-              <div className="flex items-center justify-between border-b border-border pb-2.5">
-                <span className="font-semibold text-foreground text-xs uppercase tracking-wider">Tier Privileges & Limits</span>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                  {user?.subscriptionPlan || 'FREE'} Tier Active
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="flex flex-col gap-0.5 p-2 rounded-lg bg-surface-muted/60 border border-border/50">
-                  <span className="text-muted text-[11px]">MT4 / MT5 Sync</span>
-                  <span className="font-bold text-foreground">
-                    {user?.subscriptionPlan === 'PRO' ? 'Unlimited Accounts' : user?.subscriptionPlan === 'STARTER' ? '3 Accounts' : '1 Account'}
-                  </span>
+            {/* Live Plan Limits derived from canonical plan config */}
+            {(() => {
+              const planCfg = getPlanConfig(user);
+              const fmtLimit = (v, suffix = '') => (v === Infinity || v === null || v === undefined ? 'Unlimited' : `${v}${suffix}`);
+              const syncLabel = planCfg.mt5Sync
+                ? (planCfg.cloudSyncAccountLimit ? `Up to ${planCfg.cloudSyncAccountLimit} Accounts` : 'Enabled')
+                : 'Not included';
+              return (
+                <div className="rounded-xl border border-border bg-surface p-4 text-sm space-y-3">
+                  <div className="flex items-center justify-between border-b border-border pb-2.5">
+                    <span className="font-semibold text-foreground text-xs uppercase tracking-wider">Plan Limits &amp; Entitlements</span>
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                      {planCfg.name || user?.subscriptionPlan || 'FREE'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="flex flex-col gap-0.5 p-2 rounded-lg bg-surface-muted/60 border border-border/50">
+                      <span className="text-muted text-[11px]">Trading Accounts</span>
+                      <span className="font-bold text-foreground">{fmtLimit(planCfg.accountLimit)}</span>
+                    </div>
+                    <div className="flex flex-col gap-0.5 p-2 rounded-lg bg-surface-muted/60 border border-border/50">
+                      <span className="text-muted text-[11px]">Monthly Trades</span>
+                      <span className="font-bold text-foreground">{fmtLimit(planCfg.tradeLimit, ' / mo')}</span>
+                    </div>
+                    <div className="flex flex-col gap-0.5 p-2 rounded-lg bg-surface-muted/60 border border-border/50">
+                      <span className="text-muted text-[11px]">MT4 / MT5 Cloud Sync</span>
+                      <span className="font-bold text-foreground">{syncLabel}</span>
+                    </div>
+                    <div className="flex flex-col gap-0.5 p-2 rounded-lg bg-surface-muted/60 border border-border/50">
+                      <span className="text-muted text-[11px]">Prop-Firm Guard</span>
+                      <span className="font-bold text-foreground">{planCfg.propFirmAccess ? 'Included' : 'Pro & above'}</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex flex-col gap-0.5 p-2 rounded-lg bg-surface-muted/60 border border-border/50">
-                  <span className="text-muted text-[11px]">Monthly Trades</span>
-                  <span className="font-bold text-foreground">
-                    {user?.subscriptionPlan === 'PRO' ? 'Unlimited' : user?.subscriptionPlan === 'STARTER' ? '100 / month' : '20 / month'}
-                  </span>
-                </div>
-                <div className="flex flex-col gap-0.5 p-2 rounded-lg bg-surface-muted/60 border border-border/50">
-                  <span className="text-muted text-[11px]">AI Trade Reviews</span>
-                  <span className="font-bold text-foreground">
-                    {user?.subscriptionPlan === 'PRO' || user?.subscriptionPlan === 'PRO_SYNC' ? 'Full AI Coach' : user?.subscriptionPlan === 'STARTER' ? 'Weekly AI Coach' : 'Basic'}
-                  </span>
-                </div>
-                <div className="flex flex-col gap-0.5 p-2 rounded-lg bg-surface-muted/60 border border-border/50">
-                  <span className="text-muted text-[11px]">Paystack Gateway</span>
-                  <span className="font-bold text-emerald-400 flex items-center gap-1">
-                    <CheckCircle2 size={12} /> Connected
-                  </span>
-                </div>
-              </div>
-            </div>
+              );
+            })()}
           </div>
         </div>
       </SettingsCard>
@@ -1267,27 +1187,46 @@ const Settings = () => {
           <div className="space-y-5">
             <Toggle label="Allow AI screenshot analysis" description="Enables AI vision models to review trade chart screenshots for trade breakdowns." checked={settings.dataPrivacy.allowScreenshotAnalysis ?? settings.ai.includeScreenshots} onChange={(value) => { updateSettingsSection('dataPrivacy', 'allowScreenshotAnalysis', value); updateSettingsSection('ai', 'includeScreenshots', value); }} />
             <Toggle label="Allow AI usage of journal data" description="Controls whether future AI features can use journal content for analysis." checked={settings.dataPrivacy.allowAiUseOfJournalData} onChange={(value) => updateSettingsSection('dataPrivacy', 'allowAiUseOfJournalData', value)} />
-            <div className="grid gap-3 md:grid-cols-3">
-              <button type="button" onClick={handleExportData} disabled={exporting} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-500 px-4 py-3 text-sm font-bold text-gray-900 hover:bg-green-400 disabled:opacity-70">
-                <Download size={16} />
-                {exporting ? 'Exporting...' : 'Export all data'}
-              </button>
-              <button type="button" onClick={() => comingSoon('Screenshot download archive')} className="rounded-lg border border-border px-4 py-3 text-sm text-muted hover:bg-surface-muted">
-                Download screenshots
-              </button>
-              <button type="button" onClick={() => comingSoon('Account-only export')} className="rounded-lg border border-border px-4 py-3 text-sm text-muted hover:bg-surface-muted">
-                Export account data
-              </button>
-              <button type="button" onClick={() => comingSoon('Delete individual trading account data')} className="rounded-lg border border-border px-4 py-3 text-sm text-muted hover:bg-surface-muted">
-                Delete account data
-              </button>
+            <div className="space-y-3">
+              <div className="grid gap-3 md:grid-cols-2">
+                <button type="button" onClick={() => handleExportData()} disabled={exporting} className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-500 px-4 py-3 text-sm font-bold text-gray-900 hover:bg-green-400 disabled:opacity-70">
+                  <Download size={16} />
+                  {exporting ? 'Exporting...' : 'Export all data (JSON)'}
+                </button>
+                <Link to="/accounts" className="inline-flex items-center justify-center gap-2 rounded-lg border border-border px-4 py-3 text-sm font-medium text-foreground hover:bg-surface-muted transition">
+                  Manage or delete individual accounts <ExternalLink size={14} className="text-muted" />
+                </Link>
+              </div>
+              {accounts.length > 0 && (
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                  <FormSelect
+                    value={exportAccountId}
+                    onChange={(event) => setExportAccountId(event.target.value)}
+                    className="flex-1 rounded-lg border border-border bg-surface-muted px-3 py-2.5 text-sm text-foreground outline-none focus:border-emerald-500"
+                  >
+                    <option value="">Select a trading account to export...</option>
+                    {accounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>{acc.name} ({acc.currency || 'USD'})</option>
+                    ))}
+                  </FormSelect>
+                  <button
+                    type="button"
+                    onClick={() => handleExportData(exportAccountId)}
+                    disabled={exporting || !exportAccountId}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-surface-muted disabled:opacity-50 transition"
+                  >
+                    <Download size={15} />
+                    Export account data
+                  </button>
+                </div>
+              )}
             </div>
             <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4">
               <div className="flex items-start gap-3">
                 <AlertTriangle className="mt-1 shrink-0 text-red-600 dark:text-red-300" size={20} />
                 <div>
                   <h3 className="font-bold text-red-700 dark:text-red-100">Danger zone</h3>
-                  <p className="mt-2 text-sm leading-6 text-red-700/80 dark:text-red-100/70">Destructive actions should require password confirmation. Backend delete endpoints for all journal data and account deletion are not connected yet.</p>
+                  <p className="mt-2 text-sm leading-6 text-red-700/80 dark:text-red-100/70">Permanent actions require your current password and confirmation. <strong>Delete journal data</strong> clears all accounts, trades, screenshots, and reviews while keeping your login and subscription active. <strong>Delete account</strong> removes everything permanently.</p>
                 </div>
               </div>
               <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto_auto]">
@@ -1298,8 +1237,8 @@ const Settings = () => {
                   placeholder="Type your current password to confirm"
                   className="rounded-lg border border-red-500/30 bg-background px-4 py-3 text-sm text-foreground outline-none focus:border-red-300"
                 />
-                <button type="button" onClick={() => comingSoon('Delete all journal data')} disabled={!deleteConfirmation} className="rounded-lg border border-red-400/40 px-4 py-3 text-sm font-semibold text-red-700 dark:text-red-200 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50">
-                  Delete journal data
+                <button type="button" onClick={handleDeleteJournalData} disabled={!deleteConfirmation || savingSection === 'deleteJournalData'} className="rounded-lg border border-red-400/40 px-4 py-3 text-sm font-semibold text-red-700 dark:text-red-200 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50">
+                  {savingSection === 'deleteJournalData' ? 'Deleting...' : 'Delete journal data'}
                 </button>
                 <button type="button" onClick={handleDeleteAccount} disabled={!deleteConfirmation || savingSection === 'deleteAccount'} className="rounded-lg bg-red-600 px-4 py-3 text-sm font-bold text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50">
                   {savingSection === 'deleteAccount' ? 'Deleting...' : 'Delete account'}

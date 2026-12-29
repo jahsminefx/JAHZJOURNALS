@@ -12,10 +12,29 @@ const toArrayOfStrings = (val) => {
   return [];
 };
 
+const toOptionalString = (val) => {
+  if (val === null || val === undefined) return null;
+  const s = String(val).trim();
+  if (!s || s.toLowerCase() === 'null' || s.toLowerCase() === 'unknown' || s.toLowerCase() === 'n/a') return null;
+  return s;
+};
+
 const VisionSchema = z.object({
   observations: z.preprocess(toArrayOfStrings, z.array(z.string())).default([]),
   supportResistanceLevels: z.preprocess(toArrayOfStrings, z.array(z.string())).default([]),
   patterns: z.preprocess(toArrayOfStrings, z.array(z.string())).default([]),
+  keyZones: z.preprocess(toArrayOfStrings, z.array(z.string())).default([]),
+  confluences: z.preprocess(toArrayOfStrings, z.array(z.string())).default([]),
+  marketStructure: z.preprocess(toOptionalString, z.string().nullable()).default(null),
+  detectedPair: z.preprocess(toOptionalString, z.string().nullable()).default(null),
+  detectedTimeframe: z.preprocess(toOptionalString, z.string().nullable()).default(null),
+  detectedDirection: z.preprocess((v) => {
+    const s = toOptionalString(v)?.toUpperCase();
+    if (s === 'BUY' || s === 'LONG') return 'BUY';
+    if (s === 'SELL' || s === 'SHORT') return 'SELL';
+    return null;
+  }, z.enum(['BUY', 'SELL']).nullable()).default(null),
+  setupType: z.preprocess(toOptionalString, z.string().nullable()).default(null),
   confidenceLevel: z.preprocess(v => String(v || 'MEDIUM'), z.string()).default('MEDIUM'),
   educationalDisclaimer: z.preprocess(v => String(v || 'For educational analysis only. Past performance does not guarantee future results.'), z.string()).default('For educational analysis only.'),
   uncertaintyNotice: z.preprocess(v => String(v || 'Market conditions involve risk and uncertainty.'), z.string()).default('Market conditions involve risk and uncertainty.')
@@ -81,10 +100,8 @@ const processVisionAnalysis = async ({ aiRequestId, screenshotId, userId }) => {
       const parsedFetch = new URL(screenshot.imageUrl);
       const allowedHosts = new Set([
         'res.cloudinary.com',
-        'jahzjournal.com',
-        'www.jahzjournal.com',
       ]);
-      for (const rawEnv of [process.env.CLIENT_URL, process.env.FRONTEND_URL]) {
+      for (const rawEnv of [process.env.PUBLIC_APP_URL, process.env.CLIENT_URL, process.env.FRONTEND_URL]) {
         for (const entry of String(rawEnv || '').split(',')) {
           const trimmed = entry.trim();
           if (!trimmed) continue;
@@ -107,13 +124,30 @@ const processVisionAnalysis = async ({ aiRequestId, screenshotId, userId }) => {
       base64ImageUrl = `data:${mimeType};base64,${base64Data}`;
     }
 
-    const systemPrompt = `You are a professional technical analyst acting exclusively as an educational mentor. Examine the provided trading chart image.
-Extract technical concepts such as Support/Resistance zones, Trend structure, Candlestick patterns, or recognizable shapes.
-WARNING: Never predict market direction. Never give trading signals. Always frame observations playfully and cite uncertainty. Do not present subjective chart interpretation as absolute fact.
-Return ONLY validated JSON following the requested schema.`;
+    const systemPrompt = `You are a disciplined, objective technical analyst acting exclusively as an educational trading mentor. Examine the provided trading chart image carefully.
+Extract:
+- observations: array of concise, objective technical notes visible on the chart
+- supportResistanceLevels: array of visible support/resistance price levels or zones (empty array if unreadable)
+- patterns: array of recognizable chart or candlestick patterns (e.g. "Break of Structure", "Double Top", "Fair Value Gap")
+- keyZones: array of notable liquidity/supply/demand/order-block zones if marked or clearly visible
+- confluences: array of visible confluence factors
+- marketStructure: concise summary (e.g. "Bullish HH/HL", "Bearish LH/LL", "Ranging") or null if unclear
+- detectedPair: symbol visible on the chart (e.g. "XAUUSD", "EURUSD") or null if unreadable
+- detectedTimeframe: chart timeframe visible (e.g. "M15", "H1", "H4", "D1") or null if unreadable
+- detectedDirection: "BUY", "SELL", or null based only on marked position tools/annotations (never guess)
+- setupType: concise setup name visible or implied by annotations, or null if unclear
+- confidenceLevel: "LOW", "MEDIUM", or "HIGH"
+- educationalDisclaimer: brief educational disclaimer
+- uncertaintyNotice: brief note on chart visibility/interpretation limits
+
+STRICT RULES:
+- Never fabricate prices, pairs, or timeframes you cannot clearly read on the chart. Use null when unsure.
+- Never predict future market direction or give trading signals.
+- Keep tone objective, professional, and grounded.
+- Return ONLY valid JSON matching the schema.`;
 
     const userPromptContent = [
-      { type: "text", text: "Please analyze this trading chart and summarize your technical observations. Adhere to your system instructions strictly, emphasizing disclaimer language." },
+      { type: "text", text: "Please analyze this trading chart image and extract structured setup metadata, key S/R levels, zones, patterns, and objective observations. Do not invent unreadable fields — use null or empty arrays when unclear." },
       { type: "image_url", image_url: { url: base64ImageUrl, detail: "auto" } }
     ];
 

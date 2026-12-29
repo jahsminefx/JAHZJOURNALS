@@ -8,6 +8,7 @@ const {
   getWeeklyTradingGoal,
   upsertWeeklyTradingGoal,
   exportPersonalData,
+  deleteJournalData,
   deleteUserAccount,
   changePassword,
   logoutAllDevices,
@@ -21,6 +22,7 @@ router.route('/profile')
   .delete(protect, deleteUserAccount);
 
 router.get('/profile/export', protect, exportPersonalData);
+router.delete('/journal-data', protect, deleteJournalData);
 
 router.route('/profile/avatar')
   .put(protect, upload.single('avatar'), uploadProfilePhoto)

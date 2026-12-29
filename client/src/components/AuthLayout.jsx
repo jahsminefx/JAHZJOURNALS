@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import authTradingBg from '../assets/auth-trading-bg.jpg';
+import { hasValidConsent } from '../utils/consentService';
 
 const AuthLayout = ({
   title,
@@ -14,13 +15,24 @@ const AuthLayout = ({
   children,
 }) => {
   const navigate = useNavigate();
+  const [cookieBannerVisible, setCookieBannerVisible] = useState(() => !hasValidConsent());
+
+  useEffect(() => {
+    const onModalVisibility = (event) => {
+      if (event?.detail?.modal === 'cookie-consent') {
+        setCookieBannerVisible(Boolean(event.detail.open));
+      }
+    };
+    window.addEventListener('jahz-modal-visibility', onModalVisibility);
+    return () => window.removeEventListener('jahz-modal-visibility', onModalVisibility);
+  }, []);
 
   const handleBack = () => {
     navigate(backTo || '/');
   };
 
   return (
-    <div className="min-h-screen bg-background px-4 py-10 text-foreground sm:px-6 lg:px-8">
+    <div className={`min-h-screen bg-background px-4 pt-10 text-foreground sm:px-6 lg:px-8 ${cookieBannerVisible ? 'pb-52 sm:pb-40 md:pb-36' : 'pb-10'}`}>
       <div className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_50%_0%,rgba(52,211,153,0.12),transparent_40%)]" />
       <div className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-6xl items-center justify-center">
         <div className="grid w-full overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl lg:grid-cols-[1fr_0.9fr]">

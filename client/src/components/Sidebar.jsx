@@ -3,7 +3,7 @@ import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { 
   Home, LineChart, Briefcase, PlusCircle, Calculator, Compass, Settings, 
   LogOut, Wallet, ShieldCheck, Layers, Sparkles, User as UserIcon, X, 
-  ChevronLeft, ChevronRight, HelpCircle, Bell, Tag, CalendarCheck, Calendar, Users, Cloud, GraduationCap, Headphones, MessageSquare
+  ChevronLeft, ChevronRight, Bell, Tag, CalendarCheck, Calendar, Users, GraduationCap, Headphones, MessageSquare
 } from 'lucide-react';
 
 import toast from 'react-hot-toast';
@@ -54,7 +54,7 @@ const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
   const [isCollapsed, setIsCollapsed] = useState(() => {
     try {
       return localStorage.getItem(LOCAL_STORAGE_COLLAPSED_KEY) === 'true';
-    } catch (_) {
+    } catch {
       return false;
     }
   });
@@ -62,23 +62,29 @@ const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
   // Touch gesture tracking for mobile swipe-to-close
   const touchStartX = useRef(0);
   const touchCurrentX = useRef(0);
+  const prevPathnameRef = useRef(location.pathname);
 
   const toggleCollapse = () => {
     setIsCollapsed((prev) => {
       const next = !prev;
       try {
         localStorage.setItem(LOCAL_STORAGE_COLLAPSED_KEY, String(next));
-      } catch (_) {}
+      } catch {
+        // ignore storage failures
+      }
       return next;
     });
   };
 
   // Close mobile drawer on route changes
   useEffect(() => {
-    if (isMobileOpen && onCloseMobile) {
-      onCloseMobile();
+    if (prevPathnameRef.current !== location.pathname) {
+      prevPathnameRef.current = location.pathname;
+      if (isMobileOpen && onCloseMobile) {
+        onCloseMobile();
+      }
     }
-  }, [location.pathname]);
+  }, [location.pathname, isMobileOpen, onCloseMobile]);
 
   // ESC key handler, modal visibility signal & body scroll lock when mobile drawer is open
   useEffect(() => {

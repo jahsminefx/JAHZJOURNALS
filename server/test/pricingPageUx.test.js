@@ -68,7 +68,7 @@ test('Automatic Regional Pricing & UX — Unit and Integration Verifications', a
 
     const proSync = ngPrices.find((p) => p.planId === 'PRO_SYNC');
     assert.ok(proSync, 'Pro Sync plan exists');
-    assert.strictEqual(proSync.amountInMinor, 3800000, 'Pro Sync target price is ₦38,000');
+    assert.strictEqual(proSync.amountInMinor, 7200000, 'Pro Sync canonical price is ₦72,000');
     assert.strictEqual(proSync.currency, 'NGN');
   });
 
@@ -183,7 +183,7 @@ test('Automatic Regional Pricing & UX — Unit and Integration Verifications', a
     assert.ok(content.includes('Start journaling and understand basic performance.'), 'Free plan audience match');
     assert.ok(content.includes('Record more trades and identify recurring mistakes.'), 'Starter plan audience match');
     assert.ok(content.includes('Analyse performance in greater depth and manage prop-firm risk.'), 'Pro plan audience match');
-    assert.ok(content.includes('Reduce manual trade entry using supported MetaTrader synchronization.'), 'Pro Sync plan audience match');
+    assert.ok(content.includes('Everything in Pro plus automated MetaTrader 4/5 Cloud Sync for up to 5 trading accounts'), 'Pro Sync plan audience match');
   });
 
   await t.test('5. 50% discount calculation and Paystack enforcement', () => {
@@ -210,7 +210,7 @@ test('Automatic Regional Pricing & UX — Unit and Integration Verifications', a
       assert.ok(prices.every((p) => p.currency === 'NGN'));
       assert.ok(prices.some((p) => p.planId === 'STARTER' && p.amountInMinor === 400000));
       assert.ok(prices.some((p) => p.planId === 'PRO' && p.amountInMinor === 850000));
-      assert.ok(prices.some((p) => p.planId === 'PRO_SYNC' && p.amountInMinor === 3800000));
+      assert.ok(prices.some((p) => p.planId === 'PRO_SYNC' && p.amountInMinor === 7200000));
     } finally {
       process.env.NODE_ENV = prevEnv;
     }

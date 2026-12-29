@@ -1176,7 +1176,13 @@ Provide structured journal suggestions that the trader can easily review and acc
     throw new Error(result.error || 'Failed to generate journal enrichment');
   }
 
-  return result.data;
+  return {
+    ...result.data,
+    _meta: {
+      provider: result.provider || 'AI',
+      model: result.model || 'AI',
+    },
+  };
 };
 
 module.exports = {

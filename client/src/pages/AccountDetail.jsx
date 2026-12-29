@@ -369,6 +369,25 @@ const AccountDetail = () => {
         )}
       </div>
 
+      {account.isReadOnlyDueToPlan && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs sm:text-sm text-amber-800 dark:text-amber-200"
+        >
+          <p>
+            <strong>Read-only account:</strong> Your current plan includes up to{' '}
+            {account.planAccountLimit ?? 1} active trading {account.planAccountLimit === 1 ? 'account' : 'accounts'}.
+            Your past trades and balance history are completely safe—delete unused accounts or upgrade to edit or log new activity here.
+          </p>
+          <Link
+            to="/pricing"
+            className="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-400"
+          >
+            Upgrade Plan
+          </Link>
+        </div>
+      )}
+
       {isPropFirm ? (
         hasPropFirmPro ? (
           account.propFirmAccount ? (

@@ -354,25 +354,53 @@ const upsertWeeklyTradingGoal = async (req, res) => {
 
 const exportPersonalData = async (req, res) => {
   try {
+    const requestedAccountId = typeof req.query?.accountId === 'string' ? req.query.accountId.trim() : '';
+
+    if (requestedAccountId) {
+      const account = await prisma.tradingAccount.findFirst({
+        where: { id: requestedAccountId, userId: req.user.id },
+        include: {
+          accountTransactions: { orderBy: { occurredAt: 'desc' } },
+          trades: {
+            include: {
+              emotionLogs: true,
+              ruleViolations: true,
+              screenshots: true,
+              aiReviews: true,
+            },
+          },
+        },
+      });
+      if (!account) {
+        return res.status(404).json({ message: 'Trading account not found.' });
+      }
+      const safeAccount = sanitizeTradingAccountDto(account);
+      res.setHeader('Content-disposition', `attachment; filename=jahzjournals_account_${account.id}.json`);
+      res.setHeader('Content-type', 'application/json');
+      return res.end(JSON.stringify({ exportedAt: new Date().toISOString(), account: safeAccount }, null, 2));
+    }
+
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
       include: {
         tradingAccounts: {
           include: {
+            accountTransactions: { orderBy: { occurredAt: 'desc' } },
             trades: {
               include: {
                 emotionLogs: true,
                 ruleViolations: true,
                 screenshots: true,
                 aiReviews: true,
-              }
-            }
-          }
+              },
+            },
+          },
         },
         tradeRules: true,
         weeklyReviews: true,
+        dailyReviews: true,
         tradingGoals: true,
-      }
+      },
     });
 
     if (!user) {
@@ -394,6 +422,54 @@ const exportPersonalData = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'We couldn\'t generate your export out right now.' });
+  }
+};
+
+const deleteJournalData = async (req, res) => {
+  try {
+    const { currentPassword } = req.body || {};
+
+    if (!currentPassword) {
+      return res.status(400).json({ message: 'Please provide your current password to confirm deleting journal data.' });
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+    if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      return res.status(401).json({ message: 'The current password you entered is incorrect.' });
+    }
+
+    const screenshots = await prisma.tradeScreenshot.findMany({
+      where: { trade: { tradingAccount: { userId: user.id } } },
+    });
+    if (screenshots.length > 0) {
+      try {
+        await destroyScreenshots(screenshots);
+      } catch (err) {
+        console.warn(`Failed to delete some screenshots during journal wipe: ${err.message}`);
+      }
+    }
+
+    const deletedCounts = await prisma.$transaction(async (tx) => {
+      await tx.accountTransaction.deleteMany({ where: { userId: user.id } });
+      await tx.aiRequest.deleteMany({ where: { userId: user.id } });
+      await tx.dailyReview.deleteMany({ where: { userId: user.id } });
+      await tx.weeklyReview.deleteMany({ where: { userId: user.id } });
+      await tx.tradingGoal.deleteMany({ where: { userId: user.id } });
+      await tx.importedTradeFile.deleteMany({ where: { userId: user.id } });
+      await tx.reportExport.deleteMany({ where: { userId: user.id } });
+      const accounts = await tx.tradingAccount.deleteMany({ where: { userId: user.id } });
+      await tx.tradeRule.deleteMany({ where: { userId: user.id } });
+      await tx.strategy.deleteMany({ where: { userId: user.id } });
+      return { accounts: accounts.count };
+    });
+
+    return res.json({
+      message: 'All journal data (accounts, trades, reviews, rules, and screenshots) has been permanently deleted. Your login and subscription remain active.',
+      deletedAccounts: deletedCounts.accounts,
+    });
+  } catch (error) {
+    console.error('Delete journal data error:', error);
+    return res.status(500).json({ message: 'We hit a snag deleting your journal data.' });
   }
 };
 
@@ -518,6 +594,7 @@ module.exports = {
   getWeeklyTradingGoal,
   upsertWeeklyTradingGoal,
   exportPersonalData,
+  deleteJournalData,
   deleteUserAccount,
   changePassword,
   logoutAllDevices,

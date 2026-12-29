@@ -38,6 +38,14 @@ const TradeReviewPage = () => {
     fetchReviewData();
   }, [id]);
 
+  const handleRuleCreated = (newRule) => {
+    if (!newRule || !newRule.id) return;
+    setActiveRules((prev) => {
+      if (prev.some((r) => r.id === newRule.id)) return prev;
+      return [...prev, newRule];
+    });
+  };
+
   if (isLoading) {
     return <div className="text-center py-12 text-muted">Preparing your review space...</div>;
   }
@@ -56,7 +64,7 @@ const TradeReviewPage = () => {
         <Link to={`/trades/${id}`} className="inline-flex items-center min-h-[44px] sm:min-h-0 text-sm font-medium text-emerald-700 dark:text-green-400 hover:text-emerald-600 dark:hover:text-green-300">Back to trade</Link>
       </div>
 
-      <TradeReviewForm trade={trade} activeRules={activeRules} />
+      <TradeReviewForm trade={trade} activeRules={activeRules} onRuleCreated={handleRuleCreated} />
     </div>
   );
 };

@@ -38,7 +38,7 @@ const buildReviewPayload = (data, ruleViolations, emotionLogs) => {
   };
 };
 
-const TradeReviewForm = ({ trade, activeRules }) => {
+const TradeReviewForm = ({ trade, activeRules, onRuleCreated }) => {
   const navigate = useNavigate();
   const [isSaving, setIsSaving] = useState(false);
   const [ruleViolations, setRuleViolations] = useState(
@@ -103,8 +103,8 @@ const TradeReviewForm = ({ trade, activeRules }) => {
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
       <TradeContextReview register={register} />
       <ProcessQualityReview register={register} watch={watch} />
-      <TradeReflectionReview register={register} getValues={getValues} setValue={setValue} />
-      <RuleViolationEditor ruleViolations={ruleViolations} setRuleViolations={setRuleViolations} activeRules={activeRules} />
+      <TradeReflectionReview register={register} getValues={getValues} setValue={setValue} trade={trade} ruleViolations={ruleViolations} emotionLogs={emotionLogs} />
+      <RuleViolationEditor ruleViolations={ruleViolations} setRuleViolations={setRuleViolations} activeRules={activeRules} onRuleCreated={onRuleCreated} />
       <EmotionLogEditor emotionLogs={emotionLogs} setEmotionLogs={setEmotionLogs} />
       <ScreenshotManager 
         tradeId={trade.id} 

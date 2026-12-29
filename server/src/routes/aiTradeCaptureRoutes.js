@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
-const { requireProFeature } = require('../middleware/subscriptionGate');
+const { requireAiTradeCapture } = require('../middleware/subscriptionGate');
 const upload = require('../middleware/uploadMiddleware');
 const { aiFeaturesLimiter } = require('../middleware/rateLimitMiddleware');
 const {
@@ -12,8 +12,8 @@ const {
   handleJournalAssist,
 } = require('../controllers/aiTradeCaptureController');
 
-// All AI trade capture endpoints require authentication and an active Pro or Mentor subscription
-router.use(protect, requireProFeature('ai_trade_capture'));
+// All AI trade capture endpoints require authentication and Starter or higher (or active Mentor/Admin)
+router.use(protect, requireAiTradeCapture);
 
 router.post('/chat', aiFeaturesLimiter, upload.array('images', 10), handleChatTradeCapture);
 router.post('/upload-screenshot', aiFeaturesLimiter, upload.array('images', 10), handleScreenshotTradeCapture);

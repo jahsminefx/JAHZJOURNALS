@@ -37,7 +37,7 @@ export const PLANS = {
     propFirmAccess: false,
     aiAccess: false,
     weeklyCoachAccess: true,
-    aiTradeCapture: false,
+    aiTradeCapture: true,
     reportsAccess: false,
     mentorAccess: false,
     mt5Sync: false,
@@ -226,7 +226,7 @@ export const hasFeature = (user, featureKey) => {
 
 /**
  * Authoritative check if user can log trades with JAHZ AI.
- * Only PRO tiers (PRO, SYNC_PLUS, PRO_SYNC, ELITE), MENTOR accounts, and Admins can log trades with AI.
+ * Starter (50/mo), Pro (300/mo), Sync tiers (Unlimited), Mentor accounts, and Admins can log trades with AI.
  */
 export const canLogTradesWithAi = (user) => {
   if (!user) return false;
@@ -240,8 +240,8 @@ export const canLogTradesWithAi = (user) => {
   }
 
   const plan = getEffectivePlan(user);
-  const proEquivalentPlans = new Set(['PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'ELITE', 'MENTOR']);
-  return proEquivalentPlans.has(plan);
+  const allowedPlans = new Set(['STARTER', 'PRO', 'STARTER_SYNC', 'SYNC_PLUS', 'PRO_SYNC', 'ELITE', 'MENTOR']);
+  return allowedPlans.has(plan);
 };
 
 /**

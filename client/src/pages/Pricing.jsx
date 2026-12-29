@@ -58,6 +58,8 @@ const REGIONAL_CONFIG = {
         limits: ['100 trades / month', '3 trading accounts', '3 screenshots per trade'],
         features: [
           'All Free plan capabilities',
+          'Log Trades with JAHZ AI (50 trades/month)',
+          'AI Trade Review (100 reviews/month)',
           'Weekly AI coaching summaries',
           'Trading psychology & emotion tracking',
           'Rule violation & mistake tagging',
@@ -108,7 +110,7 @@ const REGIONAL_CONFIG = {
         features: [
           'All Pro plan capabilities',
           'Automated MetaTrader (MT4/MT5) Cloud Sync (2 accounts)',
-          'Log Trades with JAHZ AI (300 trades/month)',
+          'Log Trades with JAHZ AI (Unlimited)',
           'Instant trade ingestion on broker close',
           'Prop-firm real-time drawdown monitoring',
           'Automated balance & equity sync',
@@ -181,6 +183,8 @@ const REGIONAL_CONFIG = {
         limits: ['100 trades / month', '3 trading accounts', '3 screenshots per trade'],
         features: [
           'All Free plan capabilities',
+          'Log Trades with JAHZ AI (50 trades/month)',
+          'AI Trade Review (100 reviews/month)',
           'Weekly AI coaching summaries',
           'Trading psychology & emotion tracking',
           'Rule violation & mistake tracking',
@@ -282,8 +286,8 @@ const featureMatrixCategories = [
     rows: [
       { feature: 'Automated 24/7 MT4/MT5 Cloud Sync', free: 'Not included', starter: 'Not included', pro: 'Not included', starterSync: 'Included (2 Accounts)', proSync: 'Included (5 Accounts)' },
       { feature: 'Cloud Sync Engine Priority', free: 'Not included', starter: 'Not included', pro: 'Not included', starterSync: 'Standard Sync Engine', proSync: 'Priority High-Speed Engine' },
-      { feature: 'Log Trades with JAHZ AI (Chat & Screenshots)', free: 'Not included', starter: 'Not included', pro: '300 trades / mo', starterSync: 'Unlimited', proSync: 'Unlimited' },
-      { feature: 'AI Trade Review & Mistake Detection', free: '2 trial reviews', starter: 'Not included', pro: '150 reviews / mo', starterSync: '150 reviews / mo', proSync: '200 reviews / mo' },
+      { feature: 'Log Trades with JAHZ AI (Chat & Screenshots)', free: 'Not included', starter: '50 trades / mo', pro: '300 trades / mo', starterSync: 'Unlimited', proSync: 'Unlimited' },
+      { feature: 'AI Trade Review & Mistake Detection', free: '2 trial reviews', starter: '100 reviews / mo', pro: '150 reviews / mo', starterSync: '200 reviews / mo', proSync: '200 reviews / mo' },
       { feature: 'Weekly AI Coaching Summaries', free: 'Not included', starter: 'Included', pro: 'Included', starterSync: 'Included', proSync: 'Included' },
       { feature: 'Screenshot Vision Setup Extraction', free: 'Not included', starter: 'Not included', pro: 'Included', starterSync: 'Included', proSync: 'Included' },
       { feature: 'JAHZ Edge Finder Analytics', free: 'Not included', starter: 'Not included', pro: 'Included', starterSync: 'Included', proSync: 'Included' },

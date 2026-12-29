@@ -11,6 +11,7 @@ const { calculateAccountLedgerSummary, roundMoney } = require('../utils/accountL
 const { isAccountTransactionsEnabled } = require('../config/featureFlags');
 const { sanitizeTradingAccountDto } = require('../utils/accountDto');
 const { calculateDailyResetBoundaries, evaluatePropFirmCompliance } = require('../services/propFirmRuleEngine');
+const { getReadOnlyAccountIds, getAccountAccessStatus } = require('../services/entitlementService');
 
 const hasValue = (value) => value !== undefined && value !== null && value !== '';
 
@@ -54,6 +55,8 @@ const getAccounts = async (req, res) => {
       orderBy: { createdAt: 'desc' },
     });
 
+    const { readOnlyIds, limit: planAccountLimit } = await getReadOnlyAccountIds(req.user);
+
     const enriched = accounts.map(({ trades, accountTransactions, ...account }) => {
       let todayLossAmount = 0;
       let propFirmCompliance = null;
@@ -89,6 +92,8 @@ const getAccounts = async (req, res) => {
 
       return {
         ...sanitizeTradingAccountDto(account),
+        isReadOnlyDueToPlan: readOnlyIds.has(account.id),
+        planAccountLimit: planAccountLimit === Infinity ? null : planAccountLimit,
         todayLossAmount,
         ...(propFirmCompliance ? { propFirmCompliance } : {}),
         ledgerSummary: calculateAccountLedgerSummary({
@@ -211,8 +216,11 @@ const getAccountById = async (req, res) => {
     ]);
 
     if (account) {
+      const { readOnlyIds, limit: planAccountLimit } = await getReadOnlyAccountIds(req.user);
       res.json({
         ...sanitizeTradingAccountDto(account),
+        isReadOnlyDueToPlan: readOnlyIds.has(account.id),
+        planAccountLimit: planAccountLimit === Infinity ? null : planAccountLimit,
         ledgerSummary: calculateAccountLedgerSummary({
           account,
           trades: ledgerTrades,
@@ -244,6 +252,11 @@ const updateAccount = async (req, res) => {
 
     if (!account) {
       return res.status(404).json({ message: 'We couldn\'t find that trading account.' });
+    }
+
+    const accessCheck = await getAccountAccessStatus(req.user, account.id);
+    if (!accessCheck.allowed) {
+      return res.status(403).json(accessCheck.payload);
     }
 
     if (account.accountCategory === 'PROP_FIRM' || account.isPropFirmAccount) {

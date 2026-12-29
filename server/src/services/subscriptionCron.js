@@ -132,8 +132,12 @@ const sweepAndDowngradeExpiredPromotions = async (options = {}) => {
 
         expiredSubsCount++;
 
-        // Send friendly notification email if user exists and was downgraded
+        // Send friendly notification email and immediately pause MT4/MT5 Cloud Sync on downgrade
         if (sub.user && !activeNonPromotionalSub) {
+          const { pauseCloudSyncForUser } = require('../controllers/mtCloudSyncController');
+          pauseCloudSyncForUser(sub.userId).catch((err) => {
+            console.warn(`[SUBSCRIPTION-SWEEPER] Failed to pause cloud sync for ${sub.user.email}:`, err?.message || err);
+          });
           sendSubscriptionExpiryEmail(sub.user, sub.plan).catch((err) => {
             console.warn(`[SUBSCRIPTION-SWEEPER] Failed to send expiry email to ${sub.user.email}:`, err?.message || err);
           });

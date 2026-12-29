@@ -6,7 +6,7 @@ const {
   handleChatTradeCapture,
   handleConfirmSave,
 } = require('../src/controllers/aiTradeCaptureController');
-const { requireProFeature } = require('../src/middleware/subscriptionGate');
+const { requireProFeature, requireAiTradeCapture } = require('../src/middleware/subscriptionGate');
 const {
   checkAiAllowance,
   AI_FEATURE_LIMITS,
@@ -179,13 +179,22 @@ describe('AI Trade Capture Plan Entitlements & Role Gating Suite', () => {
     const body = res.getBody();
     assert.equal(body.error, 'PLAN_LIMIT_REACHED');
     assert.equal(body.feature, 'ai_trade_capture');
-    assert.equal(body.requiredPlan, 'PRO');
+    assert.equal(body.requiredPlan, 'STARTER');
   });
 
-  it('2. STARTER account is strictly blocked from logging trades with JAHZ AI (HTTP 403)', async () => {
+  it('2. STARTER account is authorized to log trades with JAHZ AI (50/mo limit)', async () => {
     const req = {
       user: starterUser,
-      body: { message: 'Sold 0.5 lot GBPUSD at 1.2500' },
+      body: {
+        message: 'Sold 0.5 lot GBPUSD at 1.2500',
+        mockExtraction: {
+          instrument: 'GBPUSD',
+          direction: 'SELL',
+          entryPrice: 1.25,
+          exitPrice: 1.245,
+          lotSize: 0.5,
+        },
+      },
       files: [],
       protocol: 'http',
       get: () => 'localhost:5000',
@@ -194,11 +203,8 @@ describe('AI Trade Capture Plan Entitlements & Role Gating Suite', () => {
 
     await handleChatTradeCapture(req, res);
 
-    assert.equal(res.getStatusCode(), 403);
-    const body = res.getBody();
-    assert.equal(body.error, 'PLAN_LIMIT_REACHED');
-    assert.equal(body.feature, 'ai_trade_capture');
-    assert.equal(body.requiredPlan, 'PRO');
+    assert.equal(res.getStatusCode(), 200);
+    assert.equal(res.getBody().success, true);
   });
 
   it('3. EXPIRED MENTOR account is strictly blocked from logging trades with JAHZ AI (HTTP 403)', async () => {
@@ -322,8 +328,8 @@ describe('AI Trade Capture Plan Entitlements & Role Gating Suite', () => {
     assert.equal(res.getBody().success, true);
   });
 
-  it('8. Route Middleware requireProFeature blocks FREE and STARTER requests', async () => {
-    const gateMiddleware = requireProFeature('ai_trade_capture');
+  it('8. Route Middleware requireAiTradeCapture blocks FREE and allows STARTER/PRO/MENTOR; requireProFeature still blocks STARTER', async () => {
+    const gateMiddleware = requireAiTradeCapture;
 
     // Test with Free user
     let nextCalledFree = false;
@@ -334,16 +340,23 @@ describe('AI Trade Capture Plan Entitlements & Role Gating Suite', () => {
     assert.equal(nextCalledFree, false);
     assert.equal(resFree.getStatusCode(), 403);
     assert.equal(resFree.getBody().error, 'PLAN_LIMIT_REACHED');
+    assert.equal(resFree.getBody().requiredPlan, 'STARTER');
 
-    // Test with Starter user
+    // Test with Starter user on AI trade capture (allowed!)
     let nextCalledStarter = false;
     const reqStarter = { user: starterUser };
     const resStarter = createMockRes();
     await gateMiddleware(reqStarter, resStarter, () => { nextCalledStarter = true; });
 
-    assert.equal(nextCalledStarter, false);
-    assert.equal(resStarter.getStatusCode(), 403);
-    assert.equal(resStarter.getBody().error, 'PLAN_LIMIT_REACHED');
+    assert.equal(nextCalledStarter, true);
+
+    // Pro-only middleware still blocks Starter
+    const proGate = requireProFeature('prop_firm');
+    let nextCalledProOnlyStarter = false;
+    const resProOnlyStarter = createMockRes();
+    await proGate(reqStarter, resProOnlyStarter, () => { nextCalledProOnlyStarter = true; });
+    assert.equal(nextCalledProOnlyStarter, false);
+    assert.equal(resProOnlyStarter.getStatusCode(), 403);
 
     // Test with Pro user
     let nextCalledPro = false;
@@ -362,9 +375,9 @@ describe('AI Trade Capture Plan Entitlements & Role Gating Suite', () => {
     assert.equal(nextCalledMentor, true);
   });
 
-  it('9. handleConfirmSave blocks non-pro accounts attempting to confirm and save trades', async () => {
+  it('9. handleConfirmSave blocks FREE accounts attempting to confirm and save trades', async () => {
     const req = {
-      user: starterUser,
+      user: freeUser,
       headers: {},
       body: {
         trade: {
@@ -385,15 +398,23 @@ describe('AI Trade Capture Plan Entitlements & Role Gating Suite', () => {
     assert.equal(res.getStatusCode(), 403);
     assert.equal(res.getBody().error, 'PLAN_LIMIT_REACHED');
     assert.equal(res.getBody().feature, 'ai_trade_capture');
+    assert.equal(res.getBody().requiredPlan, 'STARTER');
   });
 
-  it('10. Enforces 300 AI trade capture monthly quota for PRO tier and Unlimited for PRO_SYNC in checkAiAllowance', async () => {
+  it('10. Enforces 50 for STARTER, 300 for PRO, and Unlimited for PRO_SYNC in checkAiAllowance', async () => {
     // 1. Quota definitions
+    assert.equal(AI_FEATURE_LIMITS.STARTER.AI_TRADE_CAPTURE, 50);
     assert.equal(AI_FEATURE_LIMITS.PRO.AI_TRADE_CAPTURE, 300);
     assert.equal(AI_FEATURE_LIMITS.SYNC_PLUS.AI_TRADE_CAPTURE, Infinity);
     assert.equal(AI_FEATURE_LIMITS.PRO_SYNC.AI_TRADE_CAPTURE, Infinity);
     assert.equal(AI_FEATURE_LIMITS.ELITE.AI_TRADE_CAPTURE, Infinity);
     assert.equal(AI_FEATURE_LIMITS.MENTOR.AI_TRADE_CAPTURE, 300);
+
+    // 1b. Starter user with 0 trades used: allowed with 50 remaining
+    const starterAllowance = await checkAiAllowance(starterUser, 'AI_TRADE_CAPTURE');
+    assert.equal(starterAllowance.allowed, true);
+    assert.equal(starterAllowance.limit, 50);
+    assert.equal(starterAllowance.remaining, 50);
 
     // 2. Pro user with 0 trades used: allowed with 300 remaining
     const initialAllowance = await checkAiAllowance(proUser, 'AI_TRADE_CAPTURE');

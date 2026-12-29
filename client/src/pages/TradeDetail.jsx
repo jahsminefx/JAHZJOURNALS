@@ -9,6 +9,7 @@ import api, { resolveImageUrl } from '../utils/api';
 import { useAuth } from '../context/useAuth';
 import DeleteTradeDialog from '../components/trades/DeleteTradeDialog';
 import ImageModal from '../components/common/ImageModal';
+import { dialog } from '../components/common/dialog';
 import ShareTradeModal from '../components/share/ShareTradeModal';
 import ShareTradeToCohortModal from '../components/share/ShareTradeToCohortModal';
 import TradeOutcomeBadge from '../components/trades/TradeOutcomeBadge';
@@ -26,6 +27,7 @@ const TradeDetail = () => {
   const [showCohortShareModal, setShowCohortShareModal] = useState(false);
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
   const [analyzingScreenshotId, setAnalyzingScreenshotId] = useState(null);
+  const [applyingSetupId, setApplyingSetupId] = useState(null);
   const [visionInsights, setVisionInsights] = useState({});
   const [aiInsight, setAiInsight] = useState(null);
   const [activeModalImage, setActiveModalImage] = useState(null);
@@ -243,12 +245,64 @@ const TradeDetail = () => {
     }
   };
 
+  const applyVisionSetupToTrade = async (screenshotId, output) => {
+    if (!output || applyingSetupId) return;
+    const updates = {};
+    const summary = [];
+    if (output.detectedTimeframe && !trade.entryTimeframe) {
+      updates.entryTimeframe = output.detectedTimeframe;
+      summary.push(`Entry Timeframe -> ${output.detectedTimeframe}`);
+    }
+    if (output.marketStructure && !trade.htfBias) {
+      updates.htfBias = output.marketStructure;
+      summary.push(`HTF Bias -> ${output.marketStructure}`);
+    }
+    const noteParts = [];
+    if (output.setupType) noteParts.push(`Setup: ${output.setupType}`);
+    if (output.supportResistanceLevels?.length) noteParts.push(`S/R Levels: ${output.supportResistanceLevels.join(', ')}`);
+    if (output.keyZones?.length) noteParts.push(`Key Zones: ${output.keyZones.join(', ')}`);
+    if (output.confluences?.length) noteParts.push(`Confluences: ${output.confluences.join(', ')}`);
+    if (noteParts.length > 0) {
+      const visionBlock = `[Vision Setup Notes] ${noteParts.join(' | ')}`;
+      const existingReason = trade.entryReason || '';
+      if (!existingReason.includes('[Vision Setup Notes]')) {
+        updates.entryReason = existingReason ? `${existingReason}\n\n${visionBlock}` : visionBlock;
+        summary.push('Entry Thesis -> append Vision S/R & setup notes');
+      }
+    }
+    if (Object.keys(updates).length === 0) {
+      toast('All detected setup fields are already filled on this trade.');
+      return;
+    }
+    const ok = await dialog.confirm({
+      title: 'Apply extracted setup to trade?',
+      message: `This will fill only missing fields (never overwriting existing entries):\n${summary.join('\n')}`,
+      confirmText: 'Apply Details',
+      cancelText: 'Cancel',
+    });
+    if (!ok) return;
+    setApplyingSetupId(screenshotId);
+    try {
+      await api.put(`/trades/${id}`, updates);
+      toast.success('Extracted setup details applied to trade.');
+      await fetchTrade();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not apply extracted setup details.');
+    } finally {
+      setApplyingSetupId(null);
+    }
+  };
+
   if (loading) return <div className="text-center py-12 text-muted">Loading your trade...</div>;
   if (!trade) return <div className="text-center py-12 text-red-400">We couldn't find that trade.</div>;
 
   const screenshots = trade.screenshots || [];
   const emotionLogs = trade.emotionLogs || [];
   const ruleViolations = trade.ruleViolations || [];
+  const riskGuardViolations = trade.riskGuardViolations || [];
+  const normalizedRgTitles = new Set(riskGuardViolations.map((rg) => String(rg?.title || '').trim().toLowerCase()).filter(Boolean));
+  const uniqueManualViolations = ruleViolations.filter((v) => !normalizedRgTitles.has(String(v?.tradeRule?.name || '').trim().toLowerCase()));
+  const totalFlaggedViolations = riskGuardViolations.length + uniqueManualViolations.length;
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 font-sans">
@@ -567,20 +621,45 @@ const TradeDetail = () => {
                              </div>
                              {visionData.status === 'COMPLETED' && visionData.structuredOutput && (
                                <div className="space-y-2 mt-2">
-                                  <ul className="list-disc list-inside text-purple-900/85 dark:text-purple-200/90 leading-relaxed space-y-1">
-                                    {visionData.structuredOutput.observations.map((obs, i) => {
-                                      let text = obs;
-                                      if (typeof obs === 'string' && (obs.startsWith('{') || obs.startsWith('['))) {
-                                        try {
-                                          const parsed = JSON.parse(obs);
-                                          text = typeof parsed === 'object' ? Object.values(parsed).filter(Boolean).join(' ') : parsed;
-                                        } catch (_) {}
-                                      }
-                                      return <li key={i}>{text}</li>;
-                                    })}
-                                  </ul>
+                                  {(visionData.structuredOutput.detectedPair || visionData.structuredOutput.detectedTimeframe || visionData.structuredOutput.detectedDirection || visionData.structuredOutput.setupType || visionData.structuredOutput.marketStructure) && (
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {visionData.structuredOutput.detectedPair && <span className="px-2 py-0.5 rounded bg-surface border border-border text-[10px] font-semibold text-foreground">{visionData.structuredOutput.detectedPair}</span>}
+                                      {visionData.structuredOutput.detectedTimeframe && <span className="px-2 py-0.5 rounded bg-surface border border-border text-[10px] font-semibold text-foreground">{visionData.structuredOutput.detectedTimeframe}</span>}
+                                      {visionData.structuredOutput.detectedDirection && <span className="px-2 py-0.5 rounded bg-surface border border-border text-[10px] font-semibold text-foreground">{visionData.structuredOutput.detectedDirection}</span>}
+                                      {visionData.structuredOutput.setupType && <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-700 dark:text-purple-300 text-[10px] font-semibold">{visionData.structuredOutput.setupType}</span>}
+                                      {visionData.structuredOutput.marketStructure && <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 text-[10px] font-semibold">{visionData.structuredOutput.marketStructure}</span>}
+                                    </div>
+                                  )}
+                                  {visionData.structuredOutput.observations?.length > 0 && (
+                                    <ul className="list-disc list-inside text-purple-900/85 dark:text-purple-200/90 leading-relaxed space-y-1">
+                                      {visionData.structuredOutput.observations.map((obs, i) => {
+                                        let text = obs;
+                                        if (typeof obs === 'string' && (obs.startsWith('{') || obs.startsWith('['))) {
+                                          try {
+                                            const parsed = JSON.parse(obs);
+                                            text = typeof parsed === 'object' ? Object.values(parsed).filter(Boolean).join(' ') : parsed;
+                                          } catch (_) {}
+                                        }
+                                        return <li key={i}>{text}</li>;
+                                      })}
+                                    </ul>
+                                  )}
+                                  {visionData.structuredOutput.supportResistanceLevels?.length > 0 && (
+                                    <p className="text-purple-800 dark:text-purple-200"><span className="font-semibold">S/R Levels:</span> {visionData.structuredOutput.supportResistanceLevels.join(', ')}</p>
+                                  )}
+                                  {visionData.structuredOutput.keyZones?.length > 0 && (
+                                    <p className="text-purple-800 dark:text-purple-200"><span className="font-semibold">Key Zones:</span> {visionData.structuredOutput.keyZones.join(', ')}</p>
+                                  )}
                                   {visionData.structuredOutput.patterns?.length > 0 && (
                                     <p className="text-purple-700 dark:text-purple-300"><span className="font-semibold">Patterns:</span> {visionData.structuredOutput.patterns.join(', ')}</p>
+                                  )}
+                                  {visionData.structuredOutput.confluences?.length > 0 && (
+                                    <p className="text-purple-700 dark:text-purple-300"><span className="font-semibold">Confluences:</span> {visionData.structuredOutput.confluences.join(', ')}</p>
+                                  )}
+                                  {(visionData.structuredOutput.detectedTimeframe || visionData.structuredOutput.marketStructure || visionData.structuredOutput.setupType || visionData.structuredOutput.supportResistanceLevels?.length > 0 || visionData.structuredOutput.keyZones?.length > 0) && (
+                                    <button type="button" onClick={() => applyVisionSetupToTrade(screenshot.id, visionData.structuredOutput)} disabled={applyingSetupId === screenshot.id} className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-semibold transition disabled:opacity-50">
+                                      <Check size={11} /> {applyingSetupId === screenshot.id ? 'Applying...' : 'Apply Setup Details to Trade'}
+                                    </button>
                                   )}
                                   <p className="text-muted opacity-75 mt-2 italic border-l-2 border-purple-500/30 pl-2">
                                     {visionData.structuredOutput.educationalDisclaimer} {visionData.structuredOutput.uncertaintyNotice}
@@ -796,9 +875,9 @@ const TradeDetail = () => {
           <div className="bg-surface-muted p-6 rounded-xl border border-border shadow-lg">
             <h3 className="text-lg font-bold text-green-400 border-b border-border pb-2 mb-4 flex items-center justify-between">
               <span>Rules Broken</span>
-              {(ruleViolations.length > 0 || (trade.riskGuardViolations && trade.riskGuardViolations.length > 0)) && (
+              {totalFlaggedViolations > 0 && (
                 <span className="text-xs px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400 font-bold border border-rose-500/30">
-                  {Math.max(ruleViolations.length, trade.riskGuardViolations?.length || 0)} Flagged
+                  {totalFlaggedViolations} Flagged
                 </span>
               )}
             </h3>
@@ -821,7 +900,7 @@ const TradeDetail = () => {
                     {v.evidence && <p className="text-[11px] text-muted italic">Evidence: {v.evidence}</p>}
                   </div>
                 ))}
-                {ruleViolations.filter(v => !trade.riskGuardViolations?.some(rg => rg.title === v.tradeRule?.name)).map((violation) => (
+                {uniqueManualViolations.map((violation) => (
                   <div key={violation.id} className="rounded-lg border border-border bg-surface p-3">
                     <p className="font-medium text-foreground">{violation.tradeRule?.name || 'Rule'}</p>
                     <p className="text-xs text-muted">{violation.severity}{violation.note ? ` - ${violation.note}` : ''}</p>
