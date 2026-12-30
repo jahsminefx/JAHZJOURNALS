@@ -500,16 +500,33 @@ const Analytics = () => {
       const selectedAccountName = filters.accountId
         ? (accounts.find((a) => a.id === filters.accountId)?.name || 'Selected Account')
         : 'All Accounts';
+      const resolvedFilters = {
+        ...filters,
+        strategy: filters.strategy
+          ? (strategies.find((s) => s.id === filters.strategy)?.name || filters.strategy)
+          : '',
+      };
       await generatePerformancePdfReport({
         user,
         performance,
+        equityCurve,
         equityMetrics,
         drawdown,
-        filters,
+        drawdownAnalysis,
+        monthlyMatrix,
+        calendarData,
+        calYear,
+        calMonth,
+        frequencyData,
+        riskRewardData,
+        directionPerformance,
+        edgeSummary,
+        aiInsights,
+        curveMode,
+        filters: resolvedFilters,
         breakdownData: performance?.data || [],
         groupBy,
         accountName: selectedAccountName,
-        chartElementRef: curveCardRef,
         currency: activeCurrency,
       });
       toast.success('PDF report exported successfully!', { id: 'pdf-gen' });
