@@ -1,9 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Target, Zap, Rocket, ChevronRight, CheckCircle2, AlertTriangle, AlertCircle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Target, Zap, Rocket, CheckCircle2, AlertTriangle, AlertCircle, Lock } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../utils/api';
+import { useAuth } from '../../context/useAuth';
+import { hasAdvancedAnalytics } from '../../utils/planHelpers';
 
 const EdgeFinderWidget = () => {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const canUseEdgeFinder = hasAdvancedAnalytics(user);
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
@@ -38,6 +44,11 @@ const EdgeFinderWidget = () => {
   }, [polling, activeRequestId]);
 
   const generateReport = async () => {
+    if (!canUseEdgeFinder) {
+      toast.error('JAHZ Edge Finder is available on Pro, Sync, and Mentor plans. Upgrade to unlock.');
+      navigate('/pricing');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -71,7 +82,18 @@ const EdgeFinderWidget = () => {
             disabled={loading}
             className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-slate-950 rounded-lg font-bold shadow-md transition disabled:opacity-70"
           >
-            {loading ? 'Initializing...' : <><Target size={16} /> Find My Edge</>}
+            {loading ? (
+              'Initializing...'
+            ) : canUseEdgeFinder ? (
+              <><Target size={16} /> Find My Edge</>
+            ) : (
+              <>
+                <Lock size={15} /> Find My Edge
+                <span className="ml-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-300 dark:bg-slate-950/20 dark:text-slate-950 border border-amber-400/30 dark:border-slate-950/25">
+                  PRO
+                </span>
+              </>
+            )}
           </button>
         )}
       </div>

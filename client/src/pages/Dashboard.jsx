@@ -23,6 +23,8 @@ import DashboardEmptyState from '../components/dashboard/DashboardEmptyState';
 import DashboardErrorState from '../components/dashboard/DashboardErrorState';
 import { formatCurrency, formatNumber, formatPercent, getDateRange } from '../utils/dashboard';
 import { createCacheKey, getCachedData, setCachedData, fetchWithCache } from '../utils/apiCache';
+import { useAuth } from '../context/useAuth';
+import { hasDetailedAnalytics } from '../utils/planHelpers';
 
 const getInitialRange = (searchParams) => {
   if (searchParams.get('range')) return searchParams.get('range');
@@ -48,6 +50,7 @@ const getInitialDates = (range, searchParams) => {
 const plural = (count, singular, pluralLabel = `${singular}s`) => `${formatNumber(count, 0)} ${count === 1 ? singular : pluralLabel}`;
 
 const Dashboard = () => {
+  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialRange = getInitialRange(searchParams);
   const initialDates = getInitialDates(initialRange, searchParams);
@@ -424,7 +427,12 @@ const Dashboard = () => {
             <RecentTrades className="xl:col-span-3" trades={dashboard.recentTrades || []} currency={currency} />
             <TradingCalendar className="xl:col-span-3" data={dashboard.calendar || []} currency={currency} />
             <PerformanceBreakdown className="xl:col-span-9" data={dashboard.performanceBreakdown || {}} currency={currency} />
-            <SessionEdgeChart className="xl:col-span-3 xl:row-span-2" data={dashboard.sessionPerformance || []} currency={currency} />
+            <SessionEdgeChart
+              className="xl:col-span-3 xl:row-span-2"
+              data={!hasDetailedAnalytics(user) || dashboard.sessionAnalyticsLocked ? [] : (dashboard.sessionPerformance || [])}
+              currency={currency}
+              locked={!hasDetailedAnalytics(user) || Boolean(dashboard.sessionAnalyticsLocked)}
+            />
             <TopWinningPairs
               className="xl:col-span-3"
               pairs={dashboard.pairPerformance || dashboard.topPairs || []}

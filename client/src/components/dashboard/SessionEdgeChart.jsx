@@ -1,6 +1,7 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { Pie, PieChart, ResponsiveContainer, Cell, Tooltip } from 'recharts';
-import { ShieldCheck } from 'lucide-react';
+import { Lock, ShieldCheck, Sparkles } from 'lucide-react';
 import { DashboardCard, CardHeader } from './DashboardShell';
 import { formatCurrency, formatProfitFactor } from '../../utils/dashboard';
 
@@ -20,15 +21,49 @@ const getWinRateColor = (winRate) => {
   return 'text-red-400 font-bold';
 };
 
-const SessionEdgeChart = ({ data = [], currency, className = '' }) => {
+const SessionEdgeChart = ({ data = [], currency, className = '', locked = false }) => {
   const totalTrades = data.reduce((total, session) => total + session.totalTrades, 0);
   const strongest = data.find((session) => session.isStrongest);
 
   return (
     <DashboardCard className={`p-5 ${className}`}>
-      <CardHeader title="Execution Edge by Session" eyebrow="Where you perform best" />
+      <div className="flex items-start justify-between gap-2">
+        <CardHeader title="Execution Edge by Session" eyebrow="Where you perform best" />
+        {locked && (
+          <span className="shrink-0 inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+            <Lock size={10} /> Starter
+          </span>
+        )}
+      </div>
 
-      {data.length === 0 ? (
+      {locked ? (
+        <div className="relative mt-2 min-h-[260px] overflow-hidden rounded-xl border border-border/70 bg-surface-muted/40 p-5 text-center">
+          <div className="pointer-events-none select-none opacity-25 blur-[2px]" aria-hidden="true">
+            <div className="mx-auto mb-3 h-28 w-28 rounded-full border-[14px] border-emerald-500/60 border-t-sky-500/60 border-r-purple-500/60" />
+            <div className="space-y-2">
+              <div className="mx-auto h-3 w-36 rounded bg-muted/40" />
+              <div className="mx-auto h-3 w-28 rounded bg-muted/30" />
+              <div className="mx-auto h-3 w-32 rounded bg-muted/30" />
+            </div>
+          </div>
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-surface/65 p-4 backdrop-blur-[1px]">
+            <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <Lock size={18} />
+            </div>
+            <h4 className="text-sm font-bold text-foreground">Session Analytics</h4>
+            <p className="mt-1 max-w-[230px] text-xs leading-relaxed text-muted">
+              See whether London, New York, or Asian sessions drive your edge. Your tagged trades are ready once you upgrade.
+            </p>
+            <Link
+              to="/pricing"
+              className="mt-3.5 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+            >
+              <Sparkles size={12} />
+              <span>Unlock with Starter</span>
+            </Link>
+          </div>
+        </div>
+      ) : data.length === 0 ? (
         <div className="flex h-64 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted">
           No session data yet. Keep executing.
         </div>

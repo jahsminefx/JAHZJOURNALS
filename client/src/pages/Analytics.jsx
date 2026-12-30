@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Filter, FilterX, Download, Zap, ShieldAlert, Activity } from 'lucide-react';
+import { useSearchParams, Link } from 'react-router-dom';
+import { Filter, FilterX, Download, Zap, ShieldAlert, Activity, Lock, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../utils/api';
 import SEO from '../components/SEO';
 import Breadcrumbs from '../components/Breadcrumbs';
 import { useAuth } from '../context/useAuth';
 import { generatePerformancePdfReport } from '../utils/pdfReportService';
-import { hasFeature, hasAdvancedAnalytics } from '../utils/planHelpers';
+import { hasFeature, hasDetailedAnalytics, hasAdvancedAnalytics } from '../utils/planHelpers';
 import { createCacheKey, getCachedData, setCachedData } from '../utils/apiCache';
 import { formatCurrency } from '../utils/dashboard';
 
@@ -35,6 +35,8 @@ const GROUP_OPTIONS = [
   { id: 'emotion', label: 'Emotion' },
   { id: 'ruleViolation', label: 'Rule Violation' },
 ];
+
+const DETAILED_GROUPS = new Set(['session', 'strategy', 'setup']);
 
 const EMPTY_FILTERS = {
   accountId: '',
@@ -115,7 +117,9 @@ const Analytics = () => {
   const [frequencyLoading, setFrequencyLoading] = useState(true);
   const [frequencyError, setFrequencyError] = useState(null);
 
+  const canViewDetailedAnalytics = useMemo(() => hasDetailedAnalytics(user), [user]);
   const canViewAdvancedAnalytics = useMemo(() => hasAdvancedAnalytics(user), [user]);
+  const isCurrentGroupLocked = !canViewDetailedAnalytics && DETAILED_GROUPS.has(groupBy);
 
   const activeFilterCount = useMemo(
     () => Object.values(filters).filter((val) => val !== '').length,
@@ -206,7 +210,11 @@ const Analytics = () => {
   // Core analytics fetch
   const fetchAnalytics = useCallback(async () => {
     const isAdvancedAllowed = hasAdvancedAnalytics(user);
-    const perfKey = createCacheKey(`/analytics/performance?${queryParams.toString()}`);
+    const effectiveQueryParams = new URLSearchParams(queryParams);
+    if (!hasDetailedAnalytics(user) && DETAILED_GROUPS.has(groupBy)) {
+      effectiveQueryParams.set('groupBy', 'pair');
+    }
+    const perfKey = createCacheKey(`/analytics/performance?${effectiveQueryParams.toString()}`);
     const eqKey = createCacheKey(`/analytics/equity-curve?${filterQuery.toString()}`);
     const ddKey = createCacheKey(`/analytics/drawdown?${filterQuery.toString()}`);
     const rrKey = createCacheKey(`/analytics/risk-reward?${filterQuery.toString()}`);
@@ -232,7 +240,7 @@ const Analytics = () => {
 
     try {
       const promises = [
-        api.get(`/analytics/performance?${queryParams.toString()}`),
+        api.get(`/analytics/performance?${effectiveQueryParams.toString()}`),
         api.get(`/analytics/equity-curve?${filterQuery.toString()}`),
         api.get(`/analytics/performance?groupBy=direction&${filterQuery.toString()}`),
       ];
@@ -274,7 +282,7 @@ const Analytics = () => {
     } finally {
       setLoading(false);
     }
-  }, [filterQuery, queryParams, user]);
+  }, [filterQuery, groupBy, queryParams, user]);
 
   // Fetch Monthly Performance Matrix
   const fetchMonthlyMatrix = useCallback(async () => {
@@ -371,7 +379,7 @@ const Analytics = () => {
   const activeCurrency = equityMetrics?.currency || performance?.currency || calendarData?.currency || monthlyMatrix?.currency || 'USD';
   const summary = useMemo(() => performance?.summary || {}, [performance]);
   const streaksAndExtremes = performance?.streaksAndExtremes || null;
-  const groupedData = useMemo(() => performance?.data || [], [performance]);
+  const groupedData = useMemo(() => (isCurrentGroupLocked ? [] : (performance?.data || [])), [isCurrentGroupLocked, performance]);
   const hasData = groupedData.length > 0;
   const netPnl = Number(summary.netRealisedProfitLoss || 0);
 
@@ -739,6 +747,8 @@ const Analytics = () => {
               weakestPerformers={weakestPerformers}
               onSelectGroup={handleRowClick}
               currency={activeCurrency}
+              canViewDetailedAnalytics={canViewDetailedAnalytics}
+              lockedGroupIds={DETAILED_GROUPS}
             />
 
             <DrawdownCard
@@ -793,7 +803,27 @@ const Analytics = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60 text-foreground font-medium">
-                  {!hasData ? (
+                  {isCurrentGroupLocked ? (
+                    <tr>
+                      <td colSpan="7" className="px-5 py-10 text-center">
+                        <div className="mx-auto flex max-w-md flex-col items-center gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                            <Lock size={10} /> Starter Feature
+                          </span>
+                          <p className="text-xs text-muted">
+                            Upgrade to Starter to unlock the <strong className="text-foreground capitalize">{groupBy}</strong> performance breakdown table.
+                          </p>
+                          <Link
+                            to="/pricing"
+                            className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+                          >
+                            <Sparkles size={12} />
+                            <span>Upgrade to Starter</span>
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : !hasData ? (
                     <tr><td colSpan="7" className="px-5 py-8 text-center text-muted">No records to display right now.</td></tr>
                   ) : groupedData.map((row) => (
                     <tr

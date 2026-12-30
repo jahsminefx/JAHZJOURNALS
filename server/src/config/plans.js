@@ -345,6 +345,10 @@ const buildLimitReachedPayload = ({ feature, current, limit, userPlan, requiredP
       message = `Prop firm challenge tracking requires a Pro, Starter Sync, or Pro Sync subscription. Upgrade to track your evaluation rules.`;
     } else if (feature === 'pdf_reports') {
       message = `Exporting PDF performance reports requires a Pro, Starter Sync, or Pro Sync subscription. Upgrade to generate reports.`;
+    } else if (feature === 'session_analytics') {
+      message = `Session Analytics (London, NY, Asian) are available starting on the Starter plan. Upgrade to Starter, Pro, or Sync to see which sessions drive your edge.`;
+    } else if (feature === 'strategy_analytics') {
+      message = `Strategy & Setup Performance Matrix is available starting on the Starter plan. Upgrade to Starter, Pro, or Sync to compare your strategies and setups.`;
     } else if (feature === 'mentor') {
       message = `Mentor and student management features require a Mentor/Academy plan.`;
     } else if (feature === 'mt5_sync') {

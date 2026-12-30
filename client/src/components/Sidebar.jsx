@@ -245,13 +245,13 @@ const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
                 onClick={() => {
                   onCloseMobile?.();
                   if (!canUseAiLogging) {
-                    toast.error('Logging trades with JAHZ AI is exclusive to Pro and Mentor plans. Please upgrade to unlock.');
+                    toast.error('Logging trades with JAHZ AI is available starting on the Starter plan (50/mo). Please upgrade to unlock.');
                     navigate('/pricing');
                     return;
                   }
                   setIsAiCaptureOpen(true);
                 }}
-                title={collapsed ? (canUseAiLogging ? 'Log Trade with JAHZ AI' : 'Log Trade with JAHZ AI (Pro/Mentor Only)') : undefined}
+                title={collapsed ? (canUseAiLogging ? 'Log Trade with JAHZ AI' : 'Log Trade with JAHZ AI (Starter+)') : undefined}
                 className={`flex items-center w-full px-3.5 py-2.5 rounded-xl transition-all duration-200 group text-left ${
                   isAiCaptureOpen
                     ? 'bg-gradient-to-r from-indigo-500/20 via-purple-500/20 to-indigo-600/20 text-indigo-600 dark:text-indigo-400 font-bold border border-indigo-500/30 shadow-xs'
@@ -269,7 +269,7 @@ const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
                         ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30'
                         : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
                     }`}>
-                      {canUseAiLogging ? 'AI' : 'PRO'}
+                      {canUseAiLogging ? 'AI' : 'STARTER'}
                     </span>
                   </span>
                 )}

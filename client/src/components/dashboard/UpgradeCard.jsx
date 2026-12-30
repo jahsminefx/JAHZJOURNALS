@@ -2,17 +2,26 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Sparkles } from 'lucide-react';
 import { useAuth } from '../../context/useAuth';
-
-const topPlans = new Set(['PRO', 'MENTOR']);
+import { getEffectivePlan, hasAdvancedAnalytics } from '../../utils/planHelpers';
 
 const UpgradeCard = ({ compact = false }) => {
   const { user } = useAuth();
-  const plan = String(user?.subscriptionPlan || 'FREE').toUpperCase();
-  
-  const activeSub = user?.subscriptions?.[0];
-  const isFoundingTrader = activeSub?.source === 'PROMOTION';
+  const effectivePlan = getEffectivePlan(user);
+  const isStarter = effectivePlan === 'STARTER';
 
-  if (topPlans.has(plan) || isFoundingTrader) return null;
+  const activeSub = user?.subscriptions?.[0];
+  const isFoundingTrader = activeSub?.source === 'PROMOTION' && (!activeSub?.status || activeSub.status === 'ACTIVE');
+
+  if (hasAdvancedAnalytics(user) || isFoundingTrader) return null;
+
+  const isLaunchMode = import.meta.env.VITE_LAUNCH_MODE === 'true';
+  const heading = isStarter ? 'Go Pro' : 'Upgrade Your Edge';
+  const description = isStarter
+    ? 'Unlock prop-firm drawdown guards, Edge Finder, Screenshot Vision, and PDF reports.'
+    : 'Unlock session analytics, strategy tracking, AI reviews, and prop-firm tools.';
+  const ctaLabel = isLaunchMode
+    ? 'Activate Founding Access'
+    : (isStarter ? 'Upgrade to Pro' : 'Upgrade Plan');
 
   return (
     <div className={`relative overflow-hidden rounded-xl border border-emerald-500/20 bg-emerald-500/10 ${compact ? 'p-4' : 'p-5'}`}>
@@ -21,11 +30,11 @@ const UpgradeCard = ({ compact = false }) => {
         <div className="mb-5 flex h-9 w-9 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
           <CheckCircle2 size={20} />
         </div>
-        <p className="font-bold text-foreground">Upgrade Your Edge</p>
-        <p className="mt-2 text-sm leading-relaxed text-muted">Unlock advanced analytics, custom reports, AI reviews and more.</p>
+        <p className="font-bold text-foreground">{heading}</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted">{description}</p>
         <Link to="/pricing" className="mt-5 inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-emerald-400">
           <Sparkles size={15} />
-          {import.meta.env.VITE_LAUNCH_MODE === 'true' ? 'Activate Founding Access' : 'Upgrade Plan'}
+          {ctaLabel}
         </Link>
       </div>
     </div>

@@ -18,6 +18,7 @@ const {
   round,
 } = require('../utils/dashboardMath');
 
+const { getPlanConfig } = require('../config/plans');
 const prisma = require('../config/prisma');
 
 const sessionLabels = {
@@ -756,6 +757,8 @@ const buildDashboardAnalytics = async ({ userId, user = null, query }) => {
     ? performanceCurve.summary.timeWeightedReturnPercentage
     : currentSummary.returnPercentage;
 
+  const canViewSessionAnalytics = !user || getPlanConfig(user).analyticsLevel !== 'BASIC';
+
   return {
     filters: {
       accountId,
@@ -827,7 +830,8 @@ const buildDashboardAnalytics = async ({ userId, user = null, query }) => {
       drawdown: drawdown.data.map((point) => ({ date: point.label, value: point.drawdownPercentage })),
     },
     equityCurve: drawdown.data,
-    sessionPerformance: buildSessionPerformance(currentTrades),
+    sessionPerformance: canViewSessionAnalytics ? buildSessionPerformance(currentTrades) : [],
+    sessionAnalyticsLocked: !canViewSessionAnalytics,
     calendar: buildCalendar(currentTrades),
     performanceBreakdown: {
       grossProfit: currentSummary.grossProfit,

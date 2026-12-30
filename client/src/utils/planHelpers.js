@@ -245,6 +245,26 @@ export const canLogTradesWithAi = (user) => {
 };
 
 /**
+ * Authoritative check if user has access to Detailed Analytics (Session, Strategy, and Setup breakdowns).
+ * STARTER+ tiers (STARTER, PRO, STARTER_SYNC, SYNC_PLUS, PRO_SYNC, ELITE), MENTOR accounts, and Admins have access.
+ */
+export const hasDetailedAnalytics = (user) => {
+  if (!user) return false;
+  if (user.role === 'ADMIN' || user.role === 'SUPER_ADMIN') return true;
+
+  if (user.role === 'MENTOR') {
+    if (user.subscriptionStatus && user.subscriptionStatus !== 'ACTIVE') {
+      return false;
+    }
+    return true;
+  }
+
+  const plan = getEffectivePlan(user);
+  const config = PLANS[plan] || PLANS.FREE;
+  return config.analyticsLevel === 'DETAILED' || config.analyticsLevel === 'ADVANCED';
+};
+
+/**
  * Authoritative check if user has access to Advanced Analytics (Drawdown depth, recovery velocity, etc.)
  * PRO tiers (PRO, SYNC_PLUS, PRO_SYNC, ELITE), MENTOR accounts, and Admins have access.
  */

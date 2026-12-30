@@ -308,6 +308,14 @@ const handleAnalyticsError = (res, error, fallbackMessage) => {
   res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : fallbackMessage });
 };
 
+const {
+  getEffectivePlanKey,
+  getPlanConfig,
+  buildLimitReachedPayload,
+} = require('../config/plans');
+
+const DETAILED_ANALYTICS_GROUPS = new Set(['session', 'strategy', 'setup']);
+
 const getDashboardAnalytics = async (req, res) => {
   try {
     const dashboard = await buildDashboardAnalytics({ userId: req.user.id, user: req.user, query: req.query });
@@ -328,6 +336,16 @@ const getPerformanceAnalytics = async (req, res) => {
         message: 'We can\'t group your analytics that way.',
         supportedGroupBy: [...SUPPORTED_GROUPS],
       });
+    }
+
+    if (DETAILED_ANALYTICS_GROUPS.has(groupBy) && getPlanConfig(req.user).analyticsLevel === 'BASIC') {
+      return res.status(403).json(buildLimitReachedPayload({
+        feature: groupBy === 'session' ? 'session_analytics' : 'strategy_analytics',
+        current: 0,
+        limit: 0,
+        userPlan: getEffectivePlanKey(req.user),
+        requiredPlan: 'STARTER',
+      }));
     }
 
     const { normalizedTrades, targetCurrency, timezone } = await buildNormalizedAnalyticsContext(req);
